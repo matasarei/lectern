@@ -354,14 +354,16 @@ def _counted(text: str) -> str:
 
     def spoken(m: re.Match[str]) -> str:
         n = int(m["n"])
-        noun = _noun(m["word"])
+        # "до" is a noun too (a note): a preposition after a number is the next number's.
+        noun = None if m["word"].lower() in _PREPOSITIONS else _noun(m["word"])
         if noun is None or n > _LARGEST:
             return m.group()
         gender = noun.normalized.tag.gender or "masc"
         case = _case_after(m["prep"], noun.tag.case)
-        return _spoken(m["prep"], [*_cardinal(n, case, gender), m["word"]])
+        return _spoken(m["prep"], _cardinal(n, case, gender)) + m["space"]
 
-    pattern = rf"{_PREP}{_BEFORE}(?P<n>\d+)\s+(?P<word>[А-Яа-яЁё]+)"
+    # The noun is looked at, not taken: a preposition there stays for the next number to find.
+    pattern = rf"{_PREP}{_BEFORE}(?P<n>\d+)(?P<space>\s+)(?=(?P<word>[А-Яа-яЁё]+))"
     return re.sub(pattern, spoken, text)
 
 

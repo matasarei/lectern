@@ -103,3 +103,17 @@ def test_rubles_with_kopecks_after_a_comma_are_read_as_both(text, spoken):
 )
 def test_a_number_too_large_to_read_is_left_as_digits(text):
     assert normalize("ru", text) == text
+
+
+# --- findings from the review of 2026-11-16 ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Открыто с 9 до 18 часов.", "Открыто с 9 до восемнадцати часов."),
+        ("Цена от 5 до 10 рублей.", "Цена от 5 до десяти рублей."),
+    ],
+)
+def test_a_range_keeps_the_preposition_of_its_second_number(text, spoken):
+    assert normalize("ru", text) == spoken
