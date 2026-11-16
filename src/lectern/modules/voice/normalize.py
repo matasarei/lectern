@@ -222,8 +222,9 @@ def _date_case(prep: str | None) -> str:
 
 
 # After an abbreviation ("руб.", "г."): the end of the text, or a capital starting the next
-# sentence, so the abbreviation's full stop ends the sentence too.
-_SENTENCE_ENDS = r"(?P<next>(?=\s*$|\s+[А-ЯЁA-Z]))?"
+# sentence, so the abbreviation's full stop ends the sentence too. The capital is matched
+# case-sensitively (`(?-i:`) inside patterns that ignore case for their prepositions.
+_SENTENCE_ENDS = r"(?P<next>(?=\s*$|\s+(?-i:[А-ЯЁA-Z])))?"
 
 
 def _full_stop(m: re.Match[str]) -> str:

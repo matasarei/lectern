@@ -151,6 +151,7 @@ def test_a_preposition_starting_the_sentence_still_counts(text, spoken):
             "Это было в 2027 г., потом всё.",
             "Это было в две тысячи двадцать седьмом году, потом всё.",
         ),
+        ("Это было в 2027 г. и потом.", "Это было в две тысячи двадцать седьмом году и потом."),
     ],
 )
 def test_the_full_stop_after_g_ends_the_sentence_too(text, spoken):
