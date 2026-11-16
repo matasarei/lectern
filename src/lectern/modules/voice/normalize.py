@@ -72,7 +72,6 @@ _PREPOSITIONS = (
 
 # A number standing alone: not part of a word, a version, a range, a phone number or "№5".
 _BEFORE = r"(?<![\w.,:/№#+\-–])"
-_AFTER = r"(?![\w:/\-–]|[.,]\d)"
 _PREP = rf"(?:(?<!\w)(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
 
 
@@ -285,12 +284,12 @@ def _dates(text: str) -> str:
             return _spoken(m["prep"], words) + m.group()[m.end("month") - m.start() :]
         if m["year"]:
             words += [*_ordinal(int(m["year"]), "gent", "masc"), "года"]
-        return _spoken(m["prep"], words) + _full_stop(m) + m["end"]
+        return _spoken(m["prep"], words) + _full_stop(m)
 
     pattern = (
         rf"{_PREP}{_BEFORE}(?P<day>\d{{1,2}})\s+(?P<month>{_MONTHS})"
         rf"(?:\s+(?P<year>\d{{4}})\s*(?P<unit>года|г\.))?{_SENTENCE_ENDS}"
-        r"(?P<end>(?=[\s.,;:!?)»]|$))"
+        r"(?=[\s.,;:!?)»]|$)"
     )
     return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
 
