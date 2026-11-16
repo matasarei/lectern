@@ -186,3 +186,15 @@ def test_the_noun_after_a_number_takes_the_prepositions_case_too(text, spoken):
 )
 def test_a_decimal_takes_its_prepositions_case(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Купил 1 книгу.", "Купил одну книгу."),
+        ("Осталась 1 дверь.", "Осталась одна дверь."),  # «дверь» could be either: nominative
+        ("Нашёл 2 ошибки.", "Нашёл две ошибки."),
+    ],
+)
+def test_a_number_before_an_accusative_noun_takes_the_accusative(text, spoken):
+    assert normalize("ru", text) == spoken

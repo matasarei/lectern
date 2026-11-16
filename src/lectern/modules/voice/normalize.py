@@ -187,6 +187,13 @@ def _noun(word: str) -> pymorphy3.analyzer.Parse | None:
     return next((p for p in _morph().parse(word) if "NOUN" in p.tag), None)
 
 
+def _only_accusative(word: str) -> bool:
+    """A noun form that can only be accusative («книгу»), not one that is nominative too
+    («дверь»), which says nothing about the case."""
+    nouns = [p for p in _morph().parse(word) if "NOUN" in p.tag]
+    return bool(nouns) and all(p.tag.case == "accs" for p in nouns)
+
+
 def _case_after(prep: str | None, noun_case: str | None) -> str:
     """The case of a number after this preposition, before a noun in `noun_case`."""
     prep = prep.lower() if prep else None
@@ -399,6 +406,8 @@ def _counted(text: str) -> str:
             return m.group()
         gender = noun.normalized.tag.gender or "masc"
         case = _case_after(m["prep"], noun.tag.case)
+        if case == "nomn" and _only_accusative(m["word"]):
+            case = "accs"  # «Купил 1 книгу» → «одну»
         return _spoken(m["prep"], _cardinal(n, case, gender)) + m["space"]
 
     # The noun is looked at, not taken: a preposition there stays for the next number to find.
