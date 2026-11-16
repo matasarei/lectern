@@ -308,16 +308,18 @@ def _currency(text: str) -> str:
         n = int(m["n"])
         if n > _LARGEST:
             return m.group()
+        case = _case_after(m["prep"], None)
         rubles = m["unit"].lower().startswith(("₽", "р"))
-        words = [m["n"], _agree("рубль" if rubles else "копейка", n)]
+        words = [m["n"], _counted_noun("рубль" if rubles else "копейка", n, case)]
         if m["kop"] and rubles:
-            words += [m["kop"], _agree("копейка", int(m["kop"]))]
-        return " ".join(words) + _full_stop(m)
+            words += [m["kop"], _counted_noun("копейка", int(m["kop"]), case)]
+        return _spoken(m["prep"], words) + _full_stop(m)
 
     pattern = (
-        rf"{_BEFORE}(?P<n>\d+)(?:,(?P<kop>\d{{2}}))?\s*(?P<unit>₽|руб\.|коп\.){_SENTENCE_ENDS}"
+        rf"{_PREP}{_BEFORE}(?P<n>\d+)(?:,(?P<kop>\d{{2}}))?\s*(?P<unit>₽|руб\.|коп\.)"
+        rf"{_SENTENCE_ENDS}"
     )
-    return re.sub(pattern, spoken, text)
+    return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
 
 
 def _decimals(text: str) -> str:
@@ -353,14 +355,23 @@ def _agree(word: str, n: int) -> str:
     return parse.make_agree_with_number(n).word
 
 
+def _counted_noun(lemma: str, n: int, case: str) -> str:
+    """A noun counted by `n`, in the number's case: "два рубля", "пять рублей", but "до двух
+    рублей", "к двадцати одному рублю" — after a preposition it follows the number's case."""
+    noun = next(p for p in _morph().parse(lemma) if "NOUN" in p.tag and p.tag.case == "nomn")
+    if case in ("nomn", "accs"):
+        return noun.make_agree_with_number(n).word
+    number = "sing" if n % 10 == 1 and n % 100 != 11 else "plur"
+    return noun.inflect({case, number}).word
+
+
 def _percents(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
         n = int(m["n"])
         if n > _LARGEST:
             return m.group()
-        return _spoken(
-            m["prep"], [*_cardinal(n, _case_after(m["prep"], None)), _agree("процент", n)]
-        )
+        case = _case_after(m["prep"], None)
+        return _spoken(m["prep"], [*_cardinal(n, case), _counted_noun("процент", n, case)])
 
     return re.sub(rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%", spoken, text, flags=re.IGNORECASE)
 

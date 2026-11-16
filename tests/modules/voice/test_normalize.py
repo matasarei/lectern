@@ -155,3 +155,18 @@ def test_a_preposition_starting_the_sentence_still_counts(text, spoken):
 )
 def test_the_full_stop_after_g_ends_the_sentence_too(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("До 1 % роста.", "До одного процента роста."),
+        ("до 2 % роста", "до двух процентов роста"),
+        ("к 21 % роста", "к двадцати одному проценту роста"),
+        ("до 2 ₽", "до двух рублей"),
+        ("от 21 коп.", "от двадцати одной копейки."),
+        ("с 5 руб. до 7 руб.", "с пяти рублей до семи рублей."),
+    ],
+)
+def test_the_noun_after_a_number_takes_the_prepositions_case_too(text, spoken):
+    assert normalize("ru", text) == spoken
