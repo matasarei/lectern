@@ -221,6 +221,18 @@ def _date_case(prep: str | None) -> str:
     return "gent"
 
 
+# After an abbreviation ("руб.", "г."): the end of the text, or a capital starting the next
+# sentence, so the abbreviation's full stop ends the sentence too.
+_SENTENCE_ENDS = r"(?P<next>(?=\s*$|\s+[А-ЯЁA-Z]))?"
+
+
+def _full_stop(m: re.Match[str]) -> str:
+    """The full stop an abbreviation took with it, when it also ended the sentence."""
+    groups = m.groupdict()
+    unit = groups.get("unit") or groups.get("noun") or ""
+    return "." if unit.endswith(".") and m["next"] is not None else ""
+
+
 def _spoken(prep: str | None, words: list[str]) -> str:
     return f"{prep} {' '.join(words)}" if prep else " ".join(words)
 
@@ -255,11 +267,12 @@ def _dates(text: str) -> str:
         words = [*_ordinal(day, _date_case(m["prep"]), "neut"), m["month"]]
         if m["year"]:
             words += [*_ordinal(int(m["year"]), "gent", "masc"), "года"]
-        return _spoken(m["prep"], words) + m["end"]
+        return _spoken(m["prep"], words) + _full_stop(m) + m["end"]
 
     pattern = (
         rf"{_PREP}{_BEFORE}(?P<day>\d{{1,2}})\s+(?P<month>{_MONTHS})"
-        rf"(?:\s+(?P<year>\d{{4}})\s*(?:года|г\.))?(?P<end>(?=[\s.,;:!?)»]|$))"
+        rf"(?:\s+(?P<year>\d{{4}})\s*(?P<unit>года|г\.))?{_SENTENCE_ENDS}"
+        r"(?P<end>(?=[\s.,;:!?)»]|$))"
     )
     return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
 
@@ -277,9 +290,13 @@ def _years(text: str) -> str:
             case = {"году": "loct" if prep not in _DATIVE else "datv", "года": "gent"}.get(
                 noun, "accs" if prep else "nomn"
             )
-        return _spoken(m["prep"], [*_ordinal(int(m["year"]), case, "masc"), noun])
+        words = [*_ordinal(int(m["year"]), case, "masc"), noun]
+        return _spoken(m["prep"], words) + _full_stop(m)
 
-    pattern = rf"{_PREP}{_BEFORE}(?P<year>\d{{3,4}})\s*(?P<noun>году|года|год|г\.)(?![\w])"
+    pattern = (
+        rf"{_PREP}{_BEFORE}(?P<year>\d{{3,4}})\s*(?P<noun>году|года|год|г\.)(?![\w])"
+        rf"{_SENTENCE_ENDS}"
+    )
     return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
 
 
@@ -295,13 +312,10 @@ def _currency(text: str) -> str:
         words = [m["n"], _agree("рубль" if rubles else "копейка", n)]
         if m["kop"] and rubles:
             words += [m["kop"], _agree("копейка", int(m["kop"]))]
-        # "руб." at the end of a sentence: its full stop ends the sentence too.
-        end = "." if m["unit"].endswith(".") and m["next"] is not None else ""
-        return " ".join(words) + end
+        return " ".join(words) + _full_stop(m)
 
     pattern = (
-        rf"{_BEFORE}(?P<n>\d+)(?:,(?P<kop>\d{{2}}))?\s*(?P<unit>₽|руб\.|коп\.)"
-        r"(?P<next>(?=\s*$|\s+[А-ЯЁA-Z]))?"
+        rf"{_BEFORE}(?P<n>\d+)(?:,(?P<kop>\d{{2}}))?\s*(?P<unit>₽|руб\.|коп\.){_SENTENCE_ENDS}"
     )
     return re.sub(pattern, spoken, text)
 

@@ -134,3 +134,24 @@ def test_a_phone_number_keeps_its_spacing(text):
 )
 def test_a_preposition_starting_the_sentence_still_counts(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        (
+            "Это было в 2027 г. Потом всё.",
+            "Это было в две тысячи двадцать седьмом году. Потом всё.",
+        ),
+        (
+            "Это было 3 мая 2027 г. Потом всё.",
+            "Это было третьего мая две тысячи двадцать седьмого года. Потом всё.",
+        ),
+        (
+            "Это было в 2027 г., потом всё.",
+            "Это было в две тысячи двадцать седьмом году, потом всё.",
+        ),
+    ],
+)
+def test_the_full_stop_after_g_ends_the_sentence_too(text, spoken):
+    assert normalize("ru", text) == spoken
