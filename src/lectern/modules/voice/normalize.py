@@ -1,0 +1,388 @@
+"""Numbers written out in words before a voice reads them.
+
+espeak-ng, which turns text into what a Piper voice says, reads Russian digits only in the
+nominative and runs some together: «до 15 июня» comes out «до пятнадцать июня», «3 мая 2027
+года» «три мая … двадцать семь года», «56» one word. So a Russian sentence has its numbers
+written out first, in the case and gender the sentence needs: dates, years, money, decimals,
+percentages, times, and a number before a noun. What isn't recognised is left as it is, for
+espeak to read as before. Other languages pass through unchanged until they get a rule.
+
+The words are built here from small tables; pymorphy3 (MIT) inflects them and reads the case
+and gender of the noun after a number.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from functools import cache
+
+import pymorphy3
+
+
+def normalize(language: str, text: str) -> str:
+    """The text with its numbers in words, for the languages that have a rule."""
+    rule = _RULES.get(language)
+    return rule(text) if rule else text
+
+
+# --- Russian number words -------------------------------------------------------------------
+
+_UNITS = ["", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"]
+_TEENS = ["десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать",
+          "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать"]  # fmt: skip
+_TENS = ["", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят",
+         "восемьдесят", "девяносто"]  # fmt: skip
+_HUNDREDS = ["", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот",
+             "восемьсот", "девятьсот"]  # fmt: skip
+_UNITS_ORD = ["", "первый", "второй", "третий", "четвёртый", "пятый", "шестой", "седьмой",
+              "восьмой", "девятый"]  # fmt: skip
+_TEENS_ORD = ["десятый", "одиннадцатый", "двенадцатый", "тринадцатый", "четырнадцатый",
+              "пятнадцатый", "шестнадцатый", "семнадцатый", "восемнадцатый",
+              "девятнадцатый"]  # fmt: skip
+_TENS_ORD = ["", "", "двадцатый", "тридцатый", "сороковой", "пятидесятый", "шестидесятый",
+             "семидесятый", "восьмидесятый", "девяностый"]  # fmt: skip
+_HUNDREDS_ORD = ["", "сотый", "двухсотый", "трёхсотый", "четырёхсотый", "пятисотый",
+                 "шестисотый", "семисотый", "восьмисотый", "девятисотый"]  # fmt: skip
+# The first part of "двухтысячный": the count of thousands in the genitive.
+_THOUSANDS_ORD = ["", "", "двух", "трёх", "четырёх", "пяти", "шести", "семи", "восьми", "девяти"]
+_SCALES = [(10**9, "миллиард"), (10**6, "миллион"), (10**3, "тысяча")]
+_LARGEST = 10**12 - 1  # anything larger is left as digits
+
+_MONTHS = "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря"
+
+# The case a preposition gives the number after it. `с`, `в`, `на` are settled by the noun.
+_GENITIVE = {"до", "от", "из", "без", "для", "около", "после", "у", "кроме", "против", "вокруг",
+             "возле", "среди", "свыше", "более", "менее", "вместо", "с", "со"}  # fmt: skip
+_DATIVE = {"к", "ко", "согласно", "благодаря"}
+_PREPOSITIONAL = {"о", "об", "обо", "при"}
+_INSTRUMENTAL = {"над", "под", "перед", "между"}
+_ACCUSATIVE = {"за", "через", "про", "по", "сквозь"}
+_SETTLED_BY_THE_NOUN = {"в", "во", "на"}
+_PREPOSITIONS = (
+    _GENITIVE | _DATIVE | _PREPOSITIONAL | _INSTRUMENTAL | _ACCUSATIVE | _SETTLED_BY_THE_NOUN
+)
+
+# A number standing alone: not part of a word, a version, a range, a phone number or "№5".
+_BEFORE = r"(?<![\w.,:/№#+\-–])"
+_AFTER = r"(?![\w:/\-–]|[.,]\d)"
+_PREP = rf"(?:(?<!\w)(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
+
+
+@cache
+def _morph() -> pymorphy3.MorphAnalyzer:
+    return pymorphy3.MorphAnalyzer(lang="ru")
+
+
+def _inflect(word: str, tags: set[str], pos: str) -> str:
+    """The word in these grammemes, from its nominative parse of this part of speech; the word
+    itself when pymorphy3 has no such form."""
+    parses = [p for p in _morph().parse(word) if pos in p.tag and p.word == word]
+    base = next((p for p in parses if p.tag.case == "nomn"), parses[0] if parses else None)
+    form = base.inflect(tags) if base is not None else None
+    return form.word if form is not None else word
+
+
+def _triad(n: int, gender: str) -> list[str]:
+    """1–999 in the nominative; one and two take the gender."""
+    words = [_HUNDREDS[n // 100]]
+    rest = n % 100
+    if 10 <= rest < 20:
+        words.append(_TEENS[rest - 10])
+    else:
+        words.append(_TENS[rest // 10])
+        unit = rest % 10
+        if unit in (1, 2) and gender != "masc":
+            words.append({(1, "femn"): "одна", (1, "neut"): "одно", (2, "femn"): "две",
+                          (2, "neut"): "два"}[(unit, gender)])  # fmt: skip
+        else:
+            words.append(_UNITS[unit])
+    return [w for w in words if w]
+
+
+def _groups(n: int) -> list[tuple[int, str | None]]:
+    """The number as (count, scale word) groups, largest first: 2027 → [(2, тысяча), (27, None)]."""
+    groups = []
+    for size, name in _SCALES:
+        if n >= size:
+            groups.append((n // size, name))
+            n %= size
+    if n:
+        groups.append((n, None))
+    return groups
+
+
+def _cardinal(n: int, case: str = "nomn", gender: str = "masc") -> list[str]:
+    """A whole number in words, in this case; the gender for its one and two."""
+    if n == 0:
+        return ["ноль"]
+    words: list[str] = []
+    for i, (count, scale) in enumerate(_groups(n)):
+        own_gender = "femn" if scale == "тысяча" else "masc" if scale else gender
+        # "тысяча", "миллион", not "одна тысяча", when the number starts with it.
+        part = [] if (count == 1 and scale and i == 0) else _triad(count, own_gender)
+        words += [_numeral(w, case, own_gender) for w in part]
+        if scale:
+            words.append(_scale_word(scale, count, case))
+    return words
+
+
+def _numeral(word: str, case: str, gender: str) -> str:
+    if case == "nomn":
+        return word
+    if word in ("один", "одна", "одно"):
+        tags = {case, gender} if case != "accs" or gender == "femn" else {"nomn", gender}
+        return _inflect("один", tags, "ADJF")
+    if case == "accs":
+        return word  # an inanimate count in the accusative reads as the nominative
+    if word in ("два", "две"):
+        return _inflect("два", {case}, "NUMR")
+    return _inflect(word, {case}, "NUMR")
+
+
+def _scale_word(scale: str, count: int, case: str) -> str:
+    """The word for a scale agreeing with its count: "тысяча", "две тысячи", "пяти тысяч"."""
+    noun = next(p for p in _morph().parse(scale) if "NOUN" in p.tag and p.tag.case == "nomn")
+    if case in ("nomn", "accs"):
+        if count % 10 == 1 and count % 100 != 11:
+            return noun.inflect({case}).word
+        return noun.make_agree_with_number(count).word
+    number = "sing" if count % 10 == 1 and count % 100 != 11 else "plur"
+    return noun.inflect({case, number}).word
+
+
+def _ordinal(n: int, case: str, gender: str) -> list[str]:
+    """An ordinal in words: all but its last word as a cardinal, the last an adjective in this
+    case and gender. 2027 → "две тысячи двадцать седьмой"; 2000 → "двухтысячный"."""
+    tail = n % 1000
+    if tail == 0:
+        thousands = n // 1000
+        if thousands >= 10 or n >= 10**6:
+            return [str(n)]  # "двадцатитысячный" and up: rare, left as digits
+        head: list[str] = []
+        last = "тысячный" if thousands == 1 else f"{_THOUSANDS_ORD[thousands]}тысячный"
+    else:
+        head = _cardinal(n - tail) if n > tail else []
+        hundreds, rest = divmod(tail, 100)
+        if rest == 0:
+            last = _HUNDREDS_ORD[hundreds]
+        else:
+            head += [_HUNDREDS[hundreds]] if hundreds else []
+            if 10 <= rest < 20:
+                last = _TEENS_ORD[rest - 10]
+            elif rest % 10 == 0:
+                last = _TENS_ORD[rest // 10]
+            else:
+                head += [_TENS[rest // 10]] if rest >= 20 else []
+                last = _UNITS_ORD[rest % 10]
+    return [*head, _inflect(last, {case, gender, "sing"}, "ADJF")]
+
+
+# --- reading the sentence ---------------------------------------------------------------------
+
+
+def _noun(word: str) -> pymorphy3.analyzer.Parse | None:
+    """The word's likeliest parse as a noun, if it can be one."""
+    return next((p for p in _morph().parse(word) if "NOUN" in p.tag), None)
+
+
+def _case_after(prep: str | None, noun_case: str | None) -> str:
+    """The case of a number after this preposition, before a noun in `noun_case`."""
+    prep = prep.lower() if prep else None
+    if noun_case == "loc2":
+        noun_case = "loct"
+    if prep in _GENITIVE - {"с", "со"}:
+        return "gent"
+    if prep in ("с", "со"):
+        return "ablt" if noun_case == "ablt" else "gent"
+    if prep in _DATIVE:
+        return "datv"
+    if prep in _PREPOSITIONAL:
+        return "loct"
+    if prep in _INSTRUMENTAL:
+        return "ablt"
+    if prep in _SETTLED_BY_THE_NOUN:
+        return "loct" if noun_case == "loct" else "accs"
+    if prep in _ACCUSATIVE:
+        return "accs"
+    # No preposition: a plural noun in an oblique case shows the case ("15 участникам").
+    return noun_case if noun_case in ("datv", "ablt", "loct") else "nomn"
+
+
+def _date_case(prep: str | None) -> str:
+    """A date's case: the genitive of "when" («пятнадцатого июня»), or its preposition's."""
+    prep = prep.lower() if prep else None
+    if prep in _DATIVE:
+        return "datv"
+    if prep in ("на", "за", "через", "про", "по", "в", "во"):
+        return "accs"
+    if prep in _PREPOSITIONAL:
+        return "loct"
+    return "gent"
+
+
+def _spoken(prep: str | None, words: list[str]) -> str:
+    return f"{prep} {' '.join(words)}" if prep else " ".join(words)
+
+
+def _join_thousands(text: str) -> str:
+    """Digit groups joined, "1 234 567" → "1234567", unless they are a phone number's. A
+    decimal part may follow: "1 000,50"."""
+    pattern = rf"{_BEFORE}\d{{1,3}}(?:[ \u00a0\u202f]\d{{3}})+(?![\w:/\-–])"
+    return re.sub(pattern, lambda m: re.sub(r"\s", "", m.group()), text)
+
+
+def _times(text: str) -> str:
+    def spoken(m: re.Match[str]) -> str:
+        hours, minutes = int(m["h"]), m["m"]
+        if hours > 23 or int(minutes) > 59:
+            return m.group()
+        tail = ["ноль", "ноль"] if minutes == "00" else (
+            ["ноль", _UNITS[int(minutes)]] if minutes[0] == "0" else _cardinal(int(minutes))
+        )  # fmt: skip
+        return " ".join([*_cardinal(hours), *tail])
+
+    return re.sub(r"(?<![\w.:])(?P<h>\d{1,2}):(?P<m>\d{2})(?![\w:])", spoken, text)
+
+
+def _dates(text: str) -> str:
+    def spoken(m: re.Match[str]) -> str:
+        day = int(m["day"])
+        if not 1 <= day <= 31:
+            return m.group()
+        words = [*_ordinal(day, _date_case(m["prep"]), "neut"), m["month"]]
+        if m["year"]:
+            words += [*_ordinal(int(m["year"]), "gent", "masc"), "года"]
+        return _spoken(m["prep"], words) + m["end"]
+
+    pattern = (
+        rf"{_PREP}{_BEFORE}(?P<day>\d{{1,2}})\s+(?P<month>{_MONTHS})"
+        rf"(?:\s+(?P<year>\d{{4}})\s*(?:года|г\.))?(?P<end>(?=[\s.,;:!?)»]|$))"
+    )
+    return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
+
+
+def _years(text: str) -> str:
+    def spoken(m: re.Match[str]) -> str:
+        noun = m["noun"].lower()
+        prep = m["prep"].lower() if m["prep"] else None
+        if noun == "г.":
+            case = "loct" if prep in ("в", "во") else "datv" if prep in _DATIVE else (
+                "accs" if prep in ("на", "за", "через", "про") else "gent"
+            )  # fmt: skip
+            noun = {"loct": "году", "datv": "году", "accs": "год", "gent": "года"}[case]
+        else:
+            case = {"году": "loct" if prep not in _DATIVE else "datv", "года": "gent"}.get(
+                noun, "accs" if prep else "nomn"
+            )
+        return _spoken(m["prep"], [*_ordinal(int(m["year"]), case, "masc"), noun])
+
+    pattern = rf"{_PREP}{_BEFORE}(?P<year>\d{{3,4}})\s*(?P<noun>году|года|год|г\.)(?![\w])"
+    return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
+
+
+def _currency(text: str) -> str:
+    """Currency signs and abbreviations, "5 ₽", "100 руб.", "56 коп.", written out to agree
+    with the number; kopecks after a comma, "1234,56 ₽", read as kopecks."""
+
+    def spoken(m: re.Match[str]) -> str:
+        n = int(m["n"])
+        if n > _LARGEST:
+            return m.group()
+        rubles = m["unit"].lower().startswith(("₽", "р"))
+        words = [m["n"], _agree("рубль" if rubles else "копейка", n)]
+        if m["kop"] and rubles:
+            words += [m["kop"], _agree("копейка", int(m["kop"]))]
+        # "руб." at the end of a sentence: its full stop ends the sentence too.
+        end = "." if m["unit"].endswith(".") and m["next"] is not None else ""
+        return " ".join(words) + end
+
+    pattern = (
+        rf"{_BEFORE}(?P<n>\d+)(?:,(?P<kop>\d{{2}}))?\s*(?P<unit>₽|руб\.|коп\.)"
+        r"(?P<next>(?=\s*$|\s+[А-ЯЁA-Z]))?"
+    )
+    return re.sub(pattern, spoken, text)
+
+
+def _decimals(text: str) -> str:
+    def spoken(m: re.Match[str]) -> str:
+        whole, frac = m["whole"], m["frac"]
+        if int(whole) > _LARGEST:
+            return m.group()
+        percent = bool(m["percent"])
+        if whole == "1" and frac == "5":
+            words = ["полтора"]  # «полтора процента»; «одна целая пять десятых» otherwise
+            return " ".join([*words, "процента"]) if percent else " ".join(words)
+        if len(frac) > 3:
+            return m.group()
+        part = {1: "десятая", 2: "сотая", 3: "тысячная"}[len(frac)]
+        words = [*_cardinal(int(whole), gender="femn"), _fraction_word("целая", int(whole))]
+        words += [*_cardinal(int(frac), gender="femn"), _fraction_word(part, int(frac))]
+        return " ".join([*words, "процента"]) if percent else " ".join(words)
+
+    pattern = rf"{_BEFORE}(?P<whole>\d+),(?P<frac>\d+)(?P<percent>\s*%)?(?![\w,.]\d|\d)"
+    return re.sub(pattern, spoken, text)
+
+
+def _fraction_word(word: str, n: int) -> str:
+    """A decimal's part read after a count: "одна целая", but "две целых", "пять сотых" —
+    the genitive plural after any count but one."""
+    if n % 10 == 1 and n % 100 != 11:
+        return word
+    return _inflect(word, {"gent", "plur"}, "ADJF")
+
+
+def _agree(word: str, n: int) -> str:
+    parse = next(p for p in _morph().parse(word) if p.tag.case == "nomn")
+    return parse.make_agree_with_number(n).word
+
+
+def _percents(text: str) -> str:
+    def spoken(m: re.Match[str]) -> str:
+        n = int(m["n"])
+        if n > _LARGEST:
+            return m.group()
+        return _spoken(
+            m["prep"], [*_cardinal(n, _case_after(m["prep"], None)), _agree("процент", n)]
+        )
+
+    return re.sub(rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%", spoken, text)
+
+
+def _counted(text: str) -> str:
+    """A number before a noun: in the noun's gender and the preposition's case."""
+
+    def spoken(m: re.Match[str]) -> str:
+        n = int(m["n"])
+        noun = _noun(m["word"])
+        if noun is None or n > _LARGEST:
+            return m.group()
+        gender = noun.normalized.tag.gender or "masc"
+        case = _case_after(m["prep"], noun.tag.case)
+        return _spoken(m["prep"], [*_cardinal(n, case, gender), m["word"]])
+
+    pattern = rf"{_PREP}{_BEFORE}(?P<n>\d+)\s+(?P<word>[А-Яа-яЁё]+)"
+    return re.sub(pattern, spoken, text)
+
+
+def _russian(text: str) -> str:
+    if not re.search(r"\d", text):
+        return text
+    for step in _RUSSIAN_STEPS:
+        text = step(text)
+    return text
+
+
+# In this order: digit groups joined first, and the specific patterns before a bare number
+# before a noun, which would otherwise take their digits.
+_RUSSIAN_STEPS = (
+    _join_thousands,
+    _times,
+    _dates,
+    _years,
+    _currency,
+    _decimals,
+    _percents,
+    _counted,
+)
+_RULES: dict[str, Callable[[str], str]] = {"ru": _russian}
