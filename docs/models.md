@@ -146,6 +146,12 @@ reads), installed from PyPI as a dependency of Lectern (Apache-2.0); nothing of 
 into Lectern. sherpa-onnx, which runs Piper voices under Apache-2.0, dropped espeak-ng in 2.0
 (k2-fsa/sherpa-onnx#4055) and can't read them by itself any more.
 
+Russian numbers are written out in words before a voice reads them
+([The chat](agent.md#reading-replies-aloud)). The words come from tables in
+`modules/voice/normalize.py`, inflected by pymorphy3 (MIT, with its MIT Russian dictionary,
+8.4 MB): it loads in 0.05 s, takes 55 MB of RAM, and a sentence takes well under a millisecond.
+num2words wasn't used: it is LGPL, and pymorphy3 inflects the words anyway.
+
 ## Downloads
 
 Models download from Hugging Face at their pinned revision, with resumable `.part` files,

@@ -302,6 +302,19 @@ while the one before it plays. One reading at a time for the whole page: startin
 this computer offers an admin its download under the reply, its licence first when it has to
 be accepted, and tells anyone else to ask an admin ([Voices](models.md#voices)).
 
+A Russian sentence has its numbers written out in words before the voice reads it
+(`modules/voice/normalize.py`). espeak-ng, which tells the voice what to say, reads Russian
+digits only in the nominative and runs some together: «до 15 июня» would come out «до пятнадцать
+июня». So dates, years, money (kopecks after a comma included), decimals, percentages, times, and
+a number before a noun are written out in the case and gender the sentence needs: «до
+пятнадцатого июня», «третьего мая две тысячи двадцать седьмого года», «тысяча двести тридцать
+четыре рубля пятьдесят шесть копеек», «полтора процента», «в двадцать один тридцать».
+- A date with no preposition reads in the genitive.
+- «в», «на» and «с» take the case of the noun after them.
+- What isn't recognised is left for espeak as before, and so is anything over 999 999 999 999. A range, «№5», a phone number or a version stays as written.
+- If the normalizer ever fails, the sentence is read as it was.
+- Other languages pass through unchanged.
+
 **Read replies aloud**, the speaker toggle beside the Image toggle, reads each new reply when
 its turn ends. It is this browser's choice, kept in its storage, off until switched on. Only a
 turn that ends while the page watches is read, never one replayed after a reload or a reconnect,
