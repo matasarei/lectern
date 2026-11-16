@@ -203,3 +203,15 @@ def test_a_number_before_an_accusative_noun_takes_the_accusative(text, spoken):
 @pytest.mark.parametrize("text", ["9" * 5000 + " рублей", "Рост " + "9" * 5000 + " %"])
 def test_a_number_too_long_for_python_is_left_as_digits(text):
     assert normalize("ru", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("в 0000 году", "в 0000 году"),
+        ("3 мая 0000 г.", "третьего мая 0000 г."),
+        ("Агент 007 вернулся.", "Агент 007 вернулся."),
+    ],
+)
+def test_year_zero_and_numbers_with_leading_zeros_are_left_as_digits(text, spoken):
+    assert normalize("ru", text) == spoken

@@ -281,6 +281,8 @@ def _dates(text: str) -> str:
         if not 1 <= day <= 31:
             return m.group()
         words = [*_ordinal(day, _date_case(m["prep"]), "neut"), m["month"]]
+        if m["year"] and int(m["year"]) == 0:  # «0000 г.»: no year to read, left as written
+            return _spoken(m["prep"], words) + m.group()[m.end("month") - m.start() :]
         if m["year"]:
             words += [*_ordinal(int(m["year"]), "gent", "masc"), "года"]
         return _spoken(m["prep"], words) + _full_stop(m) + m["end"]
@@ -295,6 +297,8 @@ def _dates(text: str) -> str:
 
 def _years(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
+        if int(m["year"]) == 0:
+            return m.group()  # «0000 году»: no year to read
         noun = m["noun"].lower()
         prep = m["prep"].lower() if m["prep"] else None
         if noun == "г.":
@@ -408,7 +412,9 @@ def _counted(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
         # "до" is a noun too (a note): a preposition after a number is the next number's.
         noun = None if m["word"].lower() in _PREPOSITIONS else _noun(m["word"])
-        if noun is None or _too_long(m["n"]):
+        # Leading zeros ("007", "0000") make a code, not a count.
+        coded = len(m["n"]) > 1 and m["n"].startswith("0")
+        if noun is None or coded or _too_long(m["n"]):
             return m.group()
         n = int(m["n"])
         gender = noun.normalized.tag.gender or "masc"
