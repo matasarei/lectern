@@ -311,7 +311,8 @@ a number before a noun are written out in the case and gender the sentence needs
 четыре рубля пятьдесят шесть копеек», «полтора процента», «в двадцать один тридцать».
 - A date with no preposition reads in the genitive.
 - «в», «на» and «с» take the case of the noun after them.
-- What isn't recognised is left for espeak as before, and so is anything over 999 999 999 999. A range, «№5», a phone number or a version stays as written.
+- A noun after a number follows the preposition's case too: «до двух процентов», «от двадцати одной копейки».
+- What isn't recognised is left for espeak as before, and so is anything over 999 999 999 999. «12-15», «№5», a phone number, a version, or a number with leading zeros («007») stays as written. In «с 9 до 18 часов» the second number reads «до восемнадцати», and the first is left to espeak.
 - If the normalizer ever fails, the sentence is read as it was.
 - Other languages pass through unchanged.
 
