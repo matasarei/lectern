@@ -171,3 +171,18 @@ def test_the_full_stop_after_g_ends_the_sentence_too(text, spoken):
 )
 def test_the_noun_after_a_number_takes_the_prepositions_case_too(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("до 2,5 %", "до двух целых пяти десятых процента"),
+        ("до 1,5 %", "до полутора процентов"),
+        ("к 1,5 %", "к полутора процентам"),
+        ("на 1,5 %", "на полтора процента"),
+        ("до 0,5 %", "до нуля целых пяти десятых процента"),
+        ("Это 1,25 всего.", "Это одна целая двадцать пять сотых всего."),
+    ],
+)
+def test_a_decimal_takes_its_prepositions_case(text, spoken):
+    assert normalize("ru", text) == spoken

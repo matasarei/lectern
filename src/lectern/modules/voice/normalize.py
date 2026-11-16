@@ -115,7 +115,8 @@ def _groups(n: int) -> list[tuple[int, str | None]]:
 def _cardinal(n: int, case: str = "nomn", gender: str = "masc") -> list[str]:
     """A whole number in words, in this case; the gender for its one and two."""
     if n == 0:
-        return ["ноль"]
+        # «ноль», but «до нуля», «к нулю»: the oblique cases come from «нуль», as people say them.
+        return ["ноль"] if case in ("nomn", "accs") else [_inflect("нуль", {case}, "NOUN")]
     words: list[str] = []
     for i, (count, scale) in enumerate(_groups(n)):
         own_gender = "femn" if scale == "тысяча" else "masc" if scale else gender
@@ -328,27 +329,37 @@ def _decimals(text: str) -> str:
         whole, frac = m["whole"], m["frac"]
         if int(whole) > _LARGEST:
             return m.group()
-        percent = bool(m["percent"])
+        case = _case_after(m["prep"], None)
+        oblique = case not in ("nomn", "accs")
         if whole == "1" and frac == "5":
-            words = ["полтора"]  # «полтора процента»; «одна целая пять десятых» otherwise
-            return " ".join([*words, "процента"]) if percent else " ".join(words)
+            # «полтора процента», but «до полутора процентов», «к полутора процентам».
+            words = ["полутора" if oblique else "полтора"]
+            if m["percent"]:
+                words.append(_inflect("процент", {case, "plur"}, "NOUN") if oblique else "процента")
+            return _spoken(m["prep"], words)
         if len(frac) > 3:
             return m.group()
         part = {1: "десятая", 2: "сотая", 3: "тысячная"}[len(frac)]
-        words = [*_cardinal(int(whole), gender="femn"), _fraction_word("целая", int(whole))]
-        words += [*_cardinal(int(frac), gender="femn"), _fraction_word(part, int(frac))]
-        return " ".join([*words, "процента"]) if percent else " ".join(words)
+        words = [*_cardinal(int(whole), case, "femn"), _fraction_word("целая", int(whole), case)]
+        words += [*_cardinal(int(frac), case, "femn"), _fraction_word(part, int(frac), case)]
+        if m["percent"]:
+            words.append("процента")  # a fraction of a percent: «пяти десятых процента»
+        return _spoken(m["prep"], words)
 
-    pattern = rf"{_BEFORE}(?P<whole>\d+),(?P<frac>\d+)(?P<percent>\s*%)?(?![\w,.]\d|\d)"
-    return re.sub(pattern, spoken, text)
+    pattern = rf"{_PREP}{_BEFORE}(?P<whole>\d+),(?P<frac>\d+)(?P<percent>\s*%)?(?![\w,.]\d|\d)"
+    return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
 
 
-def _fraction_word(word: str, n: int) -> str:
+def _fraction_word(word: str, n: int, case: str = "nomn") -> str:
     """A decimal's part read after a count: "одна целая", but "две целых", "пять сотых" —
-    the genitive plural after any count but one."""
-    if n % 10 == 1 and n % 100 != 11:
-        return word
-    return _inflect(word, {"gent", "plur"}, "ADJF")
+    the genitive plural after any count but one. After a preposition it takes the case:
+    "до двух целых", "к двум целым"."""
+    one = n % 10 == 1 and n % 100 != 11
+    if case in ("nomn", "accs"):
+        if one:
+            return _inflect(word, {"accs", "sing", "femn"}, "ADJF") if case == "accs" else word
+        return _inflect(word, {"gent", "plur"}, "ADJF")
+    return _inflect(word, {case, "sing", "femn"} if one else {case, "plur"}, "ADJF")
 
 
 def _agree(word: str, n: int) -> str:
