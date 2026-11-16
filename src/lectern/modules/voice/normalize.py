@@ -348,7 +348,7 @@ def _percents(text: str) -> str:
             m["prep"], [*_cardinal(n, _case_after(m["prep"], None)), _agree("процент", n)]
         )
 
-    return re.sub(rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%", spoken, text)
+    return re.sub(rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%", spoken, text, flags=re.IGNORECASE)
 
 
 def _counted(text: str) -> str:
@@ -366,7 +366,7 @@ def _counted(text: str) -> str:
 
     # The noun is looked at, not taken: a preposition there stays for the next number to find.
     pattern = rf"{_PREP}{_BEFORE}(?P<n>\d+)(?P<space>\s+)(?=(?P<word>[А-Яа-яЁё]+))"
-    return re.sub(pattern, spoken, text)
+    return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
 
 
 def _russian(text: str) -> str:

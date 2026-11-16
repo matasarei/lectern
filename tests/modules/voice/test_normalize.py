@@ -122,3 +122,15 @@ def test_a_range_keeps_the_preposition_of_its_second_number(text, spoken):
 @pytest.mark.parametrize("text", ["Звоните 8 800 555 35 35.", "Звоните +380 50 123 45 67."])
 def test_a_phone_number_keeps_its_spacing(text):
     assert normalize("ru", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Из 15 участников пришли все.", "Из пятнадцати участников пришли все."),
+        ("До 15 участников.", "До пятнадцати участников."),
+        ("От 5 % дохода.", "От пяти процентов дохода."),
+    ],
+)
+def test_a_preposition_starting_the_sentence_still_counts(text, spoken):
+    assert normalize("ru", text) == spoken
