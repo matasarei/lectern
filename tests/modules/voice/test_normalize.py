@@ -198,3 +198,8 @@ def test_a_decimal_takes_its_prepositions_case(text, spoken):
 )
 def test_a_number_before_an_accusative_noun_takes_the_accusative(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize("text", ["9" * 5000 + " рублей", "Рост " + "9" * 5000 + " %"])
+def test_a_number_too_long_for_python_is_left_as_digits(text):
+    assert normalize("ru", text) == text

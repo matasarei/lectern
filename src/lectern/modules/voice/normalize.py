@@ -49,6 +49,13 @@ _THOUSANDS_ORD = ["", "", "двух", "трёх", "четырёх", "пяти", 
 _SCALES = [(10**9, "миллиард"), (10**6, "миллион"), (10**3, "тысяча")]
 _LARGEST = 10**12 - 1  # anything larger is left as digits
 
+
+def _too_long(digits: str) -> bool:
+    """More digits than the largest number read in words. Checked before `int()`, which
+    refuses strings of over 4,300 digits."""
+    return len(digits.lstrip("0")) > len(str(_LARGEST))
+
+
 _MONTHS = "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря"
 
 # The case a preposition gives the number after it. `с`, `в`, `на` are settled by the noun.
@@ -314,9 +321,9 @@ def _currency(text: str) -> str:
     with the number; kopecks after a comma, "1234,56 ₽", read as kopecks."""
 
     def spoken(m: re.Match[str]) -> str:
-        n = int(m["n"])
-        if n > _LARGEST:
+        if _too_long(m["n"]):
             return m.group()
+        n = int(m["n"])
         case = _case_after(m["prep"], None)
         rubles = m["unit"].lower().startswith(("₽", "р"))
         words = [m["n"], _counted_noun("рубль" if rubles else "копейка", n, case)]
@@ -334,7 +341,7 @@ def _currency(text: str) -> str:
 def _decimals(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
         whole, frac = m["whole"], m["frac"]
-        if int(whole) > _LARGEST:
+        if _too_long(whole):
             return m.group()
         case = _case_after(m["prep"], None)
         oblique = case not in ("nomn", "accs")
@@ -386,9 +393,9 @@ def _counted_noun(lemma: str, n: int, case: str) -> str:
 
 def _percents(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
-        n = int(m["n"])
-        if n > _LARGEST:
+        if _too_long(m["n"]):
             return m.group()
+        n = int(m["n"])
         case = _case_after(m["prep"], None)
         return _spoken(m["prep"], [*_cardinal(n, case), _counted_noun("процент", n, case)])
 
@@ -399,11 +406,11 @@ def _counted(text: str) -> str:
     """A number before a noun: in the noun's gender and the preposition's case."""
 
     def spoken(m: re.Match[str]) -> str:
-        n = int(m["n"])
         # "до" is a noun too (a note): a preposition after a number is the next number's.
         noun = None if m["word"].lower() in _PREPOSITIONS else _noun(m["word"])
-        if noun is None or n > _LARGEST:
+        if noun is None or _too_long(m["n"]):
             return m.group()
+        n = int(m["n"])
         gender = noun.normalized.tag.gender or "masc"
         case = _case_after(m["prep"], noun.tag.case)
         if case == "nomn" and _only_accusative(m["word"]):
