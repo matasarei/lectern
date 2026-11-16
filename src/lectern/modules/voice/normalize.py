@@ -226,9 +226,11 @@ def _spoken(prep: str | None, words: list[str]) -> str:
 
 
 def _join_thousands(text: str) -> str:
-    """Digit groups joined, "1 234 567" → "1234567", unless they are a phone number's. A
-    decimal part may follow: "1 000,50"."""
-    pattern = rf"{_BEFORE}\d{{1,3}}(?:[ \u00a0\u202f]\d{{3}})+(?![\w:/\-–])"
+    """Digit groups joined, "1 234 567" → "1234567", unless they are a phone number's: more
+    groups before or after them ("8 800 555 35 35") leave them as they are. A decimal part
+    may follow: "1 000,50"."""
+    gap = r"[ \u00a0\u202f]"
+    pattern = rf"{_BEFORE}(?<!\d{gap})\d{{1,3}}(?:{gap}\d{{3}})+(?![\w:/\-–]|{gap}\d)"
     return re.sub(pattern, lambda m: re.sub(r"\s", "", m.group()), text)
 
 

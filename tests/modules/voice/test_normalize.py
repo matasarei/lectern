@@ -117,3 +117,8 @@ def test_a_number_too_large_to_read_is_left_as_digits(text):
 )
 def test_a_range_keeps_the_preposition_of_its_second_number(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize("text", ["Звоните 8 800 555 35 35.", "Звоните +380 50 123 45 67."])
+def test_a_phone_number_keeps_its_spacing(text):
+    assert normalize("ru", text) == text
