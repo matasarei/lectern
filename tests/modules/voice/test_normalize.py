@@ -215,3 +215,25 @@ def test_a_number_too_long_for_python_is_left_as_digits(text):
 )
 def test_year_zero_and_numbers_with_leading_zeros_are_left_as_digits(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+def test_a_minus_sign_keeps_its_number_as_written():
+    assert normalize("ru", "Было −5 градусов.") == "Было −5 градусов."
+
+
+def test_without_pymorphy3_the_module_still_imports_and_other_languages_pass(monkeypatch):
+    # A broken install must cost the Russian numbers only, not the whole voice module.
+    import importlib
+    import sys
+
+    from lectern.modules.voice import normalize as module
+
+    monkeypatch.setitem(sys.modules, "pymorphy3", None)  # `import pymorphy3` now fails
+    try:
+        reloaded = importlib.reload(module)
+        assert reloaded.normalize("en", "Due on 15 June.") == "Due on 15 June."
+        with pytest.raises(ImportError):
+            reloaded.normalize("ru", "до 15 июня")
+    finally:
+        monkeypatch.undo()
+        importlib.reload(module)

@@ -16,8 +16,11 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from functools import cache
+from typing import TYPE_CHECKING
 
-import pymorphy3
+if TYPE_CHECKING:
+    import pymorphy3
+    import pymorphy3.analyzer
 
 
 def normalize(language: str, text: str) -> str:
@@ -71,12 +74,16 @@ _PREPOSITIONS = (
 )
 
 # A number standing alone: not part of a word, a version, a range, a phone number or "№5".
-_BEFORE = r"(?<![\w.,:/№#+\-–])"
+_BEFORE = r"(?<![\w.,:/№#+\-–−])"
 _PREP = rf"(?:(?<!\w)(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
 
 
 @cache
 def _morph() -> pymorphy3.MorphAnalyzer:
+    # Imported here, not at the top: a missing pymorphy3 or dictionary then costs the Russian
+    # numbers (the caller reads the digits instead), not the whole voice module.
+    import pymorphy3
+
     return pymorphy3.MorphAnalyzer(lang="ru")
 
 
