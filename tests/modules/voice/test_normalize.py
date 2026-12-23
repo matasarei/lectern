@@ -727,3 +727,43 @@ def test_a_percent_sign_with_an_ending_keeps_its_digits(text):
 )
 def test_a_percent_without_an_ending_is_still_read(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        # A dash with no hyphen's grammar after the percent sign: the percent is read.
+        ("Рост 5%—это много.", "Рост пять процентов—это много."),
+        ("Скидка 10%–это мало.", "Скидка десять процентов–это мало."),
+    ],
+)
+def test_a_percent_before_a_dash_and_a_word_is_still_read(text, spoken):
+    assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Only a hyphen attaches an ending, the non-breaking one (U+2011) and U+2010 included.
+        "Нужен 5%\u2011ный раствор.",
+        "Нужен 5%\u2010ный раствор.",
+        "Нужен 1,5%\u2011ный раствор.",
+    ],
+)
+def test_a_percent_with_a_non_breaking_hyphen_ending_keeps_its_digits(text):
+    assert normalize("ru", text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A percent range with a dash and no spaces would be half read: its digits stay.
+        "Скидка 5%-30%.",
+        "Скидка 5%–30%.",
+        "Рост 1,5%-2%.",
+        "Рост 1,5%–2%.",
+        "Скидка 5 %-30 %.",
+    ],
+)
+def test_a_percent_range_with_a_dash_keeps_its_digits(text):
+    assert normalize("ru", text) == text

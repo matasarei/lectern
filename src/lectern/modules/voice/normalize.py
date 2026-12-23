@@ -94,8 +94,9 @@ _CURRENCY_LEMMAS = frozenset({
 # Prepositions that are also a unit or an abbreviation («с» seconds, «к» copecks, «у.е.», «в»
 # volts): after a decimal they can't be told from it, so the digits stay.
 _UNIT_LETTERS = frozenset({"с", "к", "у", "в", "о"})
-# «5%-ный», «10 %-я»: an ending or a suffix stuck to the percent sign, a grammar not guessed.
-_ENDING = r"[-–—−][^\W\d_]"
+# «5%-ный», «10 %-я»: an ending or a suffix stuck to the percent sign by a hyphen (also U+2010
+# and U+2011), a grammar not guessed. A dash and a digit, «5%-30%», is a range read by halves.
+_AFTER_PERCENT = r"(?:[-\u2010\u2011][^\W\d_]|[-\u2010\u2011–—−]\d)"
 _BEFORE = r"(?<![\w.,:/№#+\-–—−])(?<![\-–—−]\s)"
 _PREP = rf"(?:(?<![\w-])(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
 
@@ -583,7 +584,7 @@ def _decimals(text: str) -> str:
         return _spoken(m["prep"], words)
 
     pattern = (
-        rf"{_PREP}{_BEFORE}(?P<whole>\d+),(?P<frac>\d+)(?!\s*%{_ENDING})(?P<percent>\s*%)?(?![\w,.]\d|\d)"
+        rf"{_PREP}{_BEFORE}(?P<whole>\d+),(?P<frac>\d+)(?!\s*%{_AFTER_PERCENT})(?P<percent>\s*%)?(?![\w,.]\d|\d)"
         r"(?![-–—−]\w)(?=\s+(?P<word>[^\W\d_]+))?"
     )
     return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
@@ -622,7 +623,7 @@ def _percents(text: str) -> str:
         return _spoken(m["prep"], [*_cardinal(n, case), _counted_noun("процент", n, case)])
 
     return re.sub(
-        rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%(?!{_ENDING})", spoken, text, flags=re.IGNORECASE
+        rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%(?!{_AFTER_PERCENT})", spoken, text, flags=re.IGNORECASE
     )
 
 
