@@ -111,8 +111,8 @@ def test_a_number_too_large_to_read_is_left_as_digits(text):
 @pytest.mark.parametrize(
     ("text", "spoken"),
     [
-        ("Открыто с 9 до 18 часов.", "Открыто с 9 до восемнадцати часов."),
-        ("Цена от 5 до 10 рублей.", "Цена от 5 до десяти рублей."),
+        ("Открыто с 9 до 18 часов.", "Открыто с девяти до восемнадцати часов."),
+        ("Цена от 5 до 10 рублей.", "Цена от пяти до десяти рублей."),
     ],
 )
 def test_a_range_keeps_the_preposition_of_its_second_number(text, spoken):
@@ -237,3 +237,78 @@ def test_without_pymorphy3_the_module_still_imports_and_other_languages_pass(mon
     finally:
         monkeypatch.undo()
         importlib.reload(module)
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        # «г.» is grams as often as a year: a year only with a year-like value and evidence.
+        ("Возьмите 250 г. сахара.", "Возьмите 250 г. сахара."),
+        ("Добавьте 1500 г. муки.", "Добавьте 1500 г. муки."),
+        ("До 1500 г. муки.", "До 1500 г. муки."),
+        (
+            "В 2024 г. выросли цены.",
+            "В две тысячи двадцать четвёртом году выросли цены.",
+        ),
+        ("Это было в 1999 г.", "Это было в тысяча девятьсот девяносто девятом году."),
+        # Money: kopecks in the number's case, and kopecks alone are not a rouble amount.
+        (
+            "Цена от 21,50 ₽.",
+            "Цена от двадцати одного рубля пятидесяти копеек.",
+        ),
+        ("Итого 21,50 ₽.", "Итого двадцать один рубль пятьдесят копеек."),
+        ("Сдача 5,05 ₽.", "Сдача пять рублей пять копеек."),
+        ("Сдача 5,50 коп.", "Сдача 5,50 коп."),
+        # A noun after one, in the case it stands in.
+        ("Нет 1 книги.", "Нет одной книги."),
+        ("Купил 1 книгу.", "Купил одну книгу."),
+        ("Позвал за 1 человека.", "Позвал за одного человека."),
+        ("Остался 1 стол.", "Остался один стол."),
+        # A number before a singular noun in the dative, instrumental or prepositional is often
+        # an ordinal («на втором этаже»): left as written.
+        ("Лифт на 2 этаже.", "Лифт на 2 этаже."),
+        ("Живёт на 1 этаже.", "Живёт на 1 этаже."),
+        ("Читаю в 5 классе.", "Читаю в 5 классе."),
+        # «полторы» before a feminine noun.
+        ("Ждите 1,5 минуты.", "Ждите полторы минуты."),
+        ("Ждите 1,5 часа.", "Ждите полтора часа."),
+        ("До 1,5 минуты.", "До полутора минуты."),
+        # Leading zeros make a code, not a count.
+        ("Скидка 05 %.", "Скидка 05 %."),
+        ("Номер 007 ₽.", "Номер 007 ₽."),
+        ("Дата 05 мая.", "Дата пятого мая."),
+        # A file name is not a date, and half of a range is not read alone.
+        ("Откройте файл 5 мая.docx.", "Откройте файл 5 мая.docx."),
+        ("Работаем с 12 - 15 часов.", "Работаем с 12 - 15 часов."),
+        ("Работаем с 12 — 15 часов.", "Работаем с 12 — 15 часов."),
+    ],
+)
+def test_the_reviewed_readings(text, spoken):
+    assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Детям от 3 до 5 лет.", "Детям от трёх до пяти лет."),
+        ("Работаем с 9 до 18 часов.", "Работаем с девяти до восемнадцати часов."),
+        ("Принимаем от 1 до 2 человек.", "Принимаем от одного до двух человек."),
+    ],
+)
+def test_a_range_with_its_preposition_is_read_whole(text, spoken):
+    assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Разогрейте 1 мин.",
+        "Через 1 ч 20 мин.",
+        "Нужно 2 кг картошки и 500 г сыра.",
+        "Выпейте 1 ст. ложку.",
+        "Скорость 60 км/ч.",
+    ],
+)
+def test_a_unit_abbreviation_is_not_guessed_a_noun_to_count(text):
+    # pymorphy3 guesses a gender for «мин» or «ч»: the digits are left rather than a wrong word.
+    assert normalize("ru", text) == text
