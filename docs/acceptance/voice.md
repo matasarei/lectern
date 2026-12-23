@@ -52,8 +52,29 @@ The chat ran on the 4B (llama-server, Metal), its replies real.
 I couldn't listen to the sound in these runs. The button's states and the requests, spaced as
 long as each sentence played (Web Audio's `ended`), are the evidence that playback ran.
 
+## Russian numbers
+
+**A comparison of engines by ear (2026-11-16).** Russian speech was compared on this Mac before the normalizer existed. The voices were Piper Denis as it is, Piper with RUAccent placing the stress, and Vosk TTS's Russian model (two voices), on six phrases: homographs, a date, a sum, «все/всё», «звонить», and a long sentence.
+- The developer found Piper's own sound mostly fine. RUAccent (+3 GB RAM, +545 MB) and Vosk (2.4 GB RAM, 894 MB, no digits) weren't worth their cost.
+- What sounded clearly better was the sum with its numbers written out by hand.
+
+espeak-ng's reading of digits, seen in the phonemes:
+- «до 15 июня» → «до пятнадцать июня»;
+- «3 мая 2027 года» → «три мая … двадцать семь года»;
+- «56» → one word.
+
+**What `normalize.py` writes (checked as text, not listened to).** The tests assert these words, and the voice was not played with them:
+- «до пятнадцатого июня»;
+- «третьего мая две тысячи двадцать седьмого года»;
+- «пятьдесят шесть» as two words;
+- «полтора процента»;
+- «в двадцать один тридцать».
+
+Speed, measured on 2026-12-23 with a loop of 1,000 calls: 0.3 ms for a sentence with three numbers, beside 40–100 ms of synthesis (the latter from the 2026-11-16 comparison). The rules were also run over about 760 generated and hand-written sentences, which an AI assistant read one by one (not a person) for wrong or half readings; what it found is in the tests, and the odd readings left are listed in [The chat](../agent.md#reading-replies-aloud).
+
 ## Not run yet
 
+- **Listening to the Russian numbers on the developer's install:** dates, sums and times in real replies.
 - **The 4 GB PC and the 8 GB PC** (CUDA, Windows and Linux): how long the first sentence takes
   on their CPUs, reading while the chat model runs on the CPU (below the minimum tier), and
   playback in their browsers. CI runs the tests on Windows; nothing here has spoken there.

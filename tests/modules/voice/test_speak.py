@@ -195,3 +195,30 @@ def test_an_engine_error_that_repeats_the_text_keeps_it_out_of_the_log(caplog):
         asyncio.run(voices.wav(_voice(DENIS), "секретный текст"))
     assert "ValueError" in caplog.text
     assert "секретный" not in caplog.text
+
+
+def test_a_russian_voice_is_given_the_numbers_in_words():
+    loader = Loader()
+    voices = Voices(_file_path, load=loader, clock=Clock())
+    asyncio.run(voices.wav(_voice(DENIS), "Срок оплаты до 15 июня."))
+    assert loader.speakers[0].spoken == [("Срок оплаты до пятнадцатого июня.", 1.0)]
+
+
+def test_another_language_is_given_the_text_as_it_is():
+    loader = Loader()
+    voices = Voices(_file_path, load=loader, clock=Clock())
+    asyncio.run(voices.wav(_voice(LJSPEECH), "Due on 15 June, 1234 dollars."))
+    assert loader.speakers[0].spoken == [("Due on 15 June, 1234 dollars.", 1.0)]
+
+
+def test_a_normalizer_that_fails_leaves_the_text_to_the_voice_as_it_is(monkeypatch, caplog):
+    def broken(language: str, text: str) -> str:
+        raise ValueError(f"can't read {text!r}")
+
+    monkeypatch.setattr(speak, "normalize", broken)
+    loader = Loader()
+    voices = Voices(_file_path, load=loader, clock=Clock())
+    with caplog.at_level(logging.WARNING, logger=speak.__name__):
+        asyncio.run(voices.wav(_voice(DENIS), "Секретный срок до 15 июня."))
+    assert loader.speakers[0].spoken == [("Секретный срок до 15 июня.", 1.0)]
+    assert "ValueError" in caplog.text and "Секретный" not in caplog.text

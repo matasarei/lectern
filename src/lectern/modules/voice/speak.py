@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Protocol
 
 from lectern.catalog.catalog import CatalogEntry, ModelFile
+from lectern.modules.voice.normalize import normalize
 
 log = logging.getLogger(__name__)
 
@@ -91,6 +92,21 @@ def load_piper(model: Path, config: Path, speaker: int | None) -> PiperSpeaker:
     return PiperSpeaker(voice, speaker)
 
 
+def _written_out(entry: CatalogEntry, text: str) -> str:
+    """The text with its numbers in words for the voice's language (normalize.py). If that
+    fails, the voice reads the text as it is, as it did before: a sentence is never lost to it."""
+    try:
+        return normalize(entry.voice.language if entry.voice else "", text)
+    except Exception as exc:  # a pattern the normalizer didn't expect: read the digits instead
+        log.warning(
+            "%s: numbers in %d characters not written out: %s",
+            entry.id,
+            len(text),
+            type(exc).__name__,
+        )
+        return text
+
+
 class Voices:
     """The voices loaded now, and speaking with them one sentence at a time."""
 
@@ -146,8 +162,9 @@ class Voices:
     def _speak(self, entry: CatalogEntry, text: str, speed: float) -> bytes:
         self.drop_idle()
         speaker = self._voice(entry)
+        spoken = _written_out(entry, text)
         try:
-            return speaker.wav(text, min(max(speed, MIN_SPEED), MAX_SPEED))
+            return speaker.wav(spoken, min(max(speed, MIN_SPEED), MAX_SPEED))
         except Exception as exc:  # whatever piper or onnxruntime raised: the voice failed
             # The text is the person's: never in the log, nor the error's message, which may
             # quote what the engine couldn't read. Its type says enough to look further.

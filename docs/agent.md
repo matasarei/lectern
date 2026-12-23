@@ -302,6 +302,32 @@ while the one before it plays. One reading at a time for the whole page: startin
 this computer offers an admin its download under the reply, its licence first when it has to
 be accepted, and tells anyone else to ask an admin ([Voices](models.md#voices)).
 
+A Russian sentence has its numbers written out in words before the voice reads it
+(`modules/voice/normalize.py`). espeak-ng, which tells the voice what to say, reads Russian
+digits only in the nominative and runs some together: «до 15 июня» would come out «до пятнадцать
+июня». So dates, years, money (kopecks after a comma included), decimals, percentages, times, and
+a number before a noun are written out in the case and gender the sentence needs: «до
+пятнадцатого июня», «третьего мая две тысячи двадцать седьмого года», «тысяча двести тридцать
+четыре рубля пятьдесят шесть копеек», «полтора процента», «в двадцать один тридцать».
+- A date with no preposition reads in the genitive.
+- Before a noun, «в» and «на» take the prepositional if the noun after them is in it (a plural, «в пяти классах») and the accusative otherwise, and «с» takes the instrumental if the noun is in it and the genitive otherwise. Dates and years use their own tables, below.
+- A noun after a number follows the preposition's case too: «до двух процентов», «от двадцати одной копейки».
+- What isn't recognised is left for espeak as before, and so is anything over 999 999 999 999. **When the grammar is unclear the digits are left as written**, because a wrong word is worse than espeak's reading. These rules decide it; they are tested on sample sentences, not proven for every sentence:
+  - A number, whole or decimal, before a word is written out only when that word is a full noun the dictionary knows (pymorphy3: a noun reading, none of its readings an abbreviation, not a guess) and isn't cut by a full stop that doesn't end the sentence, nor followed by «/». So «2 кг», «1,5 ч.», «1 тыс. рублей», «3 Гб», «1,5 px» and «72 уд/мин» stay as written, and «Купил 5 книг.» is read. Percent, ₽, руб., коп. and years have their own patterns.
+  - A pair of numbers is read whole, or left as written, in these cases: «с 5 по 10 мая», «с 5 до 10 мая», «с 9 до 18 часов» and «от 3 до 5 лет» read in full («с пятого по десятое мая», «с девяти до восемнадцати часов»); and «5 или 10 часов», «с 5 по 10 класс», «от 5 до 10 ₽», «1,5–2,5 часа», «5 мая – 10 июня», «с 5 мая по 10», «5–10 мая 2027 года», «5 и 10 мая 2027 года» and «5 тыс. 200 рублей» stay as written. Other pairs may still be read by halves.
+  - «12-15», «№5», a phone number, a version, a file name («5 мая.docx») and a number with leading zeros («007 ₽», «05 %», «05,5») stay as written. (A bare «05 мая» is read, «пятого мая».)
+  - Before «год», «года», «году», «годах» or «г.» a number is read as a year only when it is year-like (1000–2999) and, for «г.», follows a preposition (without a genitive noun after it) or ends the sentence; «250 г. сахара» is grams and stays as written. A count of years the word agrees with is read as a count: «Ему 101 год» reads «сто один год», «прошло 22 года», «27 лет». Any other form («27 года», «в 90 годах», «3 мая 21 года») stays as written, whatever precedes it.
+  - A number before a singular noun in the dative, instrumental or prepositional («на 2 этаже», «в 5 классе»), before a singular noun with no genitive form («2 раздел»), before a noun of common gender («1 коллегу») or after «по» before a dative («по 2 людям») stays as written.
+  - A decimal before a currency sign (₽ $ € £ ¥) or before the words рубль, копейка, доллар, евро, цент, гривна, фунт, иена, юань or тенге («5,5 ₽», «21,50 рублей», «2,5 доллара») stays as written. Other currency words (франк, крона, злотый) are ordinary nouns here, and a decimal before them is read as a fraction.
+  - Each pattern keeps an explicit table of the prepositions it handles, with the case each asks for (dates, years, and numbers before money, percent, decimals and nouns; «по» is read as the accusative of «по 5 рублей» before money and counted nouns, of «по 5 мая» («по пятое мая») in dates and of «по 2027 год» («по две тысячи двадцать седьмой год») in years, and its digits stay before percent and decimals). With any other preposition, including every word the dictionary knows as one («ради 5 мая», «под 2 людьми», «о 1 мая», «в 1 мая» stay as written; «перед 1 мая» reads «перед первым мая»), the digits stay: no default case. A year with «г.» and no preposition stays as written.
+  - A number after a month name that is followed by «года» («3 мая 24 года», «с 1 мая 24 года») is a year and keeps its digits.
+  - Times are read («в девять ноль ноль») only with «в», «во», «на» or no preposition; after any other («с 9:00 до 18:00», «к 18:30») they stay as written, as the hours would need a case.
+  - Kopecks, «один» before a noun («нет одной книги», «за одного человека») and «полторы минуты» agree with their words.
+  - A decimal before «с», «к», «у», «в» or «о» («1,5 с.» seconds, «1,5 к.», «1,5 у.е.», «2,5 в»), which is a unit as often as a preposition, keeps its digits, and so does one before the real preposition («Выросло на 1,5 с начала года»): the two can't be told apart. The same words after a whole number were never read («5 с», «5 к.», «5 у.е.»). A percent sign with an ending or suffix attached by a hyphen (-, U+2010 or U+2011: «5%-ный раствор», «10 %-я скидка», «5%-го») keeps its digits, and so does a percent followed by any dash and a digit with no space («5%-30%», «5%–30%», «1,5%-2%»); «5-процентный», «3-й», «2-х» and «90-е» were never read. A percent before a dash and a word («5%—это много», «10%–это мало») or before a dash with a space («5 % - это») is read.
+  - Known odd readings that remain: a number before a verb or an adjective stays as written while a neighbour with a noun is read («Из 10 студентов 7 сдали», «Прошло 2 мес. и 3 дня»); «5:10» reads as a time, «пять десять»; «5 000 000» is joined to «5000000» and left to espeak; «3 мая 27 года» reads the day and leaves the year.
+- If the normalizer ever fails, the sentence is read as it was.
+- Other languages pass through unchanged.
+
 **Read replies aloud**, the speaker toggle beside the Image toggle, reads each new reply when
 its turn ends. It is this browser's choice, kept in its storage, off until switched on. Only a
 turn that ends while the page watches is read, never one replayed after a reload or a reconnect,
