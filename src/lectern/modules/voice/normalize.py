@@ -92,7 +92,7 @@ _CURRENCY_LEMMAS = frozenset({
     "рубль", "копейка", "доллар", "евро", "цент", "гривна", "фунт", "иена", "юань", "тенге",
 })  # fmt: skip
 _BEFORE = r"(?<![\w.,:/№#+\-–—−])(?<![\-–—−]\s)"
-_PREP = rf"(?:(?<!\w)(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
+_PREP = rf"(?:(?<![\w-])(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
 
 
 @cache
@@ -276,39 +276,67 @@ def _noun(word: str) -> pymorphy3.analyzer.Parse | None:
     return next(iter(_nouns(word)), None)
 
 
-def _case_after(prep: str | None, noun_case: str | None) -> str:
-    """The case of a number after this preposition, before a noun in `noun_case`."""
+# What each pattern does with each preposition: an explicit table of the case it asks for. A
+# preposition that is not in a pattern's table, or any other word the dictionary knows as a
+# preposition, leaves the digits: there is no default case to fall back on.
+_NUMBER_CASES: dict[str, str] = {
+    **dict.fromkeys(
+        ("до", "от", "из", "без", "для", "около", "после", "у", "кроме", "против", "вокруг",
+         "возле", "среди", "свыше", "более", "менее", "вместо", "с", "со"), "gent"),
+    **dict.fromkeys(("к", "ко", "согласно", "благодаря"), "datv"),
+    **dict.fromkeys(("о", "об", "обо", "при"), "loct"),
+    **dict.fromkeys(("над", "перед", "между"), "ablt"),
+    **dict.fromkeys(("за", "через", "про", "сквозь"), "accs"),
+}  # fmt: skip
+_DATE_CASES: dict[str, str] = {
+    **dict.fromkeys(("до", "от", "из", "без", "для", "около", "после", "с", "со"), "gent"),
+    **dict.fromkeys(("к", "ко"), "datv"),
+    **dict.fromkeys(("на", "за", "через", "про", "по"), "accs"),
+    "перед": "ablt",
+}
+_YEAR_CASES: dict[str, str] = {
+    **dict.fromkeys(("до", "от", "из", "без", "для", "около", "после", "с", "со"), "gent"),
+    **dict.fromkeys(("к", "ко"), "datv"),
+    **dict.fromkeys(("в", "во", "о", "об", "обо", "при"), "loct"),
+    **dict.fromkeys(("на", "за", "через", "про", "по"), "accs"),
+    "перед": "ablt",
+}
+
+
+def _case_after(
+    prep: str | None, noun_case: str | None, *, distributive: bool = False
+) -> str | None:
+    """The case of a number after this preposition, before a noun in `noun_case`; None when the
+    preposition is not one it can be read after. «по» is read only where it is distributive
+    («по 5 рублей»)."""
     prep = prep.lower() if prep else None
     if noun_case == "loc2":
         noun_case = "loct"
-    if prep in _GENITIVE - {"с", "со"}:
-        return "gent"
+    if prep is None:
+        # No preposition: a plural noun in an oblique case shows the case ("15 участникам").
+        return noun_case if noun_case in ("datv", "ablt", "loct") else "nomn"
     if prep in ("с", "со"):
         return "ablt" if noun_case == "ablt" else "gent"
-    if prep in _DATIVE:
-        return "datv"
-    if prep in _PREPOSITIONAL:
-        return "loct"
-    if prep in _INSTRUMENTAL:
-        return "ablt"
-    if prep in _SETTLED_BY_THE_NOUN:
+    if prep in ("в", "во", "на"):
         return "loct" if noun_case == "loct" else "accs"
-    if prep in _ACCUSATIVE:
-        return "accs"
-    # No preposition: a plural noun in an oblique case shows the case ("15 участникам").
-    return noun_case if noun_case in ("datv", "ablt", "loct") else "nomn"
+    if prep == "по":
+        return "accs" if distributive else None
+    return _NUMBER_CASES.get(prep)
 
 
-def _date_case(prep: str | None) -> str:
+def _date_case(prep: str | None) -> str | None:
     """A date's case: the genitive of "when" («пятнадцатого июня»), or its preposition's."""
-    prep = prep.lower() if prep else None
-    if prep in _DATIVE:
-        return "datv"
-    if prep in ("на", "за", "через", "про", "по", "в", "во"):
-        return "accs"
-    if prep in _PREPOSITIONAL:
-        return "loct"
-    return "gent"
+    return _DATE_CASES.get(prep.lower()) if prep else "gent"
+
+
+def _after_another_preposition(m: re.Match[str]) -> bool:
+    """The word before the number is a preposition no table here reads a number after
+    («ради 5 мая», «мимо 5 ₽»): the dictionary says so, whatever the pattern."""
+    if m["prep"]:
+        return False
+    before = re.search(r"([^\W\d_]+)\s+$", m.string[: m.start()])
+    parses = _morph().parse(before[1].lower()) if before else []
+    return any(p.tag.POS == "PREP" and p.is_known for p in parses)
 
 
 # After an abbreviation ("руб.", "г."): the end of the text, or a capital starting the next
@@ -342,7 +370,9 @@ def _times(text: str) -> str:
         hours, minutes = int(m["h"]), m["m"]
         if hours > 23 or int(minutes) > 59:
             return m.group()
-        if m["prep"] and m["prep"].lower() not in ("в", "во", "на"):
+        if _after_another_preposition(m) or (
+            m["prep"] and m["prep"].lower() not in ("в", "во", "на")
+        ):
             return m.group()  # «с 9:00 до 18:00»: the hours would need a case; digits stay
         tail = ["ноль", "ноль"] if minutes == "00" else (
             ["ноль", _UNITS[int(minutes)]] if minutes[0] == "0" else _cardinal(int(minutes))
@@ -402,9 +432,12 @@ def _date_range_follows(m: re.Match[str]) -> bool:
 def _dates(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
         day = int(m["day"])
+        case = _date_case(m["prep"])
         if not 1 <= day <= 31 or _second_of_a_pair(m, m["prep"]) or _date_range_follows(m):
             return m.group()
-        words = [*_ordinal(day, _date_case(m["prep"]), "neut"), m["month"]]
+        if case is None or _after_another_preposition(m):
+            return m.group()
+        words = [*_ordinal(day, case, "neut"), m["month"]]
         if m["year"] and int(m["year"]) == 0:  # «0000 г.»: no year to read, left as written
             return _spoken(m["prep"], words) + m.group()[m.end("month") - m.start() :]
         if m["year"]:
@@ -445,15 +478,23 @@ def _years(text: str) -> str:
         prep = m["prep"].lower() if m["prep"] else None
         if not _is_a_year_abbreviated(m, prep, noun):
             return m.group()  # «250 г. сахара» is grams, «101 год» an age
-        if noun == "г.":
-            case = "loct" if prep in ("в", "во") else "datv" if prep in _DATIVE else (
-                "accs" if prep in ("на", "за", "через", "про") else "gent"
-            )  # fmt: skip
-            noun = {"loct": "году", "datv": "году", "accs": "год", "gent": "года"}[case]
+        if _after_another_preposition(m):
+            return m.group()
+        # The case of the year: its preposition's, which the word's form must agree with; with
+        # none, only «год» (nominative) and «года» (genitive) say it.
+        forms = {"год": ("nomn", "accs"), "года": ("gent",), "году": ("loct", "datv")}
+        if prep:
+            case = _YEAR_CASES.get(prep)
+            if case is None or (noun != "г." and case not in forms[noun]):
+                return m.group()
+        elif noun in ("год", "года"):
+            case = forms[noun][0]
         else:
-            case = {"году": "loct" if prep not in _DATIVE else "datv", "года": "gent"}.get(
-                noun, "accs" if prep else "nomn"
-            )
+            return m.group()  # «2027 г.», «2027 году» with no preposition: which case?
+        if noun == "г.":
+            noun = {"loct": "году", "datv": "году", "accs": "год", "gent": "года", "ablt": "годом"}[
+                case
+            ]
         words = [*_ordinal(int(m["year"]), case, "masc"), noun]
         return _spoken(m["prep"], words) + _full_stop(m)
 
@@ -475,7 +516,9 @@ def _currency(text: str) -> str:
         if _second_of_a_pair(m, m["prep"]):
             return m.group()
         n = int(m["n"])
-        case = _case_after(m["prep"], None)
+        case = _case_after(m["prep"], None, distributive=True)
+        if case is None or _after_another_preposition(m):
+            return m.group()
         gender = "masc" if rubles else "femn"
         lemma = "рубль" if rubles else "копейка"
         words = [*_cardinal(n, case, gender), _counted_noun(lemma, n, case)]
@@ -512,6 +555,8 @@ def _decimals(text: str) -> str:
         if word and any(p.normal_form in _CURRENCY_LEMMAS for p in _nouns(word)):
             return m.group()  # «21,50 рублей»
         case = _case_after(m["prep"], None)
+        if case is None or _after_another_preposition(m):
+            return m.group()
         oblique = case not in ("nomn", "accs")
         if whole == "1" and frac == "5":
             # «полтора процента», «полторы минуты», but «до полутора процентов».
@@ -565,6 +610,8 @@ def _percents(text: str) -> str:
             return m.group()  # «05 %», «от 5 до 10 %»
         n = int(m["n"])
         case = _case_after(m["prep"], None)
+        if case is None or _after_another_preposition(m):
+            return m.group()
         return _spoken(m["prep"], [*_cardinal(n, case), _counted_noun("процент", n, case)])
 
     return re.sub(rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%", spoken, text, flags=re.IGNORECASE)
@@ -594,6 +641,9 @@ def _counted(text: str) -> str:
             return m.group()  # «1 судья»: «один» or «одна» can't be told
         if (m["prep"] or "").lower() == "по" and noun.tag.case in ("datv", "loct"):
             return m.group()  # «по 2 людям»: «по двум», not «по два»
+        after_a_month = re.search(rf"(?:{_MONTHS})\s+$", m.string[: m.start()], re.IGNORECASE)
+        if word.lower() in _YEAR_WORDS and after_a_month:
+            return m.group()  # «3 мая 24 года»: a year, not a count
         if word.lower() in _YEAR_WORDS and not _count_of_years_agrees(n, word.lower(), m["prep"]):
             return m.group()  # «27 года», «в 90 годах»: a year or a decade, not a count
         no_genitive = not any(p.tag.case == "gent" for p in nouns)
@@ -605,7 +655,9 @@ def _counted(text: str) -> str:
         ):
             return m.group()  # «2 раздел»: an ordinal, not a count
         gender = noun.normalized.tag.gender or "masc"
-        case = _case_after(m["prep"], noun.tag.case)
+        case = _case_after(m["prep"], noun.tag.case, distributive=True)
+        if case is None or _after_another_preposition(m):
+            return m.group()
         singular = noun.tag.number == "sing"
         if one and singular and not m["prep"] and noun.tag.case in ("gent", "accs"):
             case = noun.tag.case  # «Нет 1 книги» → «одной», «Купил 1 книгу» → «одну»

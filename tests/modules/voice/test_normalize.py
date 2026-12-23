@@ -456,3 +456,216 @@ def test_what_could_be_read_wrongly_or_by_halves_keeps_its_digits(text):
 )
 def test_a_count_of_years_that_is_right_is_still_read(text, spoken):
     assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Было это перед 1 мая.", "Было это перед первым мая."),
+        ("Было это о 1 мая.", "Было это о 1 мая."),
+        ("Было это в 1 мая.", "Было это в 1 мая."),
+        ("Так перед 2027 г. было.", "Так перед две тысячи двадцать седьмым годом было."),
+        ("Так о 2027 г. было.", "Так о две тысячи двадцать седьмом году было."),
+        (
+            "С 2020 г. по 2027 г. было.",
+            "С две тысячи двадцатого года по две тысячи двадцать седьмой год было.",
+        ),
+        ("Родился 3 мая 24 года.", "Родился третьего мая 24 года."),
+        ("Родился с 1 мая 24 года.", "Родился с первого мая 24 года."),
+        ("Ждали 12 мая 24 года.", "Ждали двенадцатого мая 24 года."),
+        ("Живёт из-за 5 мая.", "Живёт из-за 5 мая."),
+    ],
+)
+def test_the_reviewed_cases_take_their_prepositions_case_or_keep_their_digits(text, spoken):
+    assert normalize("ru", text) == spoken
+
+
+# Prepositions the dictionary knows (checked below), crossed with one example of each pattern.
+_PREPOSITIONS_KNOWN = (
+    "без",
+    "безо",
+    "близ",
+    "в",
+    "во",
+    "вместо",
+    "вне",
+    "для",
+    "до",
+    "за",
+    "из",
+    "изо",
+    "из-за",
+    "из-под",
+    "к",
+    "ко",
+    "кроме",
+    "между",
+    "меж",
+    "на",
+    "над",
+    "надо",
+    "о",
+    "об",
+    "обо",
+    "от",
+    "ото",
+    "перед",
+    "передо",
+    "пред",
+    "при",
+    "про",
+    "против",
+    "ради",
+    "с",
+    "со",
+    "сквозь",
+    "среди",
+    "у",
+    "через",
+    "чрез",
+    "по",
+    "под",
+    "подо",
+    "после",
+    "около",
+    "вокруг",
+    "возле",
+    "мимо",
+    "вдоль",
+    "внутри",
+    "насчёт",
+    "ввиду",
+    "согласно",
+    "благодаря",
+    "вопреки",
+    "посреди",
+    "поверх",
+    "подле",
+    "спустя",
+    "свыше",
+    "касательно",
+    "относительно",
+    "помимо",
+    "посредством",
+    "вследствие",
+    "вроде",
+    "наподобие",
+    "сверх",
+    "напротив",
+    "позади",
+    "впереди",
+    "сзади",
+    "снаружи",
+    "ниже",
+    "выше",
+)
+
+_GENITIVE_DATES = ("до", "от", "из", "без", "для", "около", "после", "с", "со")
+_GENITIVE_NUMBERS = (*_GENITIVE_DATES, "у", "кроме", "против", "вокруг", "возле", "среди",
+                     "свыше", "вместо", "более", "менее")  # fmt: skip
+_ACCUSATIVE_DATES = ("на", "за", "через", "про", "по")
+
+# pattern → (text with {p}, {preposition: the whole reading}); a preposition not in a pattern's
+# table must leave the text as it is.
+_EXPECTED: dict[str, tuple[str, dict[str, str]]] = {
+    "date": (
+        "Так {p} 5 мая было.",
+        {
+            **dict.fromkeys(_GENITIVE_DATES, "Так {p} пятого мая было."),
+            **dict.fromkeys(("к", "ко"), "Так {p} пятому мая было."),
+            **dict.fromkeys(_ACCUSATIVE_DATES, "Так {p} пятое мая было."),
+            "перед": "Так перед пятым мая было.",
+        },
+    ),
+    "year": (
+        "Так {p} 2027 г. было.",
+        {
+            **dict.fromkeys(_GENITIVE_DATES, "Так {p} две тысячи двадцать седьмого года было."),
+            **dict.fromkeys(("к", "ко"), "Так {p} две тысячи двадцать седьмому году было."),
+            **dict.fromkeys(
+                ("в", "во", "о", "об", "обо", "при"),
+                "Так {p} две тысячи двадцать седьмом году было.",
+            ),
+            **dict.fromkeys(_ACCUSATIVE_DATES, "Так {p} две тысячи двадцать седьмой год было."),
+            "перед": "Так перед две тысячи двадцать седьмым годом было.",
+        },
+    ),
+    "money": (
+        "Так {p} 5 ₽ было.",
+        {
+            **dict.fromkeys(_GENITIVE_NUMBERS, "Так {p} пяти рублей было."),
+            **dict.fromkeys(("к", "ко", "согласно", "благодаря"), "Так {p} пяти рублям было."),
+            **dict.fromkeys(("о", "об", "обо", "при"), "Так {p} пяти рублях было."),
+            **dict.fromkeys(("над", "перед", "между"), "Так {p} пятью рублями было."),
+            **dict.fromkeys(("за", "через", "про", "по", "на", "в", "во", "сквозь"),
+                            "Так {p} пять рублей было."),
+        },
+    ),
+    "percent": (
+        "Так {p} 5 % было.",
+        {
+            **dict.fromkeys(_GENITIVE_NUMBERS, "Так {p} пяти процентов было."),
+            **dict.fromkeys(("к", "ко", "согласно", "благодаря"), "Так {p} пяти процентам было."),
+            **dict.fromkeys(("о", "об", "обо", "при"), "Так {p} пяти процентах было."),
+            **dict.fromkeys(("над", "перед", "между"), "Так {p} пятью процентами было."),
+            **dict.fromkeys(("за", "через", "про", "на", "в", "во", "сквозь"),
+                            "Так {p} пять процентов было."),
+        },
+    ),
+    "decimal": (
+        "Так {p} 2,5 метра было.",
+        {
+            **dict.fromkeys(_GENITIVE_NUMBERS, "Так {p} двух целых пяти десятых метра было."),
+            **dict.fromkeys(("к", "ко", "согласно", "благодаря"),
+                            "Так {p} двум целым пяти десятым метра было."),
+            **dict.fromkeys(("о", "об", "обо", "при"),
+                            "Так {p} двух целых пяти десятых метра было."),
+            **dict.fromkeys(("над", "перед", "между"),
+                            "Так {p} двумя целыми пятью десятыми метра было."),
+            **dict.fromkeys(("за", "через", "про", "на", "в", "во", "сквозь"),
+                            "Так {p} две целых пять десятых метра было."),
+        },
+    ),
+    "noun": (
+        "Так {p} 5 дней было.",
+        {
+            **dict.fromkeys(_GENITIVE_NUMBERS, "Так {p} пяти дней было."),
+            **dict.fromkeys(("к", "ко", "согласно", "благодаря"), "Так {p} пяти дней было."),
+            **dict.fromkeys(("о", "об", "обо", "при"), "Так {p} пяти дней было."),
+            **dict.fromkeys(("над", "перед", "между"), "Так {p} пятью дней было."),
+            **dict.fromkeys(("за", "через", "про", "по", "на", "в", "во", "сквозь"),
+                            "Так {p} пять дней было."),
+        },
+    ),
+    "time": (
+        "Так {p} 9:00 было.",
+        dict.fromkeys(("в", "во", "на"), "Так {p} девять ноль ноль было."),
+    ),
+}  # fmt: skip
+
+
+def test_the_prepositions_crossed_are_ones_the_dictionary_knows():
+    from lectern.modules.voice import normalize as module
+
+    morph = module._morph()
+    unknown = [
+        p for p in _PREPOSITIONS_KNOWN
+        if not any(x.tag.POS == "PREP" and x.is_known for x in morph.parse(p))
+    ]  # fmt: skip
+    assert unknown == []
+
+
+@pytest.mark.parametrize("pattern", sorted(_EXPECTED))
+def test_every_preposition_gives_its_pattern_the_expected_reading_or_leaves_the_digits(pattern):
+    template, table = _EXPECTED[pattern]
+    assert set(table) <= set(_PREPOSITIONS_KNOWN) | {"более", "менее"}, (
+        "an expectation for no preposition"
+    )
+    wrong = {}
+    for prep in [*_PREPOSITIONS_KNOWN, "более", "менее"]:
+        text = template.format(p=prep)
+        expected = table[prep].format(p=prep) if prep in table else text
+        spoken = normalize("ru", text)
+        if spoken != expected:
+            wrong[prep] = (spoken, expected)
+    assert wrong == {}
