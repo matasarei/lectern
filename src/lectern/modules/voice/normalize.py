@@ -85,6 +85,12 @@ _MONTH_NAMES = frozenset(_MONTHS.split("|"))
 _NOT_COUNTED = _PREPOSITIONS | _MONTH_NAMES | {"и", "или", "либо", "а", "но"} | {
     "г", "гг", "коп", "руб", "р",
 }  # fmt: skip
+# «год», «года», «лет» after a count: the form the count asks for. Any other form after a number
+# («27 года», «в 90 годах») is a year or a decade, which isn't read unless it is year-like.
+_YEAR_WORDS = frozenset({"год", "года", "году", "годах", "годам", "годом", "годы", "годов", "лет"})
+_CURRENCY_LEMMAS = frozenset({
+    "рубль", "копейка", "доллар", "евро", "цент", "гривна", "фунт", "иена", "юань", "тенге",
+})  # fmt: skip
 _BEFORE = r"(?<![\w.,:/№#+\-–—−])(?<![\-–—−]\s)"
 _PREP = rf"(?:(?<!\w)(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
 
@@ -232,11 +238,34 @@ def _pair_follows(m: re.Match[str]) -> bool:
     return re.match(r"\s*(?:[-–—−]|(?:до|по|и|или|либо)\s)\s*\d", m.string[m.end() :]) is not None
 
 
+def _is_abbreviation(unit: re.Match[str]) -> bool:
+    """The word before a number is a unit or abbreviation: marked so, or cut by a full stop."""
+    return bool(unit[2]) or any("Abbr" in p.tag for p in _morph().parse(unit[1]))
+
+
+def _count_of_years_agrees(n: int, word: str, prep: str | None) -> bool:
+    """«101 год», «2 года», «до 21 года», «5 лет»: the word is the form that a count of years
+    takes. «3 мая 21 года» has no preposition: a year, whose digits stay."""
+    if n % 10 == 1 and n % 100 != 11:
+        return word == "год" or (word == "года" and prep is not None)
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return word == "года"
+    return word == "лет"
+
+
 def _second_of_a_pair(m: re.Match[str], prep: str | None) -> bool:
     """This number follows another, digits, with «до», «по», «и» or «или» between: «5 или 10
     часов», «с 5 по 10 класс». Reading only the second would be half a reading, so a pair that
     no range rule read stays as written."""
     before = m.string[: m.start()]
+    unit = re.search(r"\d\s+([^\W\d_]+)(\.?)\s+$", before)
+    if (
+        unit
+        and not _nouns(unit[1])
+        and unit[1].lower() not in _NOT_COUNTED
+        and _is_abbreviation(unit)
+    ):
+        return True  # «5 тыс. 200 рублей»: the first quantity stays as written, so does this
     if prep and prep.lower() in ("до", "по", "из"):
         return re.search(r"\d\s+$", before) is not None
     return re.search(r"\d\s+(?:и|или|либо)\s+$", before) is not None
@@ -409,7 +438,8 @@ def _is_a_year_abbreviated(m: re.Match[str], prep: str | None, noun: str) -> boo
 
 def _years(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
-        if m["year"].startswith("0") or _second_of_a_pair(m, m["prep"]):
+        unread_date = re.search(rf"\d\s+(?:{_MONTHS})\s+$", m.string[: m.start()], re.IGNORECASE)
+        if m["year"].startswith("0") or _second_of_a_pair(m, m["prep"]) or unread_date:
             return m.group()  # «0000 году», «0999 г.»: a code, not a year
         noun = m["noun"].lower()
         prep = m["prep"].lower() if m["prep"] else None
@@ -477,6 +507,10 @@ def _decimals(text: str) -> str:
             return m.group()
         if _second_of_a_pair(m, m["prep"]) or _pair_follows(m):
             return m.group()
+        if re.match(r"\s*[₽$€£¥]", m.string[m.end() :]):
+            return m.group()  # «5,5 ₽»: money its own pattern didn't take
+        if word and any(p.normal_form in _CURRENCY_LEMMAS for p in _nouns(word)):
+            return m.group()  # «21,50 рублей»
         case = _case_after(m["prep"], None)
         oblique = case not in ("nomn", "accs")
         if whole == "1" and frac == "5":
@@ -560,6 +594,8 @@ def _counted(text: str) -> str:
             return m.group()  # «1 судья»: «один» or «одна» can't be told
         if (m["prep"] or "").lower() == "по" and noun.tag.case in ("datv", "loct"):
             return m.group()  # «по 2 людям»: «по двум», not «по два»
+        if word.lower() in _YEAR_WORDS and not _count_of_years_agrees(n, word.lower(), m["prep"]):
+            return m.group()  # «27 года», «в 90 годах»: a year or a decade, not a count
         no_genitive = not any(p.tag.case == "gent" for p in nouns)
         if (
             not one

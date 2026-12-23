@@ -148,13 +148,18 @@ into Lectern. sherpa-onnx, which runs Piper voices under Apache-2.0, dropped esp
 
 Russian numbers are written out in words before a voice reads them
 ([The chat](agent.md#reading-replies-aloud)). The words come from tables in
-`modules/voice/normalize.py`, inflected by pymorphy3 (code under MIT) with the Russian
-dictionary package pymorphy3-dicts-ru (8.4 MB): it loads in 0.05 s, takes 55 MB of RAM, and a
-sentence takes well under a millisecond. The dictionary's package metadata says only MIT, but
-its data is built from OpenCorpora ([opencorpora.org](https://opencorpora.org)); the original
-pymorphy2-dicts states on PyPI that its code is MIT and its dictionary data is Creative Commons
-Attribution-ShareAlike. Lectern doesn't contain the dictionary: it is installed as a separate
-package, with pymorphy3, by the package manager. The data is credited to OpenCorpora.
+`modules/voice/normalize.py`, inflected by pymorphy3 with the Russian dictionary package
+pymorphy3-dicts-ru (8.4 MB wheel). Measured on the developer's Mac, with the dictionary in the
+disk cache: the analyzer loads in 0.03 s and adds about 29 MB of RAM, and a sentence with three
+numbers takes 0.3 ms.
+
+**Licences.** pymorphy3's code is MIT. pymorphy3-dicts-ru's `License` field and classifier say
+MIT, but the description at the end of its own package metadata (version 2.4.417150.4580142)
+says: «License for Python code in this package is MIT. The data is licensed under Creative
+Commons Attribution-Share Alike» (creativecommons.org/licenses/by-sa/3.0). The data comes from
+OpenCorpora ([opencorpora.org](https://opencorpora.org); its `data/meta.json` names it as the
+source), which is credited here. Lectern doesn't contain the dictionary: it is installed as a
+separate package by the package manager, and Lectern's own code stays under Apache-2.0.
 num2words wasn't used: it is LGPL, and pymorphy3 inflects the words anyway.
 
 ## Downloads
