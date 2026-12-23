@@ -669,3 +669,61 @@ def test_every_preposition_gives_its_pattern_the_expected_reading_or_leaves_the_
         if spoken != expected:
             wrong[prep] = (spoken, expected)
     assert wrong == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A decimal before a unit spelled like a preposition: seconds, copecks, a conventional unit.
+        "Прошло 1,5 с.",
+        "Прошло 2,5 с и всё.",
+        "Весит 1,5 к.",
+        "Стоит 1,5 у.е.",
+        "Ток 2,5 в сети.",
+        "Стоит 2,5 о.",
+        # A real preposition after a decimal can't be told from the unit: the digits stay.
+        "Выросло на 1,5 с начала года.",
+        # The same words after a whole number were never read.
+        "Прошло 5 с.",
+        "Весит 5 к.",
+        "Стоит 5 у.е.",
+        "Ток 5 в.",
+        "Стоит 5 о.",
+    ],
+)
+def test_a_number_before_a_unit_spelled_like_a_preposition_keeps_its_digits(text):
+    assert normalize("ru", text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A percent sign with an ending or a suffix: the grammar of the whole word is unknown.
+        "Нужен 5%-ный раствор.",
+        "Нужен 5 %-ный раствор.",
+        "Дали 10 %-ю скидку.",
+        "Дали 10 %-я скидка.",
+        "Дали 5%-го раствора.",
+        "Нужен 1,5%-ный раствор.",
+        "Дали 2,5 %-ю скидку.",
+        # Other numbers with an ending or a hyphen were never read.
+        "Нужен 5-процентный раствор.",
+        "Это 3-й этап, 2-х человек, 90-е годы.",
+    ],
+)
+def test_a_percent_sign_with_an_ending_keeps_its_digits(text):
+    assert normalize("ru", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        # A percent before a dash or a range is still read.
+        ("Рост 5% — это много.", "Рост пять процентов — это много."),
+        ("Рост 5 % - это много.", "Рост пять процентов - это много."),
+        ("Рост 5%.", "Рост пять процентов."),
+        ("Прошло 1,5 часа.", "Прошло полтора часа."),
+    ],
+)
+def test_a_percent_without_an_ending_is_still_read(text, spoken):
+    assert normalize("ru", text) == spoken

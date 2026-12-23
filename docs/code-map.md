@@ -89,7 +89,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/web/api.py` | 67 | `/api/web/settings` and `/api/web/key` admin routes | `get_settings`, `put_settings`, `put_key`, `delete_key` |
 | `src/lectern/modules/voice/__init__.py` | 19 | Voice module: replies read aloud (no agent tool) | `VoiceModule` |
 | `src/lectern/modules/voice/speak.py` | 197 | Piper voices on the CPU, in process: load, keep two, idle drop, one sentence at a time | `Voices`, `load_piper`, `PiperSpeaker`, `VoiceError` |
-| `src/lectern/modules/voice/normalize.py` | 695 | Russian numbers in words, in case and gender, before a voice reads them (pymorphy3, imported when first needed) | `normalize` |
+| `src/lectern/modules/voice/normalize.py` | 704 | Russian numbers in words, in case and gender, before a voice reads them (pymorphy3, imported when first needed) | `normalize` |
 | `src/lectern/modules/voice/language.py` | 40 | A reply's language among the voiced ones (uk/ru by letters, else py3langid) | `detect` |
 | `src/lectern/modules/voice/api.py` | 164 | `/api/voice` routes: list, choose a language's voice, a reply's language, speak | `list_voices`, `choose_voice`, `reply_language`, `speak`, `voice_of` |
 | `src/lectern/modules/export_md/__init__.py` | 81 | Markdown exporter module (`export-md`) | `MarkdownExporter`, `MarkdownModule` |

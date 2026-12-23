@@ -91,6 +91,11 @@ _YEAR_WORDS = frozenset({"год", "года", "году", "годах", "год
 _CURRENCY_LEMMAS = frozenset({
     "рубль", "копейка", "доллар", "евро", "цент", "гривна", "фунт", "иена", "юань", "тенге",
 })  # fmt: skip
+# Prepositions that are also a unit or an abbreviation («с» seconds, «к» copecks, «у.е.», «в»
+# volts): after a decimal they can't be told from it, so the digits stay.
+_UNIT_LETTERS = frozenset({"с", "к", "у", "в", "о"})
+# «5%-ный», «10 %-я»: an ending or a suffix stuck to the percent sign, a grammar not guessed.
+_ENDING = r"[-–—−][^\W\d_]"
 _BEFORE = r"(?<![\w.,:/№#+\-–—−])(?<![\-–—−]\s)"
 _PREP = rf"(?:(?<![\w-])(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
 
@@ -542,6 +547,8 @@ def _decimals(text: str) -> str:
         if _is_code(whole):
             return m.group()  # «05,5»
         word = m["word"]
+        if word and not m["percent"] and word.lower() in _UNIT_LETTERS:
+            return m.group()  # «1,5 с.» (seconds), «1,5 к.», «1,5 у.е.»: a unit as often as a word
         counted = word and not m["percent"] and word not in _PREPOSITIONS
         # Only a full noun is counted: «1,5 ч.», «2,5 тыс.», «5,50 коп.» stay as written.
         if counted and (
@@ -576,7 +583,7 @@ def _decimals(text: str) -> str:
         return _spoken(m["prep"], words)
 
     pattern = (
-        rf"{_PREP}{_BEFORE}(?P<whole>\d+),(?P<frac>\d+)(?P<percent>\s*%)?(?![\w,.]\d|\d)"
+        rf"{_PREP}{_BEFORE}(?P<whole>\d+),(?P<frac>\d+)(?!\s*%{_ENDING})(?P<percent>\s*%)?(?![\w,.]\d|\d)"
         r"(?![-–—−]\w)(?=\s+(?P<word>[^\W\d_]+))?"
     )
     return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
@@ -614,7 +621,9 @@ def _percents(text: str) -> str:
             return m.group()
         return _spoken(m["prep"], [*_cardinal(n, case), _counted_noun("процент", n, case)])
 
-    return re.sub(rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%", spoken, text, flags=re.IGNORECASE)
+    return re.sub(
+        rf"{_PREP}{_BEFORE}(?P<n>\d+)\s*%(?!{_ENDING})", spoken, text, flags=re.IGNORECASE
+    )
 
 
 def _counted(text: str) -> str:
