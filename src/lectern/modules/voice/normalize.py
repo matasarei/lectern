@@ -79,11 +79,11 @@ _PREPOSITIONS = (
 )
 
 # A number standing alone: not part of a word, a version, a range, a phone number or "№5".
-# Not a noun counted by the number before it: a preposition, a month or an abbreviation
-# («250 г. сахара», «5 мая.docx») is left for the other rules, or for espeak.
-_NOT_COUNTED = _PREPOSITIONS | set(_MONTHS.split("|")) | {
-    "г", "гг", "коп", "руб", "р", "мин", "ч", "сек", "с", "ст", "кг", "км", "м", "см", "мм", "л",
-    "мл", "мг", "т", "га", "шт", "экз",
+# Not a noun counted by the number before it: a preposition, a conjunction, a month or an
+# abbreviation of money or years is left for the other rules, or for espeak.
+_MONTH_NAMES = frozenset(_MONTHS.split("|"))
+_NOT_COUNTED = _PREPOSITIONS | _MONTH_NAMES | {"и", "или", "либо", "а", "но"} | {
+    "г", "гг", "коп", "руб", "р",
 }  # fmt: skip
 _BEFORE = r"(?<![\w.,:/№#+\-–—−])(?<![\-–—−]\s)"
 _PREP = rf"(?:(?<!\w)(?P<prep>{'|'.join(sorted(_PREPOSITIONS, key=len, reverse=True))})\s+)?"
@@ -207,8 +207,39 @@ def _ordinal(n: int, case: str, gender: str) -> list[str]:
 
 
 def _nouns(word: str) -> list[pymorphy3.analyzer.Parse]:
-    """The word's parses as a noun, likeliest first."""
-    return [p for p in _morph().parse(word) if "NOUN" in p.tag]
+    """The word's parses as a noun, likeliest first: none unless it is a full noun the
+    dictionary knows. A word with an abbreviation reading («кг», «мин», «ч», «тыс») or a guess
+    by the analyzer (an unknown word) is not one."""
+    parses = _morph().parse(word)
+    if any("Abbr" in p.tag for p in parses):
+        return []
+    return [p for p in parses if "NOUN" in p.tag and p.is_known]
+
+
+def _abbreviation_follows(m: re.Match[str], group: str = "word") -> bool:
+    """The word is cut by a full stop that doesn't end the sentence («3 обл. центра»): an
+    abbreviation, not a noun to count. A full stop at the end of the text, or before a capital,
+    a digit or a quotation, is the sentence's own."""
+    rest = m.string[m.end(group) :]
+    if rest.startswith("/"):
+        return True  # «уд/мин»
+    return rest.startswith(".") and not re.match(r"\.(?:\s*$|\.|\s+(?-i:[А-ЯЁA-Z\d«\"(]))", rest)
+
+
+def _pair_follows(m: re.Match[str]) -> bool:
+    """This number is the first of a pair, «1,5 до 2,5 тыс.», «1,5–2,5 часа»: its second is
+    left as written, so it must be too."""
+    return re.match(r"\s*(?:[-–—−]|(?:до|по|и|или|либо)\s)\s*\d", m.string[m.end() :]) is not None
+
+
+def _second_of_a_pair(m: re.Match[str], prep: str | None) -> bool:
+    """This number follows another, digits, with «до», «по», «и» or «или» between: «5 или 10
+    часов», «с 5 по 10 класс». Reading only the second would be half a reading, so a pair that
+    no range rule read stays as written."""
+    before = m.string[: m.start()]
+    if prep and prep.lower() in ("до", "по", "из"):
+        return re.search(r"\d\s+$", before) is not None
+    return re.search(r"\d\s+(?:и|или|либо)\s+$", before) is not None
 
 
 def _noun(word: str) -> pymorphy3.analyzer.Parse | None:
@@ -282,18 +313,67 @@ def _times(text: str) -> str:
         hours, minutes = int(m["h"]), m["m"]
         if hours > 23 or int(minutes) > 59:
             return m.group()
+        if m["prep"] and m["prep"].lower() not in ("в", "во", "на"):
+            return m.group()  # «с 9:00 до 18:00»: the hours would need a case; digits stay
         tail = ["ноль", "ноль"] if minutes == "00" else (
             ["ноль", _UNITS[int(minutes)]] if minutes[0] == "0" else _cardinal(int(minutes))
         )  # fmt: skip
-        return " ".join([*_cardinal(hours), *tail])
+        return _spoken(m["prep"], [*_cardinal(hours), *tail])
 
-    return re.sub(r"(?<![\w.:])(?P<h>\d{1,2}):(?P<m>\d{2})(?![\w:])", spoken, text)
+    pattern = rf"{_PREP}(?<![\w.:])(?P<h>\d{{1,2}}):(?P<m>\d{{2}})(?![\w:])"
+    return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
+
+
+def _ranges(text: str) -> str:
+    """«с 5 по 10 мая», «с 5 до 10 мая», «с 9 до 18 часов», «от 3 до 5 лет», read whole. A range
+    that is none of these is left to the rules for one number, which leave its pair as written."""
+
+    def spoken(m: re.Match[str]) -> str:
+        first, last, tail = m["a"], m["b"], m["tail"]
+        if _too_long(first) or _too_long(last) or _is_code(first) or _is_code(last):
+            return m.group()
+        a, b, until = int(first), int(last), m["mid"].lower() == "до"
+        if tail.lower() in _MONTH_NAMES:
+            if not (1 <= a <= 31 and 1 <= b <= 31):
+                return m.group()
+            numbers = [
+                *_ordinal(a, "gent", "neut"),
+                m["mid"],
+                *_ordinal(b, "gent" if until else "accs", "neut"),
+            ]
+            return f"{m['prep']} {' '.join(numbers)} {tail}"
+        nouns = _nouns(tail)
+        if (
+            not until
+            or not nouns
+            or tail.lower() in _NOT_COUNTED
+            or _abbreviation_follows(m, "tail")
+        ):
+            return m.group()
+        gender = nouns[0].normalized.tag.gender or "masc"
+        numbers = [*_cardinal(a, "gent", gender), m["mid"], *_cardinal(b, "gent", gender)]
+        return f"{m['prep']} {' '.join(numbers)} {tail}"
+
+    pattern = (
+        r"(?<![\w.,:/№#+\-–—−])(?P<prep>с|со|от)\s+(?P<a>\d+)\s+(?P<mid>до|по)\s+(?P<b>\d+)"
+        r"\s+(?P<tail>[А-Яа-яЁё]+)(?!\.\w)(?!\w)"
+    )
+    return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
+
+
+def _date_range_follows(m: re.Match[str]) -> bool:
+    """A date joined to another by a dash, or by «по»/«до» and a bare number: «5 мая – 10 июня»,
+    «с 5 мая по 10». Reading one of them would be half a reading."""
+    return (
+        re.match(rf"\s*[-–—−]\s*\d|\s+(?:по|до)\s+\d+(?!\d|\s+(?:{_MONTHS}))", m.string[m.end() :])
+        is not None
+    )
 
 
 def _dates(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
         day = int(m["day"])
-        if not 1 <= day <= 31:
+        if not 1 <= day <= 31 or _second_of_a_pair(m, m["prep"]) or _date_range_follows(m):
             return m.group()
         words = [*_ordinal(day, _date_case(m["prep"]), "neut"), m["month"]]
         if m["year"] and int(m["year"]) == 0:  # «0000 г.»: no year to read, left as written
@@ -310,12 +390,14 @@ def _dates(text: str) -> str:
     return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
 
 
-def _is_a_year_abbreviated(m: re.Match[str], prep: str | None) -> bool:
-    """«г.» is a year, not grams, only when the value is year-like (1000–2999) and the sentence
-    says so: after a preposition, with no noun in the genitive after it («до 1500 г. муки»), or
-    at the end of the sentence."""
+def _is_a_year_abbreviated(m: re.Match[str], prep: str | None, noun: str) -> bool:
+    """A year, not an age («101 год») or grams («250 г.»): the value is year-like (1000–2999),
+    and for «г.» the sentence says so too: after a preposition, with no noun in the genitive
+    after it («до 1500 г. муки»), or at the end of the sentence."""
     if not 1000 <= int(m["year"]) <= 2999:
         return False
+    if noun != "г.":
+        return True
     if m["next"] is not None and not m.string[m.end() :].strip():
         return True
     if not prep:
@@ -327,12 +409,12 @@ def _is_a_year_abbreviated(m: re.Match[str], prep: str | None) -> bool:
 
 def _years(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
-        if m["year"].startswith("0"):
+        if m["year"].startswith("0") or _second_of_a_pair(m, m["prep"]):
             return m.group()  # «0000 году», «0999 г.»: a code, not a year
         noun = m["noun"].lower()
         prep = m["prep"].lower() if m["prep"] else None
-        if noun == "г." and not _is_a_year_abbreviated(m, prep):
-            return m.group()  # «250 г. сахара»: grams
+        if not _is_a_year_abbreviated(m, prep, noun):
+            return m.group()  # «250 г. сахара» is grams, «101 год» an age
         if noun == "г.":
             case = "loct" if prep in ("в", "во") else "datv" if prep in _DATIVE else (
                 "accs" if prep in ("на", "за", "через", "про") else "gent"
@@ -360,6 +442,8 @@ def _currency(text: str) -> str:
         rubles = m["unit"].lower().startswith(("₽", "р"))
         if _too_long(m["n"]) or _is_code(m["n"]) or (m["kop"] and not rubles):
             return m.group()
+        if _second_of_a_pair(m, m["prep"]):
+            return m.group()
         n = int(m["n"])
         case = _case_after(m["prep"], None)
         gender = "masc" if rubles else "femn"
@@ -384,13 +468,19 @@ def _decimals(text: str) -> str:
             return m.group()
         if _is_code(whole):
             return m.group()  # «05,5»
-        if m["word"] in ("коп", "руб", "р", "г"):
-            return m.group()  # «5,50 коп.»: money or grams that no rule above could read
+        word = m["word"]
+        counted = word and not m["percent"] and word not in _PREPOSITIONS
+        # Only a full noun is counted: «1,5 ч.», «2,5 тыс.», «5,50 коп.» stay as written.
+        if counted and (
+            not _nouns(word) or _abbreviation_follows(m) or word.lower() in _NOT_COUNTED
+        ):
+            return m.group()
+        if _second_of_a_pair(m, m["prep"]) or _pair_follows(m):
+            return m.group()
         case = _case_after(m["prep"], None)
         oblique = case not in ("nomn", "accs")
         if whole == "1" and frac == "5":
             # «полтора процента», «полторы минуты», but «до полутора процентов».
-            word = m["word"]
             after = _noun(word) if word and word.lower() not in _PREPOSITIONS else None
             feminine = after is not None and after.normalized.tag.gender == "femn"
             words = ["полутора" if oblique else "полторы" if feminine else "полтора"]
@@ -408,7 +498,7 @@ def _decimals(text: str) -> str:
 
     pattern = (
         rf"{_PREP}{_BEFORE}(?P<whole>\d+),(?P<frac>\d+)(?P<percent>\s*%)?(?![\w,.]\d|\d)"
-        r"(?=\s+(?P<word>[А-Яа-яЁё]+))?"
+        r"(?![-–—−]\w)(?=\s+(?P<word>[^\W\d_]+))?"
     )
     return re.sub(pattern, spoken, text, flags=re.IGNORECASE)
 
@@ -437,8 +527,8 @@ def _counted_noun(lemma: str, n: int, case: str) -> str:
 
 def _percents(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
-        if _too_long(m["n"]) or _is_code(m["n"]):
-            return m.group()  # «05 %»
+        if _too_long(m["n"]) or _is_code(m["n"]) or _second_of_a_pair(m, m["prep"]):
+            return m.group()  # «05 %», «от 5 до 10 %»
         n = int(m["n"])
         case = _case_after(m["prep"], None)
         return _spoken(m["prep"], [*_cardinal(n, case), _counted_noun("процент", n, case)])
@@ -452,28 +542,39 @@ def _counted(text: str) -> str:
     def spoken(m: re.Match[str]) -> str:
         # "до" is a noun too (a note): a preposition after a number is the next number's.
         word = m["word"]
-        prep = (m["prep"] or "").lower()
-        is_range = word.lower() == "до" and prep in ("от", "с", "со")
-        if is_range and not _too_long(m["n"]) and not _is_code(m["n"]):
-            # «от 3 до 5 лет»: the first number of a range, in the genitive, as «до» gives it.
-            return _spoken(m["prep"], _cardinal(int(m["n"]), "gent")) + m["space"]
         nouns = [] if word.lower() in _NOT_COUNTED else _nouns(word)
-        if not nouns or _is_code(m["n"]) or _too_long(m["n"]):
+        if not nouns or _is_code(m["n"]) or _too_long(m["n"]) or _abbreviation_follows(m):
+            return m.group()
+        if _second_of_a_pair(m, m["prep"]):
             return m.group()
         n = int(m["n"])
         one = n % 10 == 1 and n % 100 != 11
+        nouns.sort(key=lambda p: "ms-f" in p.tag)  # a reading with one gender first
         # After a number ending in one the noun is singular: read its singular form.
         singulars = [p for p in nouns if p.tag.number == "sing"]
         noun = next((p for p in singulars if p.tag.case == "nomn"), None) if one else None
         noun = noun or (singulars[0] if one and singulars else nouns[0])
         if noun.tag.number == "sing" and noun.tag.case in ("datv", "ablt", "loct", "loc2"):
             return m.group()  # «на 2 этаже»: an ordinal as often as a count; not guessed
+        if "ms-f" in noun.tag and n % 10 in (1, 2) and n % 100 not in (11, 12):
+            return m.group()  # «1 судья»: «один» or «одна» can't be told
+        if (m["prep"] or "").lower() == "по" and noun.tag.case in ("datv", "loct"):
+            return m.group()  # «по 2 людям»: «по двум», not «по два»
+        no_genitive = not any(p.tag.case == "gent" for p in nouns)
+        if (
+            not one
+            and noun.tag.number == "sing"
+            and noun.tag.case in ("nomn", "accs")
+            and no_genitive
+        ):
+            return m.group()  # «2 раздел»: an ordinal, not a count
         gender = noun.normalized.tag.gender or "masc"
         case = _case_after(m["prep"], noun.tag.case)
         singular = noun.tag.number == "sing"
         if one and singular and not m["prep"] and noun.tag.case in ("gent", "accs"):
             case = noun.tag.case  # «Нет 1 книги» → «одной», «Купил 1 книгу» → «одну»
-        if one and case == "accs" and gender == "masc" and "anim" in noun.tag:
+        people = all("anim" in p.tag for p in nouns if p.tag.case == "accs")
+        if one and case == "accs" and gender == "masc" and people:
             case = "gent"  # «за 1 человека»: the accusative of a person is the genitive
         return _spoken(m["prep"], _cardinal(n, case, gender)) + m["space"]
 
@@ -495,6 +596,7 @@ def _russian(text: str) -> str:
 _RUSSIAN_STEPS = (
     _join_thousands,
     _times,
+    _ranges,
     _dates,
     _years,
     _currency,

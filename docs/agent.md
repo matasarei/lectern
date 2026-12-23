@@ -312,12 +312,15 @@ a number before a noun are written out in the case and gender the sentence needs
 - A date with no preposition reads in the genitive.
 - «в», «на» and «с» take the case of the noun after them.
 - A noun after a number follows the preposition's case too: «до двух процентов», «от двадцати одной копейки».
-- What isn't recognised is left for espeak as before, and so is anything over 999 999 999 999. When the grammar is unclear the digits are left as written, because a wrong word is worse than espeak's reading:
-  - «12-15», «12 - 15», «№5», a phone number, a version, a file name («5 мая.docx») and a number with leading zeros («007 ₽», «05 %», «05,5») stay as written. (A bare «05 мая» is read, «пятого мая».)
-  - «г.» is read as a year only for a value of 1000–2999 that follows a preposition (without a genitive noun after it) or ends the sentence; «250 г. сахара» is grams and stays as written. A unit abbreviation after a number («кг», «км», «см», «мин», «ч», «ст.») is not counted either: «2 кг» stays as written.
-  - A number before a singular noun in the dative, instrumental or prepositional («на 2 этаже», «в 5 классе») is often an ordinal, so it stays as written.
-  - «от 3 до 5 лет» and «с 9 до 18 часов» read as «от трёх до пяти», «с девяти до восемнадцати»; kopecks, «один» before a noun («нет одной книги», «за одного человека») and «полторы минуты» agree with their words.
-  - Times still read their hours in the nominative («с девять ноль ноль до восемнадцать ноль ноль»): the case after a preposition isn't applied to them yet.
+- What isn't recognised is left for espeak as before, and so is anything over 999 999 999 999. **When the grammar is unclear the digits are left as written**, because a wrong word is worse than espeak's reading:
+  - A number, whole or decimal, before a word is written out only when that word is a full noun the dictionary knows (pymorphy3: a noun reading, none of its readings an abbreviation, not a guess) and isn't cut by a full stop that doesn't end the sentence. So «2 кг», «1,5 ч.», «1 тыс. рублей», «3 Гб», «1,5 px» and «72 уд/мин» stay as written, and «Купил 5 книг.» is read. Percent, ₽, руб., коп. and years have their own patterns.
+  - A pair of numbers is read whole or left whole, never half. «с 5 по 10 мая», «с 5 до 10 мая», «с 9 до 18 часов» and «от 3 до 5 лет» read in full («с пятого по десятое мая», «с девяти до восемнадцати часов»). Any other pair — «5 или 10 часов», «с 5 по 10 класс», «от 5 до 10 ₽», «1,5–2,5 часа», «5 мая – 10 июня», «с 5 мая по 10» — stays as written.
+  - «12-15», «№5», a phone number, a version, a file name («5 мая.docx») and a number with leading zeros («007 ₽», «05 %», «05,5») stay as written. (A bare «05 мая» is read, «пятого мая».)
+  - «г.» is read as a year only for a value of 1000–2999 that follows a preposition (without a genitive noun after it) or ends the sentence, and «год»/«года»/«году» only for such a value too: «250 г. сахара» is grams and «Ему 101 год» an age.
+  - A number before a singular noun in the dative, instrumental or prepositional («на 2 этаже», «в 5 классе»), before a singular noun with no genitive form («2 раздел»), before a noun of common gender («1 коллегу») or after «по» before a dative («по 2 людям») stays as written.
+  - Times are read («в девять ноль ноль») only with «в», «на» or no preposition; after any other («с 9:00 до 18:00», «к 18:30») they stay as written, as the hours would need a case.
+  - Kopecks, «один» before a noun («нет одной книги», «за одного человека») and «полторы минуты» agree with their words.
+  - What is left: a number before a verb or an adjective stays as written while a neighbour with a noun is read («Из 10 студентов 7 сдали»), and a decimal before a full noun is read as a fraction («21,50 рублей»).
 - If the normalizer ever fails, the sentence is read as it was.
 - Other languages pass through unchanged.
 

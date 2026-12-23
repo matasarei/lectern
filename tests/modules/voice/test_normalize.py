@@ -181,7 +181,7 @@ def test_the_noun_after_a_number_takes_the_prepositions_case_too(text, spoken):
         ("к 1,5 %", "к полутора процентам"),
         ("на 1,5 %", "на полтора процента"),
         ("до 0,5 %", "до нуля целых пяти десятых процента"),
-        ("Это 1,25 всего.", "Это одна целая двадцать пять сотых всего."),
+        ("Это 1,25 метра.", "Это одна целая двадцать пять сотых метра."),
     ],
 )
 def test_a_decimal_takes_its_prepositions_case(text, spoken):
@@ -272,7 +272,7 @@ def test_without_pymorphy3_the_module_still_imports_and_other_languages_pass(mon
         # «полторы» before a feminine noun.
         ("Ждите 1,5 минуты.", "Ждите полторы минуты."),
         ("Ждите 1,5 часа.", "Ждите полтора часа."),
-        ("До 1,5 минуты.", "До полутора минуты."),
+        ("До 1,5 минут.", "До полутора минут."),
         # Leading zeros make a code, not a count.
         ("Скидка 05 %.", "Скидка 05 %."),
         ("Номер 007 ₽.", "Номер 007 ₽."),
@@ -312,3 +312,102 @@ def test_a_range_with_its_preposition_is_read_whole(text, spoken):
 def test_a_unit_abbreviation_is_not_guessed_a_noun_to_count(text):
     # pymorphy3 guesses a gender for «мин» or «ч»: the digits are left rather than a wrong word.
     assert normalize("ru", text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Занятие 1,5 ч.",
+        "Груз 1,5 т.",
+        "Площадь 1,5 кв. м.",
+        "Заплатил 1 тыс. рублей.",
+        "Заплатил 2,5 тыс. рублей.",
+        "Файл 3 Гб, 12 стр., 6 мес.",
+        "Взял 1,5 млн.",
+        "Принято 3 обл. центра.",  # an unknown abbreviation: a full stop, then no new sentence
+    ],
+)
+def test_a_number_before_an_abbreviation_is_left_as_written(text):
+    # Whole or decimal: only a full noun the dictionary knows is counted.
+    assert normalize("ru", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Купил 5 книг.", "Купил пять книг."),
+        ("Прошло 1,5 часа. Потом тихо.", "Прошло полтора часа. Потом тихо."),
+        ("Было 2 дня", "Было два дня"),
+    ],
+)
+def test_a_full_stop_ending_the_sentence_after_a_noun_is_not_an_abbreviation(text, spoken):
+    assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Отпуск с 5 до 10 мая.", "Отпуск с пятого до десятого мая."),
+        ("С 5 по 10 мая.", "С пятого по десятое мая."),
+        ("С 1 по 31 декабря.", "С первого по тридцать первое декабря."),
+        ("Открыто от 5 до 10 мая.", "Открыто от пятого до десятого мая."),
+        ("Принимаем с 9 до 18 часов.", "Принимаем с девяти до восемнадцати часов."),
+        ("Принимаем от 1 до 2 минут.", "Принимаем от одной до двух минут."),
+        # Not a whole range the rules can read: every number of it stays as written.
+        ("С 5 по 10 класс.", "С 5 по 10 класс."),
+        ("С 9 до 18 ч.", "С 9 до 18 ч."),
+        ("Цена от 5 до 10 ₽.", "Цена от 5 до 10 ₽."),
+        ("Скидка от 5 до 10 %.", "Скидка от 5 до 10 %."),
+        ("С 5 до 10.", "С 5 до 10."),
+        ("Нужно 5 или 10 часов.", "Нужно 5 или 10 часов."),
+        ("Нужно 5 и 10 штук.", "Нужно 5 и 10 штук."),
+        ("С 5 по 40 мая.", "С 5 по 40 мая."),
+        ("С 5 мая по 10 июня.", "С пятого мая по десятое июня."),
+    ],
+)
+def test_a_range_is_read_whole_or_left_whole(text, spoken):
+    assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("Работаем с 9:00 до 18:00.", "Работаем с 9:00 до 18:00."),
+        ("Приходите после 18:30.", "Приходите после 18:30."),
+        ("Приходите к 18:30.", "Приходите к 18:30."),
+        ("Начало в 9:00.", "Начало в девять ноль ноль."),
+        ("Начало 9:00.", "Начало девять ноль ноль."),
+    ],
+)
+def test_a_time_after_a_preposition_is_read_only_where_the_nominative_is_right(text, spoken):
+    assert normalize("ru", text) == spoken
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        # A decimal is half of a range just like a whole number.
+        ("Цены от 1,5 до 2,5 тыс. ₽.", "Цены от 1,5 до 2,5 тыс. ₽."),
+        ("Занятие 1,5–2,5 часа.", "Занятие 1,5–2,5 часа."),
+        ("Раз в 1,5-кратном размере.", "Раз в 1,5-кратном размере."),
+        # Two dates joined by a dash or a bare «по»: whole or not at all.
+        ("Срок 5 мая – 10 июня.", "Срок 5 мая – 10 июня."),
+        ("Срок с 5 мая по 10.", "Срок с 5 мая по 10."),
+        ("Срок с 5 мая по 10 июня.", "Срок с пятого мая по десятое июня."),
+        # A number that reads as an age, not a year, and a singular noun that can't be counted.
+        ("Ему 101 год.", "Ему сто один год."),
+        ("Читаем 2 раздел.", "Читаем 2 раздел."),
+        ("Это по 2 людям.", "Это по 2 людям."),
+        ("Это по 5 рублей.", "Это по пять рублей."),
+        # A word that is not Cyrillic text, or a compound unit, is no noun to count.
+        ("Размер 1,5 px.", "Размер 1,5 px."),
+        ("Размер 1,5 В.", "Размер 1,5 В."),
+        ("Пульс 72 уд/мин.", "Пульс 72 уд/мин."),
+        # A noun in common gender can't tell «один» from «одна».
+        ("Позвал 1 коллегу.", "Позвал 1 коллегу."),
+        ("Прочитал 1 главу.", "Прочитал одну главу."),
+        ("Позвал 5 коллег.", "Позвал пять коллег."),
+    ],
+)
+def test_the_second_review_readings(text, spoken):
+    assert normalize("ru", text) == spoken
