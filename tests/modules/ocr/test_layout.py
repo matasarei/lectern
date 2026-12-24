@@ -59,6 +59,15 @@ def test_one_place_found_twice_is_one_region_the_surer():
     assert [r.label for r in found] == ["table", "text"]
 
 
+def test_a_small_text_block_or_a_seal_in_a_table_does_not_hide_the_table():
+    found = _regions(
+        _row("text", 0.85, (60, 310, 300, 340)),
+        _row("seal", 0.84, (700, 500, 900, 690)),
+        _row("table", 0.8, (50, 300, 950, 700)),
+    )
+    assert [r.kind for r in found] == ["text", "picture", "table"]
+
+
 def _finder(downloads, loader) -> LayoutFinder:  # noqa: ANN001
     downloads.file_path = lambda entry, file: Path("/models") / entry.id / file.path
     return LayoutFinder(downloads, loader)

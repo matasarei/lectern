@@ -31,7 +31,7 @@ THREADS = 2  # as a voice: a llama-server on the CPU keeps the rest
 # mistake, text loses its lines' places.
 TEXT_SCORE = 0.3
 OBJECT_SCORE = 0.5
-OVERLAP = 0.7  # two regions sharing this much of the smaller one are the same region
+OVERLAP = 0.7  # two regions of a kind sharing this much of the smaller are one
 # The model's classes, in its own order (inference.yml in its repository).
 LABELS = (
     "abstract", "algorithm", "aside_text", "chart", "content", "display_formula", "doc_title",
@@ -68,6 +68,17 @@ def shared(a: Box, b: Box) -> float:
     return width * height / smaller if smaller > 0 else 0.0
 
 
+def _same_place(a: Region, b: Region) -> bool:
+    """The model found one thing twice. Two of a kind are when one lies in the other. A text
+    block or a seal in a table isn't the table: those must cover the same place."""
+    in_other = shared(a.box, b.box)
+    if a.kind == b.kind or in_other == 0:
+        return in_other >= OVERLAP
+    areas = sorted((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in (a.box, b.box))
+    both = in_other * areas[0]
+    return both / (areas[1] + areas[0] - both) >= OVERLAP
+
+
 def regions_from(rows: list[list[float]], width: int, height: int) -> list[Region]:
     """The model's rows (class, score, four corners) as regions: the sure ones, each place
     once (the surer region wins), cut to the page."""
@@ -86,7 +97,7 @@ def regions_from(rows: list[list[float]], width: int, height: int) -> list[Regio
         found.append(region)
     kept: list[Region] = []
     for region in sorted(found, key=lambda r: -r.score):
-        if all(shared(region.box, other.box) < OVERLAP for other in kept):
+        if not any(_same_place(region, other) for other in kept):
             kept.append(region)
     return kept
 
