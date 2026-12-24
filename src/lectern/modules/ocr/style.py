@@ -164,7 +164,9 @@ def _measure_lines(
     for n, ink in inks.items():
         line = layout.lines[n]
         size = min(common, key=lambda s: abs(s - sizes[n]))
-        size = size if abs(size / sizes[n] - 1) <= SAME_SIZE else round(sizes[n] * 2) / 2
+        # A letter or two is measured by the pixel: less has to agree for it to be a usual size.
+        near = SAME_SIZE * (2 if len(line.text) < SHORT else 1)
+        size = size if abs(size / sizes[n] - 1) <= near else round(sizes[n] * 2) / 2
         _, bold, italic = faces[n]
         line.style = Style(font=family, size=size, bold=bold, italic=italic, color=ink.colour)
         line.baseline = float(ink.top + ink.dark.shape[0])

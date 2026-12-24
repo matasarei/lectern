@@ -139,6 +139,9 @@ def test_an_oversized_pdf_page_is_rendered_smaller_not_at_any_size(tmp_path: Pat
     ("size", "stored", "dpi"),
     [
         ((2480, 3508), 300, 300),  # what the scan says
+        ((1748, 2480), 300, 300),  # an A5
+        ((1500, 2122), 300, 181.5),  # a converter's: no sheet is 127 × 180 mm
+        ((900, 2000), 200, 200),  # a receipt
         ((1240, 1754), 72, 150),  # 72 is a program's guess: it has A4's shape
         ((1700, 2200), None, 200),  # Letter's
         ((2200, 1700), None, 200),  # and on its side
@@ -163,3 +166,13 @@ def test_a_page_saved_before_its_resolution_was_kept_gets_the_same_guess(tmp_pat
 def test_a_fax_with_unlike_resolutions_is_guessed(tmp_path: Path):
     Image.new("L", (1000, 1000), 255).save(tmp_path / "p001.png", dpi=(204, 98))
     assert pages.page_dpi(tmp_path / "p001.png") == 300
+
+
+def test_a_pdfs_page_keeps_the_size_the_pdf_gives_it(tmp_path: Path):
+    source = tmp_path / "small.pdf"
+    write_scan_pdf(source)
+    (page, *_) = rasterise(source, tmp_path / "pages")
+    assert pages.page_dpi(page.path) == pytest.approx(300, abs=0.5)
+    # Shaped like A4 and larger: a guess would make it one.
+    Image.new("L", (3394, 4800), 255).save(tmp_path / "p001.png", dpi=(300, 300))
+    assert pages.page_dpi(tmp_path / "p001.png") == pytest.approx(300, abs=0.5)

@@ -15,7 +15,7 @@ None is anyone's own document.
 
 | File | What it is | What it tests |
 |---|---|---|
-| invoice | a sample invoice, 1500 × 2122 px, no resolution stored | a table with merged cells and shading, bold labels, a signature, the page's size told from its shape |
+| invoice | a sample invoice, 1500 × 2122 px, its file wrongly says 300 dpi | a table with merged cells and shading, bold labels, a signature, the page's size told from its shape |
 | lease | a generated Ukrainian lease, 3 pages, a little askew, grey paper | Cyrillic, running headers, a table and a hyphenated word over two pages, a smudged digit |
 | sample-12 | 4 pages three times over, 12 in all: the invoice, two designed ones, a scanner's test chart | letter-spaced fonts Word doesn't have, logos, text up the page, many small pictures |
 

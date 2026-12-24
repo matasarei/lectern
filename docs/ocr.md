@@ -24,9 +24,10 @@ The job goes through the whole document one phase at a time (`jobs.py`):
    50 megapixels is rendered at a lower resolution. A document may have up to 1000 pages.
    An image is turned upright from its EXIF data, flattened to RGB or grey, and saved as a
    PNG; a multi-page TIFF gives a page per frame (`pages.py`). Each PNG keeps its resolution,
-   which says how large the page is on paper: the PDF's, or an image's own when that is between
-   100 and 1200 dpi. Otherwise an image with the proportions of A4 or Letter is taken for one,
-   and any other for 300 dpi.
+   which says how large the page is on paper: the PDF's, or an image's own. An image's is believed
+   between 100 and 1200 dpi, and, when the image has the proportions of A4 or Letter, only if it
+   comes out the size of a real sheet (A3 to A6, B5, Letter). Otherwise such an image is taken for
+   A4 or Letter, and any other for 300 dpi.
 2. **Recognise.** The `ocr` model reads one page image at a time, scaled to the model's
    `max_side`, and returns Markdown with HTML tables; PaddleOCR-VL reads a page with its
    layout ([below](#reading-a-page-with-its-layout)). A page marked **Handwritten** goes to

@@ -18,11 +18,13 @@ MAX_PAGES = 1000
 # Pixels in one rendered page. A3 at 300 dpi is 17 M; a PDF page may be up to 200 × 200
 # inches (3.6 G pixels at 300 dpi), so a larger page is rendered at a lower resolution.
 MAX_PIXELS = 50_000_000
-# A scan's own resolution is believed between these. 72 and 96 are what programs write when they
-# don't know, and would make a page of a phone's photo a metre wide.
+# An image's own resolution is believed between these. 72 and 96 are what programs write when
+# they don't know, and would make a page of a phone's photo a metre wide.
 SCAN_DPI = (100, 1200)
-PAPER = ((8.27, 11.69), (8.5, 11.0))  # A4 and Letter, in inches
+A4, LETTER = (8.27, 11.69), (8.5, 11.0)  # in inches
+SHEETS = (A4, LETTER, (11.69, 16.54), (5.83, 8.27), (4.13, 5.83), (6.93, 9.84))  # A3, A5, A6, B5
 SAME_SHAPE = 0.02  # how far off a sheet's proportions an image of it may be
+SAME_SIZE = 0.04  # and how far off its size
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"})
 
 
@@ -44,24 +46,39 @@ def page_file(number: int) -> str:
 
 
 def page_dpi(path: Path) -> float:
-    """A page image's resolution, which says how large the page is on paper."""
+    """A page image's resolution, which says how large the page is on paper: as `rasterise`
+    wrote it, or, for a page made before it did, as it would guess it."""
     from PIL import Image
 
     with Image.open(path) as image:
-        return _dpi(image.size, image.info.get("dpi"))
+        stored = _square(image.info.get("dpi"))
+        return stored if stored is not None else _image_dpi(image.size, None)
 
 
-def _dpi(size: tuple[int, int], stored: tuple[float, float] | None) -> float:
-    """What the file says, when that can be so; else what makes it a sheet of A4 or Letter, when
-    it has the shape of one; else a usual scan's."""
-    low, high = SCAN_DPI
-    if stored is not None and low <= stored[0] <= high and abs(stored[1] / stored[0] - 1) < 0.02:
-        return round(float(stored[0]), 1)
+def _square(stored: tuple[float, float] | None) -> float | None:
+    """A resolution, when it is one: a fax's differs across and down."""
+    if stored is None or stored[0] <= 0 or abs(stored[1] / stored[0] - 1) > 0.02:
+        return None
+    return round(float(stored[0]), 1)
+
+
+def _image_dpi(size: tuple[int, int], stored: tuple[float, float] | None) -> float:
+    """What the image's file says, when that can be so. An image with the shape of a sheet has
+    to come out as one: a converter's 300 on a small picture of an A4 page would make it a
+    postcard, with letters to match. Else what makes it A4 or Letter, or a usual scan's."""
     short, long = sorted(size)
-    for width, height in PAPER:
+    dpi = _square(stored)
+    if dpi is not None and not SCAN_DPI[0] <= dpi <= SCAN_DPI[1]:
+        dpi = None
+    for width, height in (A4, LETTER):
         if abs(long / short / (height / width) - 1) <= SAME_SHAPE:
+            if dpi is not None and any(
+                abs(short / dpi / w - 1) <= SAME_SIZE and abs(long / dpi / h - 1) <= SAME_SIZE
+                for w, h in SHEETS
+            ):
+                return dpi
             return round(long / height, 1)
-    return float(DPI)
+    return dpi if dpi is not None else float(DPI)
 
 
 def rasterise(source: Path, out_dir: Path) -> list[PageImage]:
@@ -145,7 +162,7 @@ def _image_pages(source: Path, out_dir: Path) -> list[PageImage]:
             for number, frame in enumerate(ImageSequence.Iterator(image), start=1):
                 upright = _flatten(ImageOps.exif_transpose(frame))
                 path = out_dir / page_file(number)
-                dpi = _dpi(upright.size, frame.info.get("dpi"))
+                dpi = _image_dpi(upright.size, frame.info.get("dpi"))
                 upright.save(path, dpi=(dpi, dpi))
                 pages.append(PageImage(number, path, upright.width, upright.height))
             return pages
