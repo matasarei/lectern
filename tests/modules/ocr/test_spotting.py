@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from lectern.catalog.catalog import OcrSettings
+from lectern.modules.ocr.clean import CleanBlock, CleanedPage, restore_missing_lines
 from lectern.modules.ocr.layout import Region
 from lectern.modules.ocr.spotting import (
     PageLayout,
@@ -24,7 +25,13 @@ from lectern.modules.ocr.spotting import (
     table_html,
 )
 
-INVOICE = (Path(__file__).parent / "fixtures" / "invoice-spotting.txt").read_text(encoding="utf-8")
+
+def _recorded(name: str) -> str:
+    """What the real model answered (PaddleOCR-VL 1.6 on llama.cpp b11236)."""
+    return (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8")
+
+
+INVOICE = _recorded("invoice-spotting.txt")
 SIZE = (1500, 2122)
 SETTINGS = OcrSettings(
     prompt="OCR:", max_side=2048, spotting="Spotting:", table="Table Recognition:"
@@ -185,6 +192,23 @@ def test_a_line_the_tables_reading_missed_is_kept_as_text():
     assert text.count("Rent") == 1  # and what it has isn't said twice
 
 
+def test_a_value_the_tables_reading_missed_does_not_take_a_value_like_it():
+    lines = [_line("Fee", 110, 110, 200, 130), _line("200.00", 700, 110, 800, 130),
+             _line("100.00", 700, 210, 800, 230), _line("5.00", 700, 260, 800, 280)]  # fmt: skip
+    cells = {0: parse_table("<fcel>Fee<fcel>100.00<nl><fcel>Tax<fcel>15.00<nl>")}
+    layout = arrange((1000, 1400), lines, [REGION], cells)
+    text = page_markdown(layout)
+    assert text.count("200.00") == 1 and text.count("100.00") == 1 and text.endswith("5.00")
+    assert [c.lines for p in layout.parts for c in p.cells] == [[0], [2], [], []]
+
+
+def test_a_text_block_found_inside_a_table_leaves_the_table_its_lines():
+    inner = Region("text", 0.95, (105, 105, 300, 135))
+    lines = [_line("Item", 110, 110, 200, 130), _line("Sum", 700, 110, 800, 130)]
+    layout = arrange((1000, 1400), lines, [inner, REGION], {1: parse_table(TABLE)})
+    assert [p.kind for p in layout.parts] == ["table"]
+
+
 def test_a_row_given_as_one_line_is_the_rows_cells():
     lines = [_line("Item Sum", 110, 110, 800, 130), _line("Rent 250,00", 110, 160, 800, 180)]
     layout = arrange((1000, 1400), lines, [REGION], {0: parse_table(TABLE)})
@@ -200,6 +224,32 @@ def test_a_table_that_could_not_be_read_is_its_lines():
 def test_a_picture_stays_a_part_with_nothing_to_read():
     layout = arrange((1000, 1400), [], [Region("seal", 0.9, (700, 1100, 900, 1300))], {})
     assert [p.kind for p in layout.parts] == ["picture"] and page_markdown(layout) == ""
+
+
+@pytest.mark.parametrize(
+    ("name", "size", "region", "words"),
+    [
+        ("invoice", SIZE, (105, 747, 1398, 1233), ["AMOUNT", "$154.06", "Terms & Conditions"]),
+        ("lease", (2482, 3509), (217, 922, 1872, 1202), ["березень 1998", "ДОГОВІР", "Приклад"]),
+    ],
+)
+def test_a_recorded_page_goes_through_cleanups_checks_whole(name, size, region, words):
+    """Its table's lines are all its cells', and a cleanup that copies the page is told of
+    nothing missing: no tags, no row twice."""
+    lines = parse_lines(_recorded(f"{name}-spotting.txt"), size)
+    cells = parse_table(_recorded(f"{name}-table.txt"))
+    layout = arrange(size, lines, [Region("table", 0.9, region)], {0: cells})
+    (table,) = [p for p in layout.parts if p.kind == "table"]
+    assert all(c.lines for c in table.cells if c.text)
+    assert sorted(n for p in layout.parts for n in p.lines) == list(range(len(lines)))
+    raw = page_markdown(layout)
+    assert all(raw.count(w) == 1 for w in words)
+
+    rows = [[c.text for c in table.cells if c.row == r] for r in range(table.cells[-1].row + 1)]
+    texts = [b for b in raw.split("\n\n") if not b.startswith("<table>")]
+    copied = [CleanBlock(type="paragraph", text=t) for t in texts]
+    page = CleanedPage(blocks=[*copied, CleanBlock(type="table", rows=rows)])
+    assert restore_missing_lines(page, raw) == page
 
 
 # --- reading a page ------------------------------------------------------------------------------
@@ -258,7 +308,16 @@ def test_a_page_with_a_table_is_read_with_its_places(tmp_path):
     assert [t for t, _ in page.tokens] == ["LEASE", "\n", "Item", "\n", "Item", "\n"]
 
 
-@pytest.mark.parametrize("spotted", [_reply(SPOTTED, finish="length"), _reply("LEASE\nItem Sum")])
+@pytest.mark.parametrize(
+    "spotted",
+    [
+        _reply(SPOTTED, finish="length"),
+        _reply("LEASE\nItem Sum"),
+        _reply("</s>"),
+        httpx2.Response(400, json={"error": {"message": "too big"}}),
+    ],
+    ids=["cut-off", "no-places", "empty", "refused"],
+)
 def test_a_page_whose_places_cannot_be_used_is_read_the_plain_way(tmp_path, spotted):
     replies = {"Spotting:": spotted, "OCR:": _reply("# LEASE</s>")}
     page, asked = _read(tmp_path, replies, [REGION])
@@ -277,7 +336,8 @@ def test_without_the_layout_model_or_the_prompts_a_page_is_read_as_before(
     assert asked == ["OCR:"] and page.layout is None
 
 
-def test_a_table_cut_off_keeps_its_lines(tmp_path):
-    replies = {"Spotting:": _reply(SPOTTED), "Table Recognition:": _reply(TABLE, finish="length")}
+@pytest.mark.parametrize("table", [_reply(TABLE, finish="length"), httpx2.Response(500)])
+def test_a_table_that_was_not_read_keeps_its_lines(tmp_path, table):
+    replies = {"Spotting:": _reply(SPOTTED), "Table Recognition:": table}
     page, _ = _read(tmp_path, replies, [REGION])
     assert page.text == "LEASE\n\nItem Sum\nRent 250,00"

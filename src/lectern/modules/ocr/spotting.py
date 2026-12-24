@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import html
+import logging
 import re
 from collections import Counter
 from collections.abc import Iterable
@@ -29,12 +30,22 @@ from pydantic import BaseModel, Field
 
 from lectern.catalog.catalog import OcrSettings
 from lectern.modules.ocr.layout import Box, Kind, Region
-from lectern.modules.ocr.recognise import END, PageText, model_input, recognise, recognise_png
+from lectern.modules.ocr.recognise import (
+    END,
+    PageText,
+    RecogniseFailed,
+    model_input,
+    recognise,
+    recognise_png,
+)
+
+log = logging.getLogger(__name__)
 
 SPOT = re.compile(r"((?:<\|LOC_\d+\|>)+)")
 CORNER = re.compile(r"<\|LOC_(\d+)\|>")
 FULL = 1000  # a corner's place: thousandths of the page's width or height
 CELL = re.compile(r"<(fcel|ecel|lcel|ucel|xcel|nl)>")
+NUMBER = re.compile(r"\d+")
 SPECIAL = re.compile(r"<\|LOC_\d+\|>|<(?:fcel|ecel|lcel|ucel|xcel|nl)>|</s>")
 TABLE_MARGIN = 0.01  # of the page's width, around a table cut out of it
 SAME_ROW = 0.5  # two lines sharing this much of the lower one's height stand side by side
@@ -78,18 +89,23 @@ async def read_page(
     client: httpx2.AsyncClient, image: Path, settings: OcrSettings, regions: list[Region] | None
 ) -> PageText:
     """The page's reading, with its layout when the model can give places and the page was
-    looked at (`regions` isn't None). Otherwise, or when the reply can't be used (cut off, or a
-    line without its place), the page is read with the plain prompt."""
+    looked at (`regions` isn't None). Otherwise, or when the reply can't be used (failed, empty,
+    cut off, or a line without its place), the page is read with the plain prompt."""
 
     async def plain() -> PageText:
         return await recognise(client, image, prompt=settings.prompt, max_side=settings.max_side)
 
     if settings.spotting is None or settings.table is None or regions is None:
         return await plain()
-    spotted = await recognise(client, image, prompt=settings.spotting, max_side=settings.max_side)
+    try:
+        spotted = await recognise(
+            client, image, prompt=settings.spotting, max_side=settings.max_side
+        )
+    except RecogniseFailed:
+        return await plain()  # and if the server itself is gone, that says so
     size = await asyncio.to_thread(_size, image)
     lines = None if spotted.cut_off else parse_lines(spotted.text, size)
-    if lines is None:
+    if not lines:  # nothing found on a page is worth a second look, too
         read = await plain()
         return dataclasses.replace(read, seconds=round(read.seconds + spotted.seconds, 2))
     replies = [spotted]
@@ -98,7 +114,11 @@ async def read_page(
         if region.kind != "table":
             continue
         png = await asyncio.to_thread(model_input, image, settings.max_side, _around(region, size))
-        reply = await recognise_png(client, png, prompt=settings.table)
+        try:
+            reply = await recognise_png(client, png, prompt=settings.table)
+        except RecogniseFailed as exc:
+            log.warning("A table couldn't be read apart, so it stays as lines: %s", exc)
+            continue
         replies.append(reply)
         cells = [] if reply.cut_off else parse_table(reply.text)
         if cells:
@@ -230,8 +250,9 @@ def arrange(
     for n, line in enumerate(lines):
         x, y = (line.box[0] + line.box[2]) / 2, (line.box[1] + line.box[3]) / 2
         inside = [p for p in parts if p.box[0] <= x <= p.box[2] and p.box[1] <= y <= p.box[3]]
-        # The smallest region that holds it: a caption inside a wide block is the caption's.
-        part = min(inside, key=lambda p: _area(p.box), default=None)
+        # A table's lines are its own, whatever else was found inside it. Otherwise the smallest
+        # region that holds the line: a caption inside a wide block is the caption's.
+        part = min(inside, key=lambda p: (p.kind != "table", _area(p.box)), default=None)
         if part is None:
             loose.append(n)
         else:
@@ -271,20 +292,24 @@ def _claim(table: PagePart, lines: list[SpottedLine]) -> list[int]:
     once, not never."""
     cells = table.cells
     room = [len(_letters(cell.text)) for cell in cells]
-    left = []
-    # The longest first: they are the surest, and leave short ones the cells that remain.
-    for n in sorted(table.lines, key=lambda n: -len(lines[n].text)):
-        line = _letters(lines[n].text)
-        scores = [
-            _alike(line, _letters(cell.text)) if room[i] >= len(line) / 2 else 0.0
-            for i, cell in enumerate(cells)
-        ]
-        best = max(range(len(cells)), key=lambda i: (scores[i], -_distance(lines[n], i, table)))
-        if scores[best] >= IN_TABLE:
-            cells[best].lines.append(n)
-            room[best] -= len(line)
-        else:
-            left.append(n)
+    left = sorted(table.lines, key=lambda n: -len(lines[n].text))
+    # Exact matches first, over the whole table: a line read a letter differently mustn't take
+    # the cell another line is. Then the longest first: they are the surest.
+    for enough in (1.0, IN_TABLE):
+        waiting, left = left, []
+        for n in waiting:
+            line = lines[n].text
+            size = len(_letters(line))
+            scores = [
+                _alike(line, cell.text) if room[i] >= size / 2 else 0.0
+                for i, cell in enumerate(cells)
+            ]
+            best = max(range(len(cells)), key=lambda i: (scores[i], -_distance(lines[n], i, table)))
+            if scores[best] >= enough:
+                cells[best].lines.append(n)
+                room[best] -= size
+            else:
+                left.append(n)
     # Or a row given as one line: its words are those of the row's cells that have no line.
     rows = [
         Counter(w for c in cells if c.row == row and not c.lines for w in _words(c.text))
@@ -305,17 +330,21 @@ def _letters(text: str) -> str:
     return "".join(text.split()).casefold()
 
 
-def _alike(line: str, cell: str) -> float:
-    """How surely the line is the cell's text, or one line of it, from 0 to 1."""
+def _alike(line_text: str, cell_text: str) -> float:
+    """How surely the line is the cell's text, or one line of it, from 0 to 1. Its numbers must
+    be the cell's: "200.00" is nearly "100.00" letter by letter, and another value."""
+    line, cell = _letters(line_text), _letters(cell_text)
     if not line or not cell:
         return 0.0
     if line == cell:
         return 1.0
+    if Counter(NUMBER.findall(line)) - Counter(NUMBER.findall(cell)):
+        return 0.0
     if line in cell:
         return 0.95
     whole = SequenceMatcher(None, line, cell, autojunk=False)
     if len(cell) <= 1.5 * len(line):
-        return whole.ratio()
+        return min(whole.ratio(), 0.99)
     # One line of a cell that has several, read a letter differently.
     same = whole.get_matching_blocks()
     run, total = max(m.size for m in same), sum(m.size for m in same)
