@@ -663,6 +663,33 @@ def test_a_put_back_line_follows_the_block_that_holds_the_line_before_it():
     ]  # and the page number isn't put back
 
 
+INVOICE_TABLE = """<table>
+<tr><td>QTY</td><td>DESCRIPTION</td><td>AMOUNT</td></tr>
+<tr><td>3</td><td>R&amp;D 3hrs</td><td>15.00</td></tr>
+<tr><td colspan="2">Subtotal</td><td>145.00</td></tr>
+</table>"""
+
+
+def test_a_tables_tags_are_not_lines_the_cleanup_left_out():
+    """The invoice read with its layout came back with "<table>" and three rows of HTML as
+    text under its table: the tags, and the 3 in colspan="3", were taken for the page's."""
+    rows = [
+        ["QTY", "DESCRIPTION", "AMOUNT"],
+        ["3", "R&D 3hrs", "15.00"],
+        ["", "Subtotal", "145.00"],
+    ]
+    reply = {"blocks": [{"type": "table", "rows": rows}], "doubts": [], "fixes": []}
+    page = asyncio.run(clean_page(_client(json.dumps(reply)), 1, INVOICE_TABLE))
+    assert [b.type for b in page.blocks] == ["table"] and page.fixes == []
+
+
+def test_a_table_row_the_cleanup_left_out_comes_back_as_its_text():
+    rows = [["QTY", "DESCRIPTION", "AMOUNT"], ["", "Subtotal", "145.00"]]
+    reply = {"blocks": [{"type": "table", "rows": rows}], "doubts": [], "fixes": []}
+    page = asyncio.run(clean_page(_client(json.dumps(reply)), 1, INVOICE_TABLE))
+    assert "3 R&D 3hrs 15.00" in [b.text for b in page.blocks]
+
+
 def test_lines_mostly_missing_are_put_back_line_by_line():
     raw = "East Repair Inc.\nNew York, NY 12210\nNew set of pedal arms\nLabor 3hrs\nTotal 154.06"
     reply = {  # the model kept two lines; "New" and "York" don't make the next ones present

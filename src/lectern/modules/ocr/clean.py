@@ -11,6 +11,7 @@ ran away at its end is cleaned without the loop.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from collections import Counter
@@ -593,6 +594,17 @@ def restore_lookalikes(page: CleanedPage, raw: str) -> CleanedPage:
     return CleanedPage(blocks=blocks, doubts=doubts, fixes=page.fixes)
 
 
+TABLE_TAG = re.compile(r"</?(?:table|tr|t[dh])\b[^<>]*>")
+
+
+def _as_read(line: str) -> str:
+    """A line of the reading without a table's HTML: a row's cells, a space apart. The tags,
+    and the numbers in them (colspan="3"), are no words of the page."""
+    if not TABLE_TAG.search(line):
+        return line
+    return " ".join(html.unescape(TABLE_TAG.sub(" ", line)).split())
+
+
 def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
     """Put back a line of the page that the model left out: fewer than ON_PAGE of its words (of
     3 letters or more) are in the blocks, or it's a short line holding a value the blocks have
@@ -613,8 +625,9 @@ def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
     insert_at, missing = 0, []
     # Values the blocks have fewer of than the page. One corrected away isn't short of anything;
     # one the correction kept is in the blocks already.
+    lines = [_as_read(line) for line in raw.splitlines()]
     values_short = Counter(
-        v for line in raw.splitlines() if not PAGE_NUMBER.match(line) for v in VALUE.findall(line)
+        v for line in lines if not PAGE_NUMBER.match(line) for v in VALUE.findall(line)
     )
     for block in blocks:
         values_short.subtract(_block_values(block))
@@ -636,7 +649,7 @@ def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
             insert_at += 1
             missing.clear()
 
-    for line in raw.splitlines():
+    for line in lines:
         words = _words(line.replace("⟨", "").replace("?⟩", ""))
         values = VALUE.findall(line)
         if not words and not values:
