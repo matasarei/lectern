@@ -342,7 +342,7 @@ class OnDisk(FakeDownloads):
         self.ids = set(ids)
 
     def is_downloaded(self, entry) -> bool:  # noqa: ANN001
-        return entry.id in self.ids
+        return entry.id in self.ids or (entry.format == "onnx" and self.layout)
 
 
 def _chat_on_mlx(ctx, *on_disk: str, **downloads):  # noqa: ANN001, ANN002, ANN003, ANN202
@@ -405,3 +405,45 @@ def test_on_mlx_a_failed_chat_model_download_starts_no_session(ctx):
     with pytest.raises(ToolError, match=f"{chat.title}'s download failed: disk full"):
         _call(START, ctx, name="lease-scan.pdf")
     assert ctx.downloads.started == [chat.id] and ctx.ocr_jobs.started == []
+
+
+def test_the_layout_model_comes_with_the_ocr_model(ctx):
+    entry, _ = _missing_ocr_model(ctx, layout=False)
+    layout = catalog.load().layout_model()
+
+    assert (
+        f" It also downloads {layout.title} (137 MB, Apache-2.0) to find tables and pictures on "
+        "the pages."
+    ) in _question(ctx, name="lease-scan.pdf")
+    _call(START, ctx, name="lease-scan.pdf")
+    assert ctx.downloads.started == [entry.id, layout.id]
+
+
+def test_the_layout_model_alone_is_downloaded_for_an_ocr_model_already_there(ctx):
+    ctx.downloads = FakeDownloads(layout=False)
+    ctx.emit = lambda event: None
+
+    question = _question(ctx, name="lease-scan.pdf")
+
+    assert "It downloads PP-DocLayoutV4 (137 MB" in question
+    _call(START, ctx, name="lease-scan.pdf")
+    assert ctx.downloads.started == ["pp-doclayout-v4"]
+
+
+def test_a_session_starts_though_the_layout_model_failed_to_download(ctx):
+    ctx.downloads = FakeDownloads(layout=False, fail=True)
+    ctx.emit = lambda event: None
+
+    result = _call(START, ctx, name="lease-scan.pdf")
+
+    assert ctx.downloads.started == ["pp-doclayout-v4"]
+    assert len(ctx.ocr_jobs.started) == 1 and result.action["type"] == "open_tab"
+
+
+def test_a_member_starts_a_session_without_the_layout_model(ctx):
+    ctx.downloads = FakeDownloads(layout=False)
+    member = _as_member(ctx)
+
+    assert "PP-DocLayout" not in _question(member, name="lease-scan.pdf")
+    _call(START, member, name="lease-scan.pdf")
+    assert ctx.downloads.started == [] and len(ctx.ocr_jobs.started) == 1

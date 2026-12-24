@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from lectern.agent import followups, model_download
 from lectern.agent.core_tools import _artifact_by_name
 from lectern.agent.tools import AgentTool, ToolContext, ToolError, ToolResult
+from lectern.catalog import catalog
 from lectern.catalog.catalog import CatalogEntry
 from lectern.modules.ocr import store as ocr_store
 from lectern.modules.ocr.jobs import page_dict
@@ -83,6 +84,18 @@ def _cleanup_model(ctx: ToolContext) -> CatalogEntry | None:
     return cleanup_model(ctx.runtime)
 
 
+def _layout_model(ctx: ToolContext) -> CatalogEntry | None:
+    """The model that finds tables and pictures on a page, when it should come with this
+    session: it isn't on disk, and the OCR model can use it. A session runs without it, so
+    someone who may not download models isn't told to ask for it: None."""
+    reader, layout = _ocr_model(ctx), catalog.load().layout_model()
+    if reader is None or reader.ocr is None or reader.ocr.spotting is None or layout is None:
+        return None
+    if model_download.on_disk(ctx, layout) or model_download.why_not(ctx, layout) is not None:
+        return None
+    return layout
+
+
 def _start_question(ctx: ToolContext, params: StartParams) -> str:
     row, scans = _source(ctx, params.name, keep_layout=params.keep_layout)
     try:
@@ -128,6 +141,13 @@ def _start_question(ctx: ToolContext, params: StartParams) -> str:
             f" It {also}downloads {cleanup.title} ({cleanup.size / 1e9:.1f} GB, "
             f"{cleanup.licence}) to clean up the pages."
         )
+    if (layout := _layout_model(ctx)) is not None:
+        others = [m for m in (entry, cleanup) if m is not None]
+        also = "" if all(model_download.on_disk(ctx, m) for m in others) else "also "
+        question += (
+            f" It {also}downloads {layout.title} ({layout.size / 1e6:.0f} MB, {layout.licence}) "
+            "to find tables and pictures on the pages."
+        )
     if params.then_export:
         question += f" When it finishes: export to {params.then_export.upper()}."
     return question
@@ -151,6 +171,9 @@ async def _start(ctx: ToolContext, params: StartParams) -> ToolResult:
                 f"{entry.title}'s download was stopped before it finished; starting the OCR "
                 "session again resumes it."
             )
+    if (layout := _layout_model(ctx)) is not None:
+        # Whatever comes of it, the session starts: without it pages are read as text only.
+        await model_download.download(ctx, layout)
     try:
         chat, ocr = await run_in_threadpool(
             lambda: ocr_store.create_session(

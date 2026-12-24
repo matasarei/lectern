@@ -12,7 +12,7 @@ from starlette.requests import HTTPConnection
 from lectern.api.sse import hub_stream
 from lectern.api.ws import hub_socket
 from lectern.catalog import catalog
-from lectern.catalog.catalog import TRANSLATE_ROLE
+from lectern.catalog.catalog import LAYOUT_ROLE, TRANSLATE_ROLE
 from lectern.core import settings
 from lectern.core.auth import require_admin
 from lectern.downloads.manager import (
@@ -51,6 +51,10 @@ def list_models(request: Request) -> dict:
     if (cleans_by_default := runtime.cleanup_default()) is not None:
         defaults[settings.CLEANUP] = cleans_by_default
         uses[settings.CLEANUP] = cleans_pages(runtime).id
+    # There is one layout model, for every computer: listed so that it can be downloaded, with
+    # nothing to choose (it isn't in settings.MODEL_DEFAULTS).
+    if (layout := cat.layout_model()) is not None:
+        defaults[LAYOUT_ROLE] = uses[LAYOUT_ROLE] = layout.id
     runtime_settings = settings.get(
         request.app.state.sessions, settings.RUNTIME_KEY, settings.RUNTIME_DEFAULTS
     )
@@ -206,7 +210,8 @@ class DownloadRequest(BaseModel):
 async def start_download(
     model_id: str, request: Request, body: DownloadRequest | None = None
 ) -> dict:
-    entry = catalog.load().get(model_id)
+    cat = catalog.load()
+    entry = cat.get(model_id)
     if entry is None:
         raise HTTPException(404, f"No model {model_id!r} in the catalog.")
     if entry.format == "mlx" and not mlx.mlx_supported():
@@ -221,7 +226,14 @@ async def start_download(
             f"{entry.title} is under {entry.licence}. Read the licence, then download again "
             "with accept_licence set to true.",
         )
-    return _manager(request).start(entry).to_dict()
+    state = _manager(request).start(entry).to_dict()
+    # The OCR model reads a page with its layout only beside the layout model, which nobody
+    # would think to look for: they come together.
+    layout = cat.layout_model()
+    reads_layout = entry.ocr is not None and entry.ocr.spotting is not None
+    if reads_layout and layout is not None and not _manager(request).is_downloaded(layout):
+        _manager(request).start(layout)
+    return state
 
 
 @router.post("/models/{model_id}/update", status_code=202, dependencies=[Depends(require_admin)])
