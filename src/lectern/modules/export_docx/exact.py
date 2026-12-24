@@ -35,7 +35,7 @@ DESCENT = 0.215
 LINE = 1.15  # a single line's height, as a share of the font's size
 MOST_TWIPS = 31680  # Word's largest page side, 22 inches
 SLACK = 6.0  # points a frame is wider than its text, so a line never wraps
-LEAST_LINE = 0.95  # of the font's size: in a line set lower than this Word cuts the letters' tops
+LEAST_LINE = 0.95  # of the font's size: in a line set lower than this OnlyOffice cuts letters' tops
 SAME_EDGE = 3.0  # points two lines' edges may differ and still be aligned
 AFTER_FRAME_PR = (
     "w:widowControl", "w:numPr", "w:suppressLineNumbers", "w:pBdr", "w:shd", "w:tabs",
@@ -311,7 +311,7 @@ def _table(out: DocxDocument, item: Placed, scale: Scale, write: WriteText) -> N
 
 
 def _cell_widths(table: Table, widths: list[int]) -> None:
-    """Word goes by each cell's own width, not by its column's (LibreOffice does the reverse), and
+    """OnlyOffice goes by each cell's own width, LibreOffice by its column's, so both are given, and
     python-docx gives every cell the same one."""
     for row in table._tbl.tr_lst:
         for cell in row.tc_lst:

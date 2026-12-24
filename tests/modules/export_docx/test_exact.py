@@ -430,7 +430,7 @@ def test_libreoffice_prints_every_line_where_it_was(tmp_path):
 
 
 def test_every_cell_has_its_columns_width(tmp_path):
-    # Word lays a table out by its cells' widths; LibreOffice, by its columns'.
+    # OnlyOffice lays a table out by its cells' widths; LibreOffice, by its columns'.
     (table,) = _export(_invoice(tmp_path)).tables
     wide, narrow = round(900 * TWIPS), round(700 * TWIPS)
     widths = [
@@ -441,7 +441,7 @@ def test_every_cell_has_its_columns_width(tmp_path):
 
 
 def test_a_title_over_small_print_has_a_line_of_its_own_height(tmp_path):
-    # At one height for both, Word cuts off the top of the title.
+    # At one height for both, OnlyOffice cuts off the top of the title.
     doc = _invoice(tmp_path)
     title = _line("Custom Color Checker", 300, 500, 900, size=14)
     small = _line("color fidelity checks", 300, 563, 800, size=8)

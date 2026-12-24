@@ -7,7 +7,7 @@ was then made with the defaults and printed to PDF by LibreOffice in a container
 letters are in the PDF with where the line is on the scan.
 
 **Verdict: the pages come out as they were, line for line, within 3 mm for every line. Opened
-in a word processor by a person too, which found what the check couldn't (below).**
+in OnlyOffice by a person too, who found what the check couldn't (below); not in Microsoft Word.**
 
 ## The files
 
@@ -39,16 +39,19 @@ None is anyone's own document.
 
 ## What a person found
 
-Opened by the developer on 2026-12-24. Every page was in place; these were wrong and are fixed:
+Opened by the developer in OnlyOffice on 2026-12-24. Every page was in place; these were wrong and
+are fixed:
 
-- a table's columns were all the same width: Word goes by each cell's own width, LibreOffice by the
-  column's;
+- a table's columns were all the same width: OnlyOffice goes by each cell's own width, LibreOffice by
+  the column's;
 - a title over small print had its top cut off, and one over a picture its foot;
 - "Орендодавець ______ Орендар ______" was a picture, and is text now;
 - "стор. 3 з 3" was printed as OCR read it, "стор. 333";
 - some dates, prices and account lines came out bold.
 
-The files made after these fixes have been printed by LibreOffice only.
+The files made after these fixes were opened there again: the invoice and the lease look fine, and so
+do sample-12's pages seen again. Its pages are of four sizes, from 152 × 197 to 287 × 406 mm, as in
+its PDF.
 
 ## What isn't copied
 
@@ -62,5 +65,6 @@ Seen on these pages:
 
 ## Not covered
 
+- Microsoft Word: no file has been opened in it.
 - Photographed pages, and scans more than a little askew: text is always set level.
 - A computer without Arial, Times New Roman or Liberation (a test covers the sizes only).
