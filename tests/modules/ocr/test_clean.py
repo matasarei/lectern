@@ -683,6 +683,16 @@ def test_a_tables_tags_are_not_lines_the_cleanup_left_out():
     assert [b.type for b in page.blocks] == ["table"] and page.fixes == []
 
 
+def test_a_cell_copied_with_its_html_entity_reads_as_the_page_does():
+    rows = [["QTY", "DESCRIPTION", "AMOUNT"], ["3", "R&amp;D 3hrs", "15.00"],
+            ["", "Subtotal", "145.00"]]  # fmt: skip
+    doubt = {"block": 0, "raw": "R&amp;D", "candidates": ["R&amp;B"], "reason": "unsure"}
+    reply = {"blocks": [{"type": "table", "rows": rows}], "doubts": [doubt], "fixes": []}
+    page = asyncio.run(clean_page(_client(json.dumps(reply)), 1, INVOICE_TABLE))
+    assert page.blocks[0].rows[1][1] == "R&D 3hrs"
+    assert (page.doubts[0].raw, page.doubts[0].candidates) == ("R&D", ["R&B"])
+
+
 def test_a_table_row_the_cleanup_left_out_comes_back_as_its_text():
     rows = [["QTY", "DESCRIPTION", "AMOUNT"], ["", "Subtotal", "145.00"]]
     reply = {"blocks": [{"type": "table", "rows": rows}], "doubts": [], "fixes": []}

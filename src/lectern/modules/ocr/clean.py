@@ -219,7 +219,7 @@ async def clean_page(
     for attempt in range(2):
         reply = await _ask(client, messages, room)
         try:
-            page = _tidy_fixes(CleanedPage.model_validate_json(reply.text))
+            page = _tidy_fixes(_unescaped(CleanedPage.model_validate_json(reply.text), raw))
             listed = page.fixes  # the model's own; the checks below add theirs
             page = keep_this_page(_place_doubts(page), raw, before + "\n" + after)
             page = restore_missing_lines(restore_lookalikes(page, raw), raw)
@@ -603,6 +603,22 @@ def _as_read(line: str) -> str:
     if not TABLE_TAG.search(line):
         return line
     return " ".join(html.unescape(TABLE_TAG.sub(" ", line)).split())
+
+
+def _unescaped(page: CleanedPage, raw: str) -> CleanedPage:
+    """The reply with "&amp;" as "&", where the reading had a table in HTML: a small model
+    copies a cell as it is written there."""
+    if not TABLE_TAG.search(raw):
+        return page
+
+    def plain(value: object) -> object:
+        if isinstance(value, str):
+            return html.unescape(value)
+        if isinstance(value, list):
+            return [plain(v) for v in value]
+        return {k: plain(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+    return CleanedPage.model_validate(plain(page.model_dump()))
 
 
 def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
