@@ -20,10 +20,11 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from statistics import median
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from lectern.documents.document import Style
 from lectern.documents.fonts import InstalledFonts, installed
+from lectern.documents.standard import FACES, Face, Family
 from lectern.modules.ocr.layout import Box
 
 if TYPE_CHECKING:
@@ -33,16 +34,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-Family = Literal["sans", "serif"]
-Face = tuple[Family, bool, bool]  # family, bold, italic
-FACES: dict[Face, tuple[str, ...]] = {  # PostScript names, the first installed is used
-    ("sans", False, False): ("ArialMT", "LiberationSans"),
-    ("sans", True, False): ("Arial-BoldMT", "LiberationSans-Bold"),
-    ("sans", False, True): ("Arial-ItalicMT", "LiberationSans-Italic"),
-    ("serif", False, False): ("TimesNewRomanPSMT", "LiberationSerif"),
-    ("serif", True, False): ("TimesNewRomanPS-BoldMT", "LiberationSerif-Bold"),
-    ("serif", False, True): ("TimesNewRomanPS-ItalicMT", "LiberationSerif-Italic"),
-}
 DRAWN = 100  # the size, in pixels, a font's widths are taken at
 # With no font to draw a line in: its ink's height as a share of its size, from a capital's top
 # to the baseline, and what these letters hang under it.

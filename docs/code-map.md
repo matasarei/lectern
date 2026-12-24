@@ -54,9 +54,10 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/agent/state.py` | 118 | Chat session pins and compaction summary persistence | `ChatState`, `load`, `pin`, `unpin`, `save_summary` |
 | `src/lectern/agent/tools.py` | 193 | `AgentTool` definition (`prepare`, card fields, `card_when_forced`), JSON schema validation, result pagination | `AgentTool`, `ToolContext`, `ToolResult`, `Registry`, `CardValue`, `page` |
 | `src/lectern/agent/model_download.py` | 51 | Downloads a missing role model inside a tool after card confirmation | `on_disk`, `why_not`, `download` |
-| `src/lectern/documents/document.py` | 265 | `lectern.document/1` schema (`document.json`) and `document.md` rendering | `Document`, `Block`, `Doubt`, `PageInfo`, `render_markdown` |
+| `src/lectern/documents/document.py` | 268 | `lectern.document/1` schema (`document.json`) and `document.md` rendering | `Document`, `Block`, `Doubt`, `PageInfo`, `render_markdown` |
 | `src/lectern/documents/export.py` | 228 | Exporter protocol, loss calculation, and doubt/figure formatting | `Exporter`, `ExportOptions`, `lost`, `resolved_options`, `segments` |
 | `src/lectern/documents/fonts.py` | 118 | The installed fonts, by PostScript name | `InstalledFonts`, `installed` |
+| `src/lectern/documents/standard.py` | 51 | The fonts and paper sizes that reading a page and writing it go by | `FACES`, `FONT_NAMES`, `SHEETS`, `sheet_of_size`, `sheet_of_shape` |
 | `src/lectern/documents/from_text.py` | 123 | Converts Markdown, plain text, PDF text layer, or DOCX into a `Document` | `parse_markdown`, `parse_text`, `parse_pages` |
 | `src/lectern/modules/__init__.py` | 146 | Entry-point loader (`lectern.modules`) and per-turn tool registry assembly | `Module`, `ToolEnv`, `load_modules`, `tool_registry`, `EnvProbe` |
 | `src/lectern/modules/ocr/jobs.py` | 707 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
@@ -65,11 +66,11 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/ocr/store.py` | 546 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
 | `src/lectern/modules/ocr/api.py` | 458 | `/api/projects/{id}/ocr/*` routes | `new_ocr`, `get_ocr`, `answer_doubt`, `answer_others`, `rerun_page`, `clean_page_again` |
 | `src/lectern/modules/ocr/tools.py` | 299 | `ocr.start` and `ocr.note` chat tools | `StartParams`, `NoteParams` |
-| `src/lectern/modules/ocr/pages.py` | 214 | PDF 300-dpi rasterisation (pypdfium2) and image normalisation (Pillow) | `rasterise`, `page_count`, `page_file`, `page_dpi` |
+| `src/lectern/modules/ocr/pages.py` | 203 | PDF 300-dpi rasterisation (pypdfium2) and image normalisation (Pillow) | `rasterise`, `page_count`, `page_file`, `page_dpi` |
 | `src/lectern/modules/ocr/recognise.py` | 128 | Calls vision runner on a page PNG and collects token logprobs | `recognise`, `model_input`, `PageText` |
 | `src/lectern/modules/ocr/layout.py` | 172 | PP-DocLayoutV4 on the CPU, in process: a page's tables, pictures and text blocks | `LayoutFinder`, `Region`, `regions_from` |
 | `src/lectern/modules/ocr/spotting.py` | 491 | Reads a page with its lines' places and its tables' cells; composes its text | `read_page`, `parse_lines`, `parse_table`, `arrange`, `PageLayout` |
-| `src/lectern/modules/ocr/style.py` | 633 | Measures a page's fonts, sizes, weights, table lines and shading on its image | `measure`, `measured`, `plain_style` |
+| `src/lectern/modules/ocr/style.py` | 624 | Measures a page's fonts, sizes, weights, table lines and shading on its image | `measure`, `measured`, `plain_style` |
 | `src/lectern/modules/ocr/place.py` | 531 | Puts the finished blocks' words on the page's lines (`PageInfo.placed`); cuts pictures out | `place_pages`, `cut_pictures` |
 | `src/lectern/modules/ocr/doubts.py` | 69 | Flags low-logprob OCR words (`< -3.0`) as unsure | `unsure_words`, `mark_unsure`, `ocr_doubts` |
 | `src/lectern/modules/ocr/review.py` | 96 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks | `Decision`, `match_decisions`, `apply_decisions` |
@@ -99,7 +100,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/voice/api.py` | 164 | `/api/voice` routes: list, choose a language's voice, a reply's language, speak | `list_voices`, `choose_voice`, `reply_language`, `speak`, `voice_of` |
 | `src/lectern/modules/export_md/__init__.py` | 81 | Markdown exporter module (`export-md`) | `MarkdownExporter`, `MarkdownModule` |
 | `src/lectern/modules/export_docx/__init__.py` | 269 | DOCX exporter module (`export-docx`, python-docx) | `DocxExporter`, `DocxModule` |
-| `src/lectern/modules/export_docx/exact.py` | 405 | A scanned page as a Word page: frames, floating tables, pictures | `add_page`, `add_section`, `alignment` |
+| `src/lectern/modules/export_docx/exact.py` | 404 | A scanned page as a Word page: frames, floating tables, pictures | `add_page`, `add_section`, `alignment` |
 | `src/lectern/modules/export_docx/joined.py` | 90 | The part of a block over a page break that a page written as running text has | `part_on`, `lines_of` |
 | `src/lectern/modules/export_odt/__init__.py` | 122 | ODT exporter module (`export-odt`, odfdo) | `OdtExporter`, `OdtModule` |
 | `src/lectern/runtime/supervisor.py` | 709 | Model lease supervisor, LRU eviction, memory budget, image reservations | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |

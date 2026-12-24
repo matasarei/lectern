@@ -20,6 +20,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from lectern.documents.standard import Family
+
 SCHEMA = "lectern.document/1"
 BlockType = Literal["heading", "paragraph", "table", "list", "signature", "stamp", "figure"]
 DOUBT_MARK = re.compile(r"\{(d\d+(?:\.\d+)?)\}")  # where a doubt sits: {d3.1}
@@ -55,9 +57,10 @@ Box = tuple[float, float, float, float]  # left, top, right, bottom, in the page
 
 
 class Style(BaseModel):
-    """How a printed line is set. The font is the nearest of two everyone has."""
+    """How a printed line is set. The font is the nearest of two everyone has
+    (documents/standard.py)."""
 
-    font: Literal["sans", "serif"] = "sans"
+    font: Family = "sans"
     size: float = 11.0  # points
     bold: bool = False
     italic: bool = False
