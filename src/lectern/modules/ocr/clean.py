@@ -598,11 +598,13 @@ TABLE_TAG = re.compile(r"</?(?:table|tr|t[dh])\b[^<>]*>")
 
 
 def _as_read(line: str) -> str:
-    """A line of the reading without a table's HTML: a row's cells, a space apart. The tags,
-    and the numbers in them (colspan="3"), are no words of the page."""
+    """A line of the reading without a table's HTML: a row's cells with a bar between them. The
+    tags, and the numbers in them (colspan="3"), are no words of the page; and a space alone
+    would make one number of "1998" and "250,00"."""
     if not TABLE_TAG.search(line):
         return line
-    return " ".join(html.unescape(TABLE_TAG.sub(" ", line)).split())
+    cells = (" ".join(html.unescape(cell).split()) for cell in TABLE_TAG.split(line))
+    return " | ".join(cell for cell in cells if cell)
 
 
 def _unescaped(page: CleanedPage, raw: str) -> CleanedPage:

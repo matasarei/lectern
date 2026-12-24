@@ -683,6 +683,17 @@ def test_a_tables_tags_are_not_lines_the_cleanup_left_out():
     assert [b.type for b in page.blocks] == ["table"] and page.fixes == []
 
 
+def test_a_year_beside_an_amount_is_not_one_number():
+    """The lease's payment rows came back under their table: "1998 250,00" is no value there."""
+    rows = [["Період", "Сума, грн"], ["березень 1998", "250,00"], ["квітень 1998", "250,00"]]
+    raw = "\n".join(
+        ["<table>", *(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows), "</table>"]
+    )
+    reply = {"blocks": [{"type": "table", "rows": rows}], "doubts": [], "fixes": []}
+    page = asyncio.run(clean_page(_client(json.dumps(reply)), 1, raw))
+    assert [b.type for b in page.blocks] == ["table"]
+
+
 def test_a_cell_copied_with_its_html_entity_reads_as_the_page_does():
     rows = [["QTY", "DESCRIPTION", "AMOUNT"], ["3", "R&amp;D 3hrs", "15.00"],
             ["", "Subtotal", "145.00"]]  # fmt: skip
@@ -697,7 +708,7 @@ def test_a_table_row_the_cleanup_left_out_comes_back_as_its_text():
     rows = [["QTY", "DESCRIPTION", "AMOUNT"], ["", "Subtotal", "145.00"]]
     reply = {"blocks": [{"type": "table", "rows": rows}], "doubts": [], "fixes": []}
     page = asyncio.run(clean_page(_client(json.dumps(reply)), 1, INVOICE_TABLE))
-    assert "3 R&D 3hrs 15.00" in [b.text for b in page.blocks]
+    assert "3 | R&D 3hrs | 15.00" in [b.text for b in page.blocks]
 
 
 def test_lines_mostly_missing_are_put_back_line_by_line():
