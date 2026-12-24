@@ -100,6 +100,15 @@ def measure(
     with Image.open(page) as image:
         pixels = np.asarray(image.convert("RGB"))
     paths = _font_files(fonts or installed())
+    try:
+        _measure(pixels, layout, dpi, paths)
+    finally:
+        _drawn.cache_clear()  # pictures of this page's words: megabytes, and of no use to others
+
+
+def _measure(
+    pixels: np.ndarray, layout: PageLayout, dpi: float, paths: dict[Face, tuple[str, int]]
+) -> None:
     paper = _median_colour(pixels[:: max(1, len(pixels) // 200), ::7])
     _measure_lines(pixels, layout, dpi, paths)
     for part in layout.parts:
