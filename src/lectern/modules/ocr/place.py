@@ -51,6 +51,8 @@ BACKGROUND = 0.4  # a picture over this much of the page is what the page is pri
 BACKGROUND_LINES = 4  # ...when at least this many lines of text are on it
 AROUND = 0.05  # of its height, around a signature that is cut out
 HYPHENS = ("-", "\u00ad")
+FEW = 3  # words: a gap no larger is told by what is on both sides of it
+SMALLEST = 5.0  # points: words with no place of their own are made no smaller to fit
 CELL_PAD = 0.15  # of a line's height, between a cell's edge and words with no place of their own
 
 
@@ -61,7 +63,7 @@ class _Word:
     read: str
     line: PlacedLine
     printed: str | None = None  # None: as read
-    matched: bool = False
+    block: str | None = None  # the block it was found in
 
     @property
     def key(self) -> str:
@@ -78,6 +80,7 @@ class _Token:
     block: Block
     marks: list[str] = field(default_factory=list)
     word: _Word | None = None
+    first: _Token | None = None  # for a later word of a question's reading: the one with its mark
 
 
 def place_pages(document: Document, layouts: dict[int, PageLayout]) -> None:
@@ -92,15 +95,17 @@ def place_pages(document: Document, layouts: dict[int, PageLayout]) -> None:
         # A block that began on an earlier page goes on at the top of this one.
         here.sort(key=lambda block: block.page == page.n)
         page.placed = _place_page(page, layout, here, printed)
-    _place_the_rest(document, printed)
 
 
 def cut_pictures(folder: Path, document: Document) -> None:
     """Cut each placed picture out of its page's image. Pictures cut for an earlier version
-    that this one doesn't have are removed."""
+    that this one doesn't have are removed. Scripts can write in this folder too, so a link
+    standing where a picture goes is replaced, never written through."""
     from PIL import Image
 
     out = folder / IMAGES_DIR
+    if out.is_symlink():
+        out.unlink()
     wanted = set()
     for page in document.pages:
         pictures = [item for item in page.placed or [] if item.image]
@@ -111,8 +116,10 @@ def cut_pictures(folder: Path, document: Document) -> None:
             dpi = page.dpi or 300
             for item in pictures:
                 x0, y0, x1, y1 = (round(v) for v in item.bbox)
-                image.crop((x0, y0, x1, y1)).save(folder / item.image, dpi=(dpi, dpi))
-                wanted.add(Path(item.image).name)
+                target = out / Path(item.image).name
+                target.unlink(missing_ok=True)
+                image.crop((x0, y0, max(x1, x0 + 1), max(y1, y0 + 1))).save(target, dpi=(dpi, dpi))
+                wanted.add(target.name)
     for old in out.glob("p[0-9][0-9][0-9]*-[0-9]*.png"):
         if old.name not in wanted:
             old.unlink()
@@ -136,7 +143,7 @@ def _place_page(
         cells: list[PlacedCell] = []
         if part.kind == "table" and part.columns and part.rows:
             size = _usual_size([lines[n] for cell in part.cells for n in cell.lines])
-            cells = [_cell(cell, part, lines, size, dpi) for cell in part.cells]
+            cells = [_cell(cell, part, layout, lines, size, dpi) for cell in part.cells]
             of_part = [line for cell in cells for line in cell.lines]
         else:
             numbers = part.lines or [n for cell in part.cells for n in cell.lines]
@@ -252,25 +259,37 @@ def _usual_size(lines: list[PlacedLine]) -> float:
 
 
 def _cell(
-    cell: TableCell, part: PagePart, lines: list[PlacedLine], size: float, dpi: float
-) -> PlacedCell:
-    own = sorted((lines[n] for n in cell.lines), key=lambda line: line.bbox[1])
+    cell: TableCell, part: PagePart, layout: PageLayout, lines: list[PlacedLine],
+    size: float, dpi: float,
+) -> PlacedCell:  # fmt: skip
+    own = [_one_line([lines[n] for n in row]) for row in rows_of(cell.lines, layout.lines)]
     if not own and cell.text:
         x0, x1 = part.columns[cell.col], part.columns[cell.col + cell.col_span]
         y0, y1 = part.rows[cell.row], part.rows[cell.row + cell.row_span]
-        box = (x0, y0, x1, y1)
-        own = _made_up(cell.text, box, size, dpi)
+        own = _made_up(cell.text, (x0, y0, x1, y1), size, dpi)
     return PlacedCell(row=cell.row, col=cell.col, row_span=cell.row_span, col_span=cell.col_span,
                       lines=own, fill=cell.fill, borders=cell.borders)  # fmt: skip
 
 
+def _one_line(row: list[PlacedLine]) -> PlacedLine:
+    """What stands side by side in a cell is one line of it."""
+    if len(row) == 1:
+        return row[0]
+    box = _around_all([line.bbox for line in row])
+    return row[0].model_copy(update={"text": " ".join(x.text for x in row), "bbox": box})
+
+
 def _made_up(text: str, box: Box, size: float, dpi: float) -> list[PlacedLine]:
     """Lines for a cell whose words the page's reading found no place for: at its left edge,
-    in the middle of its height."""
-    height = size * dpi / 72
-    pad = CELL_PAD * height
-    letters = max(1, int((box[2] - box[0] - 2 * pad) / (height / 2)))
-    rows = textwrap.wrap(text, letters) or [text]
+    in the middle of its height, and smaller than the rest when they wouldn't fit."""
+    while True:
+        height = size * dpi / 72
+        pad = CELL_PAD * height
+        letters = max(1, int((box[2] - box[0] - 2 * pad) / (height / 2)))
+        rows = textwrap.wrap(text, letters) or [text]
+        if size <= SMALLEST or 1.2 * height * len(rows) <= box[3] - box[1]:
+            break
+        size = max(SMALLEST, size - 0.5)
     top = (box[1] + box[3]) / 2 - height * len(rows) / 2
     return [
         PlacedLine(text=row, style=Style(size=size),
@@ -304,16 +323,16 @@ def _word(word: str, block: Block, raws: dict[str, str]) -> list[_Token]:
     if not read:
         return []
     first = _Token(_key(read[0]), word, block, marks)
-    return [first, *(_Token(_key(w), "", block) for w in read[1:])]
+    return [first, *(_Token(_key(w), "", block, first=first) for w in read[1:])]
 
 
 def _align(words: list[_Word], tokens: list[_Token], printed: set[str]) -> None:
     """Match the page's words with the blocks', first in the order both are in, then what is
-    left of each block wherever it stands."""
+    left of each block wherever it stands, then by what is on both sides."""
     _match(words, tokens, printed)
     for block in {id(t.block): t.block for t in tokens}.values():
         left = [t for t in tokens if t.block is block and t.word is None]
-        free = [w for w in words if not w.matched]
+        free = [w for w in words if w.block is None]
         if not left or not free or len(left) < ENOUGH * sum(t.block is block for t in tokens):
             continue
         same = SequenceMatcher(None, [w.key for w in free], [t.key for t in left], autojunk=False)
@@ -322,13 +341,20 @@ def _align(words: list[_Word], tokens: list[_Token], printed: set[str]) -> None:
         if found.size >= ENOUGH * len(left):
             start, end = max(0, found.a - found.b), found.a + len(left) - found.b
             _match(free[start:end], left, printed)
+    _fill_gaps(words, tokens, printed)
+    for token in tokens:
+        first = token.first
+        if token.word is None or first is None:
+            continue
+        # The mark says the whole reading; where it isn't printed, each word is as read.
+        said = first.word is not None and first.word.printed == first.printed
+        token.word.printed = "" if said and token.word is not first.word else token.word.printed
     _write(words)
 
 
 def _match(words: list[_Word], tokens: list[_Token], printed: set[str]) -> None:
     pairs = SequenceMatcher(None, [w.key for w in words], [t.key for t in tokens], autojunk=False)
-    steps = pairs.get_opcodes()
-    for tag, a0, a1, b0, b1 in steps:
+    for tag, a0, a1, b0, b1 in pairs.get_opcodes():
         if tag == "equal":
             for word, token in zip(words[a0:a1], tokens[b0:b1], strict=True):
                 _take(word, token, printed)
@@ -371,7 +397,7 @@ def _take_divided(words: list[_Word], tokens: list[_Token], printed: set[str]) -
     marks = [mark for token in tokens for mark in token.marks]
     one_line = len({id(word.line) for word in words}) == 1
     for word in words:
-        word.matched, word.line.block = True, word.line.block or tokens[0].block.id
+        word.block = tokens[0].block.id
     for token in tokens:
         token.word = words[0]
     if (one_line or marks) and not any(mark in printed for mark in marks):
@@ -386,56 +412,88 @@ def _ratio(a: str, b: str) -> float:
 
 
 def _take(word: _Word, token: _Token, printed: set[str]) -> None:
-    word.matched, token.word = True, word
-    word.line.block = word.line.block or token.block.id
-    if any(mark in printed for mark in token.marks):
+    word.block, token.word = token.block.id, word
+    if token.first is not None or any(mark in printed for mark in token.marks):
         return  # asked where the word first stands; here it is as read
     word.printed = token.printed
     printed.update(token.marks)
 
 
+def _fill_gaps(words: list[_Word], tokens: list[_Token], printed: set[str]) -> None:
+    """The block's words that look like nothing on the page, told by their neighbours: "lS" before
+    "units of stock" is the "15" that stands there in the block, and "30" that cleanup put into
+    "within days" goes between the two."""
+    at = {id(word): i for i, word in enumerate(words)}
+    i = 0
+    while i < len(tokens):
+        if tokens[i].word is not None:
+            i += 1
+            continue
+        end = i
+        while end < len(tokens) and tokens[end].word is None and _together(tokens[i], tokens[end]):
+            end += 1
+        gap = tokens[i:end]
+        left = tokens[i - 1].word if i and _together(tokens[i - 1], gap[0]) else None
+        right = tokens[end].word if end < len(tokens) and _together(tokens[end], gap[0]) else None
+        _fill(words, at, gap, left, right, printed)
+        i = end
+
+
+def _together(a: _Token, b: _Token) -> bool:
+    return a.block is b.block
+
+
+def _fill(
+    words: list[_Word], at: dict[int, int], gap: list[_Token],
+    left: _Word | None, right: _Word | None, printed: set[str],
+) -> None:  # fmt: skip
+    line = (left or right).line if left or right else None
+    if line is None or (left and right and left.line is not right.line and not _marked(gap)):
+        return
+    if left and right:
+        between = words[at[id(left)] + 1 : at[id(right)]]
+        if at[id(right)] <= at[id(left)]:
+            return
+    elif left:
+        between = _to_the_end(words[at[id(left)] + 1 :], line)
+    else:
+        between = _to_the_end(words[: at[id(right)]][::-1], line)[::-1]
+    if any(word.block is not None for word in between):
+        return
+    if len(between) == len(gap) and _marked(gap):
+        for word, token in zip(between, gap, strict=True):
+            _take(word, token, printed)
+    elif between and len(gap) == 1 and _marked(gap) and len(between) <= FEW:
+        _take(between[0], gap[0], printed)
+        for word in between[1:]:
+            word.block, word.printed = gap[0].block.id, ""
+    elif not between and left and right and len(gap) <= FEW:
+        marks = [mark for token in gap for mark in token.marks]
+        if not any(mark in printed for mark in marks):
+            before = left.read if left.printed is None else left.printed
+            left.printed = " ".join([before, *(t.printed for t in gap if t.printed)])
+            printed.update(marks)
+
+
+def _marked(gap: list[_Token]) -> bool:
+    return any(token.marks for token in gap)
+
+
+def _to_the_end(words: list[_Word], line: PlacedLine) -> list[_Word]:
+    """The words of `line` that `words` starts with."""
+    end = next((i for i, word in enumerate(words) if word.line is not line), len(words))
+    return words[:end]
+
+
 def _write(words: list[_Word]) -> None:
+    """Each line's text, and its block when all its words that are in one are in the same."""
     lines = {id(word.line): word.line for word in words}
     texts: dict[int, list[str]] = {key: [] for key in lines}
+    blocks: dict[int, set[str]] = {key: set() for key in lines}
     for word in words:
         texts[id(word.line)].append(word.read if word.printed is None else word.printed)
+        if word.block is not None:
+            blocks[id(word.line)].add(word.block)
     for key, line in lines.items():
         line.text = " ".join(text for text in texts[key] if text)
-
-
-def _place_the_rest(document: Document, printed: set[str]) -> None:
-    """A question whose word was matched with no line, put where its reading first stands on
-    its block's pages: on the block's own lines if it is there."""
-    pages = {page.n: page for page in document.pages}
-    for block in document.blocks:
-        for doubt in block.doubts:
-            if doubt.id in printed or not doubt.raw:
-                continue
-            lines = [
-                line
-                for n in block.pages or [block.page]
-                if n in pages
-                for item in pages[n].placed or []
-                for line in item.lines + [line for cell in item.cells for line in cell.lines]
-            ]
-            lines.sort(key=lambda line: (line.block != block.id, line.block is not None))
-            for line in lines:
-                if line.block in (block.id, None) and _put(line, doubt.raw, doubt.id):
-                    printed.add(doubt.id)
-                    line.block = block.id
-                    break
-
-
-def _put(line: PlacedLine, raw: str, doubt_id: str) -> bool:
-    """The mark instead of `raw`, where that is a word of the line and not part of one, or of
-    another question's mark."""
-    words, wanted = line.text.split(), raw.split()
-    for i in range(len(words) - len(wanted) + 1):
-        here = words[i : i + len(wanted)]
-        if [_key(w) for w in here] == [_key(w) for w in wanted]:
-            joined = " ".join(here)
-            mark = f"{{{doubt_id}}}"
-            text = joined.replace(raw, mark, 1) if raw in joined else mark
-            line.text = " ".join([*words[:i], text, *words[i + len(wanted) :]])
-            return True
-    return False
+        line.block = next(iter(blocks[key])) if len(blocks[key]) == 1 else None

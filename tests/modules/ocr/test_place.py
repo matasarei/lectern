@@ -267,6 +267,80 @@ def test_the_blocks_are_the_same_with_places_and_without():
     assert without.pages[0].placed is None
 
 
+def test_an_answer_is_printed_though_the_word_was_read_as_something_else():
+    scan = Scan().text("lS units of stock")
+    _, placed = _one(scan, "15 units of stock", doubts=[CleanDoubt(block=0, raw="15")])
+    assert _texts(placed) == ["{d1.1} units of stock"]
+
+
+def test_a_question_never_takes_a_word_that_is_another_ones_reading():
+    scan = Scan().text("lS units were sent", "to the room 15")
+    _, placed = _one(scan, "15 units were sent to the room 15",
+                     doubts=[CleanDoubt(block=0, raw="15")])  # fmt: skip
+    assert _texts(placed) == ["{d1.1} units were sent", "to the room 15"]
+
+
+def test_a_word_cleanup_put_back_goes_between_its_neighbours():
+    scan = Scan().text("Payment is due within days")
+    _, placed = _one(scan, "Payment is due within 30 days")
+    assert _texts(placed) == ["Payment is due within 30 days"]
+
+
+def test_a_reading_of_several_words_that_isnt_printed_stays_as_read():
+    # The same two words twice: the question is about the first.
+    scan = Scan().text("John Smyth met", "with John Smyth")
+    _, placed = _one(scan, "John Smyth met with John Smyth",
+                     doubts=[CleanDoubt(block=0, raw="John Smyth")])  # fmt: skip
+    assert _texts(placed) == ["{d1.1} met", "with John Smyth"]
+
+
+def test_a_line_two_blocks_share_is_neithers():
+    scan = Scan().text("xqz Contract number 55").text("Other line here")
+    _, placed = _one(scan, "xqz", "Contract number 55", "Other line here")
+    assert [x.block for x in _lines(placed)] == [None, "b1.3"]
+
+
+def test_words_side_by_side_in_a_cell_are_one_line():
+    scan = Scan()
+    label, value = scan._line("Total:", 220, 120), scan._line("100.00", 500, 122)
+    cell = TableCell(row=0, col=0, text="Total: 100.00", lines=[label, value])
+    scan.part("table", [label, value], (200, 100, 1200, 180), cells=[cell],
+              columns=[200, 1200], rows=[100, 180])  # fmt: skip
+    _, placed = _one(scan, _table(["Total: 100.00"]))
+    (line,) = _lines(placed)
+    assert line.text == "Total: 100.00" and line.bbox == (220, 120, 620, 164)
+
+
+def test_made_up_lines_are_small_enough_for_their_cell():
+    long = "Delivery and installation of equipment including configuration and training of staff"
+    _, placed = _one(Scan().table(["Item", "Qty"], [long, "1"], unread=(long,)),
+                     _table(["Item", "Qty"], [long, "1"]))  # fmt: skip
+    lines = next(c for c in placed[0].cells if (c.row, c.col) == (1, 0)).lines
+    top, bottom = placed[0].rows[1], placed[0].rows[2]
+    assert top <= lines[0].bbox[1] and lines[-1].bbox[3] <= bottom
+
+
+def test_a_cut_out_never_goes_through_a_link(tmp_path):
+    scan = Scan().text("Some printed text")
+    scan.part("picture", [], (100, 100, 200, 200))
+    doc, _ = _one(scan, "Some printed text")
+    folder, outside = tmp_path / "doc", tmp_path / "outside"
+    (folder / "pages").mkdir(parents=True)
+    Image.new("RGB", SIZE, "white").save(folder / "pages" / "p001.png")
+    outside.mkdir()
+    (outside / "p009-1.png").write_text("theirs")
+    (folder / "images").symlink_to(outside)
+    cut_pictures(folder, doc)
+    assert [p.name for p in outside.iterdir()] == ["p009-1.png"]
+    assert not (folder / "images").is_symlink()
+
+    target = folder / "images" / "p001-1.png"
+    target.unlink()
+    target.symlink_to(outside / "p009-1.png")
+    cut_pictures(folder, doc)
+    assert (outside / "p009-1.png").read_text() == "theirs" and not target.is_symlink()
+
+
 def test_a_removed_blocks_lines_say_whose_they_are():
     scan = Scan().text("Real text here").text("xx??")
     doc, _ = _one(scan, "Real text here", "xx??", doubts=[CleanDoubt(block=1, raw="xx??")])
