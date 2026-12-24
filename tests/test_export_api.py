@@ -49,7 +49,7 @@ def test_the_formats_are_listed_with_what_they_keep(api):
     formats = client.get("/api/exporters", headers=headers).json()
     assert [f["format"] for f in formats] == ["docx", "md", "odt"]
     docx = next(f for f in formats if f["format"] == "docx")
-    assert docx["capabilities"] == ["tables", "comments"]
+    assert docx["capabilities"] == ["tables", "comments", "layout"]
 
 
 def test_a_sessions_document_exports_to_a_new_file_pointing_at_it(api):
