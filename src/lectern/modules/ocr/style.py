@@ -242,6 +242,29 @@ def _drawn(text: str, path: str, index: int, size: float) -> np.ndarray | None:
     return ink[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
 
 
+def _spaced(text: str, path: str, index: int, size: float, width: int) -> np.ndarray | None:
+    """The text with as much space between its letters as makes it this wide, cut to its ink."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    font = _font(path, index, size)
+    left, top, right, bottom = font.getbbox(text)
+    if right <= left or bottom <= top:
+        return None
+    # As they stand in the word, so that a "Y" keeps its place against an "A".
+    starts = [font.getlength(text[: n + 1]) - font.getlength(text[n]) for n in range(len(text))]
+    gap = (width - (right - left)) / (len(text) - 1)
+    image = Image.new("L", (width + 8, int(bottom - top) + 4))
+    draw = ImageDraw.Draw(image)
+    for n, letter in enumerate(text):
+        draw.text((2 - left + starts[n] + n * gap, 2 - top), letter, font=font, fill=255)
+    ink = np.asarray(image, dtype=np.float32) / 255
+    rows, columns = np.flatnonzero(ink.max(axis=1) > 0.4), np.flatnonzero(ink.max(axis=0) > 0.4)
+    if not len(rows) or not len(columns):
+        return None
+    return ink[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+
+
 def _fit(ink: _Ink, text: str, path: str, index: int, dpi: float) -> _Fit | None:
     import numpy as np
     from PIL import Image
@@ -251,18 +274,22 @@ def _fit(ink: _Ink, text: str, path: str, index: int, dpi: float) -> _Fit | None
     if plain is None:
         return None
     pixels = width / plain.shape[1] * DRAWN
-    drawn = _drawn(text, path, index, round(min(max(pixels, 4.0), 600.0), 1))
+    tall = (height + THIN_EDGE) / plain.shape[0] * DRAWN
+    if len(text) >= SHORT and tall < pixels * (1 - SAME_SIZE):  # its letters are spaced out
+        drawn = _spaced(text, path, index, round(max(tall, 4.0), 1), width)
+    else:
+        drawn = _drawn(text, path, index, round(min(max(pixels, 4.0), 600.0), 1))
     if drawn is None:
         return None
     strokes = _strokes(drawn)
     level = Image.fromarray(drawn).resize((width, drawn.shape[0]), Image.Resampling.BILINEAR)
-    tall = max(height, drawn.shape[0])
-    a, b = np.zeros((tall, width)), np.zeros((tall, width))
+    rows = max(height, drawn.shape[0])
+    a, b = np.zeros((rows, width)), np.zeros((rows, width))
     a[:height], b[: drawn.shape[0]] = ink.dark, np.asarray(level)
     return _Fit(
         match=float((a * b).sum() / max(1e-6, np.sqrt((a * a).sum() * (b * b).sum()))),
         by_width=pixels * 72 / dpi,
-        by_height=(height + THIN_EDGE) / plain.shape[0] * DRAWN * 72 / dpi,
+        by_height=tall * 72 / dpi,
         strokes=strokes,
         scanned=_strokes(ink.dark),
     )
