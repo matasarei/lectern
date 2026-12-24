@@ -427,3 +427,25 @@ def test_libreoffice_prints_every_line_where_it_was(tmp_path):
     _, (page,), printed = layout_check.check(folder, tmp_path)
     assert printed == 1 and page.near == len(page.off) == 7
     assert statistics.median(d for d, _ in page.off) < 1.5
+
+
+def test_every_cell_has_its_columns_width(tmp_path):
+    # Word lays a table out by its cells' widths; LibreOffice, by its columns'.
+    (table,) = _export(_invoice(tmp_path)).tables
+    wide, narrow = round(900 * TWIPS), round(700 * TWIPS)
+    widths = [
+        [int(cell.tcPr.find(qn("w:tcW")).get(qn("w:w"))) for cell in row._tr.tc_lst]
+        for row in table.rows
+    ]
+    assert widths == [[wide, narrow], [wide + narrow]]
+
+
+def test_a_title_over_small_print_has_a_line_of_its_own_height(tmp_path):
+    # At one height for both, Word cuts off the top of the title.
+    doc = _invoice(tmp_path)
+    title = _line("Custom Color Checker", 300, 500, 900, size=14)
+    small = _line("color fidelity checks", 300, 563, 800, size=8)
+    doc.pages[0].placed = [_text(title, small)]
+    paragraphs = [p for p in _export(doc).paragraphs if p.text]
+    assert [p.text for p in paragraphs] == ["Custom Color Checker", "color fidelity checks"]
+    assert paragraphs[0].paragraph_format.line_spacing.pt >= 14

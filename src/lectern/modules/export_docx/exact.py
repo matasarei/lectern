@@ -22,7 +22,7 @@ from docx.image.exceptions import UnrecognizedImageError
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Pt, RGBColor
-from docx.table import _Cell
+from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
@@ -35,6 +35,7 @@ DESCENT = 0.215
 LINE = 1.15  # a single line's height, as a share of the font's size
 MOST_TWIPS = 31680  # Word's largest page side, 22 inches
 SLACK = 6.0  # points a frame is wider than its text, so a line never wraps
+LEAST_LINE = 0.95  # of the font's size: in a line set lower than this Word cuts the letters' tops
 SAME_EDGE = 3.0  # points two lines' edges may differ and still be aligned
 AFTER_FRAME_PR = (
     "w:widowControl", "w:numPr", "w:suppressLineNumbers", "w:pBdr", "w:shd", "w:tabs",
@@ -174,7 +175,8 @@ def _groups(lines: list[PlacedLine], scale: Scale) -> list[_Group]:
                 abs(scale.pt(line.bbox[2] - last.lines[-1].bbox[2])) <= SAME_EDGE
             )
             fits = abs(gap - last.pitch) <= 1.0 if len(last.lines) > 1 else gap <= natural * 1.6
-            if alike and fits and gap > natural * 0.7:
+            tallest = max(line.style.size, last.lines[-1].style.size)
+            if alike and fits and gap >= tallest * LEAST_LINE:
                 last.lines.append(line)
                 n = len(last.lines)
                 last.pitch = (last.pitch * (n - 2) + gap) / (n - 1) if n > 2 else gap
@@ -303,6 +305,20 @@ def _table(out: DocxDocument, item: Placed, scale: Scale, write: WriteText) -> N
             # Down a merged cell every row has its own part, with borders of its own.
             _sides(table.rows[row]._tr.tc_at_grid_offset(cell.col).get_or_add_tcPr(), cell)
         _cell(box, cell, item, scale, write)
+    _cell_widths(
+        table, [_twips(scale.pt(b - a)) for a, b in zip(columns, columns[1:], strict=False)]
+    )
+
+
+def _cell_widths(table: Table, widths: list[int]) -> None:
+    """Word goes by each cell's own width, not by its column's (LibreOffice does the reverse), and
+    python-docx gives every cell the same one."""
+    for row in table._tbl.tr_lst:
+        for cell in row.tc_lst:
+            at = cell.grid_offset
+            size = cell.get_or_add_tcPr().get_or_add_tcW()
+            size.set(qn("w:type"), "dxa")
+            size.set(qn("w:w"), str(sum(widths[at : at + cell.grid_span])))
 
 
 def _table_place(properties, x: float, y: float, width: float) -> None:  # noqa: ANN001
