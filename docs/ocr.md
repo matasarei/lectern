@@ -23,7 +23,10 @@ The job goes through the whole document one phase at a time (`jobs.py`):
 1. **Rasterise.** Every PDF page becomes a 300 dpi PNG through pypdfium2; a page over
    50 megapixels is rendered at a lower resolution. A document may have up to 1000 pages.
    An image is turned upright from its EXIF data, flattened to RGB or grey, and saved as a
-   PNG; a multi-page TIFF gives a page per frame (`pages.py`).
+   PNG; a multi-page TIFF gives a page per frame (`pages.py`). Each PNG keeps its resolution,
+   which says how large the page is on paper: the PDF's, or an image's own when that is between
+   100 and 1200 dpi. Otherwise an image with the proportions of A4 or Letter is taken for one,
+   and any other for 300 dpi.
 2. **Recognise.** The `ocr` model reads one page image at a time, scaled to the model's
    `max_side`, and returns Markdown with HTML tables; PaddleOCR-VL reads a page with its
    layout ([below](#reading-a-page-with-its-layout)). A page marked **Handwritten** goes to
@@ -83,6 +86,8 @@ The job goes through the whole document one phase at a time (`jobs.py`):
    "5. Розділ 5". The commoner form needs three lines or more and more lines than this one. It
    compares lines, not words anywhere: Ukrainian's endings make many words one letter off
    another that's right (плата, плати), so a lone misread word isn't asked about.
+   Last, on pages read with their layout, the finished words are put
+   [on the lines they were read on](#where-the-words-stand).
 
 The model is leased a page at a time and given back between pages, so a chat can get the GPU
 after the current page. Once the chat has been idle for two minutes the job takes it back.
@@ -107,11 +112,41 @@ side across), with tables as HTML, and goes to cleanup like any other reading. T
 and cells with their places, in the page image's pixels, are saved beside it as
 `pNNN.<model>.layout.json`.
 
+How the page looks is measured on its image once it is read (`style.py`, no model, under half a
+second a page):
+
+- **Lines.** Each line's words are drawn again in Arial and Times New Roman (or Liberation's,
+  which are as wide), regular, bold and italic, as wide as the line is on the scan, and laid over
+  it. The best match gives the page's family and each line's size, weight, slant and letter
+  spacing. On a page in some other font, how thick the strokes are tells the weight. With none of
+  these fonts installed, only the size is told, from the line's height.
+- **Tables.** Column and row edges are the ruled lines between the cells, or the middle of the gap
+  where there are none; each cell keeps which of its sides are ruled, and its shading.
+- **Colours** of letters, and of a block's background when it isn't the page's.
+
 A page is read with the model's plain prompt, without places, when the layout model isn't on disk
 or fails, and when the reading with places failed, came back empty, ran out of context or had a
 line without its place. A table that couldn't be read apart stays as its lines.
 The layout model comes with the OCR model: `ocr.start`'s card names it, and a session starts even
 if its download fails. Someone who can't download models isn't asked about it.
+
+### Where the words stand
+
+A Document's blocks have the words as cleanup put them right, but no places; the lines have
+places, but the words as first read. `place.py` lays the two side by side word by word, for the
+[exact copy](#an-exact-copy-in-word), and saves the result in each page's `placed`:
+
+- A line takes its block's words, and a question's mark stands on the line its word was read on.
+- What the blocks leave out (a running header, a page number) stays on the page as it was read. A
+  table or a paragraph joined over two pages is one block, and is apart on its pages.
+- Pictures are cut out of the scan into `images/`: the regions the layout model calls pictures,
+  signatures and stamps (words that look like no print), and words written up the page. What a
+  picture says is its description. A picture over most of a page with text on it is that page's
+  background, and is left out.
+- It runs after the blocks are finished and changes none of them, nor any question's id.
+
+Words with no line stay in the blocks only. A question left without a line is said in a comment at
+its page's top. A page whose cleanup failed is placed as it was read.
 
 ## Working on pages
 
@@ -181,11 +216,13 @@ file (made unique when that name is taken):
 lease-1998-scan/
 ├── document.json          the Document: the source of truth
 ├── document.md            generated from it, for the chat to read
+├── images/                pictures, signatures and stamps cut out of the scan
 └── pages/
     ├── p001.png           the page image
     ├── p001.ocr.md        the reading in use
     ├── p001.<model>.ocr.md   each model's reading
     ├── p001.<model>.json  its tokens and log-probabilities, timings, cut-off
+    ├── p001.<model>.layout.json   what is where on it, when it was read with its layout
     └── p001.clean.json    the page's cleanup
 ```
 
@@ -204,7 +241,15 @@ Schema `lectern.document/1` (`documents/document.py`):
   "source": {"artifact": "lease-1998-scan.pdf", "pages": 12},
   "pages": [
     {"n": 3, "image": "pages/p003.png", "size": [2480, 3508],
-     "note": "Keep the payment table as it is.", "blocks": ["b3.1", "b3.2"], "failed": null}
+     "note": "Keep the payment table as it is.", "blocks": ["b3.1", "b3.2"], "failed": null,
+     "dpi": 300.0,
+     "placed": [
+       {"kind": "text", "bbox": [223, 635, 2050, 765],
+        "lines": [{"text": "3.2. Оплата … не пізніше {d3.1} числа", "bbox": [223, 635, 2050, 691],
+                   "baseline": 682, "block": "b3.2",
+                   "style": {"font": "sans", "size": 12.0, "bold": false, "italic": false,
+                             "color": null, "spacing": 0.1}}]}
+     ]}
   ],
   "blocks": [
     {"id": "b3.2", "type": "paragraph", "page": 3, "pages": null, "bbox": null,
@@ -221,8 +266,10 @@ Schema `lectern.document/1` (`documents/document.py`):
 - A table's `rows` start with the header row. Headings have a `level` from 1 to 3; figures
   and stamps have a `label`.
 - A page that couldn't be cleaned has the reason in `failed`.
-- `bbox` is always null: there is no layout model, so figures have no position and nothing
-  is cut out of the scan.
+- A page's `placed` is what stands where on it, in its image's pixels: text (lines), tables
+  (`cells` with their spans, and the `columns` and `rows` edges) and pictures (`image`, `alt`). It
+  is null for a page read without its layout. `GET …/document` leaves it out.
+- A block's `bbox` is always null: a block may be on two pages, and its lines say where.
 
 ### document.md
 
@@ -258,7 +305,7 @@ Each format is a module in `src/lectern/modules/`, and each takes a Document:
 | Module | Format | Built with | Capabilities |
 |---|---|---|---|
 | `export_md` | `md` | own code | tables |
-| `export_docx` | `docx` | python-docx | tables, comments |
+| `export_docx` | `docx` | python-docx | tables, comments, layout |
 | `export_odt` | `odt` | odfdo | tables, comments |
 
 Options (`documents/export.py`):
@@ -268,8 +315,12 @@ Options (`documents/export.py`):
   "Not shown above: …".
 - `notes`: `omit` (the default) or `comment`. DOCX and ODT attach a page's note as a comment
   on its first block; Markdown prints it as a quote.
+- `layout`: `exact`, [every page as it was printed](#an-exact-copy-in-word), or `flow`, running
+  text. DOCX makes an exact copy unless told otherwise, where the document was read with its
+  layout; the others always flow. The buttons have the choice beside DOCX (*Exact copy*,
+  *Editable text*).
 
-A figure is always printed as `[Image N: label, page P]`. Before an export, Lectern works out
+In running text a figure is always printed as `[Image N: label, page P]`. Before an export, Lectern works out
 what the format would lose: the chat then asks with a card, and the Export buttons answer with
 *Export anyway*. The exported file is always new, `<title>.<ext>` at the project's top level.
 
@@ -282,6 +333,26 @@ Export buttons are on a finished OCR session, in the Document tab and under a ch
 chat lists the installed formats with `export.formats` before offering one, and `ocr.start`
 can take `then_export`: the export runs when the session finishes, and is held, with the chat
 told, while questions are open or a page failed.
+
+### An exact copy in Word
+
+`export_docx/exact.py` makes each scanned page a Word page of the same size, with everything where
+it was: text in frames, tables floating at their place with their column widths, merged cells,
+borders and shading, and the cut-out pictures. It is all real text, to select, search and edit:
+frames belong to the document's body, where text boxes don't. Open questions are comments on their
+words, answers are text, and a removed block's lines are gone.
+
+- Lines break where they broke on the page, so a longer edit makes a line longer and doesn't
+  reflow the paragraph. *Editable text* is for rewriting.
+- Fonts are Arial or Times New Roman, whichever is nearer.
+- Ruled lines and drawings outside tables, and a page's background, aren't copied unless the
+  layout model finds a picture there. A handwritten signature that the OCR model gives no line for
+  and the layout model no region is missing.
+- A page read without its layout (by another OCR model, say) is running text on a page of its size.
+
+`uv run python -m lectern.dev.layout_check <session's folder>` exports a session, prints it with
+LibreOffice in a container without a network, and says how far each line is from where the scan has
+it. What it found: [Word, as scanned](acceptance/exact-word.md).
 
 Every exporter passes the same test document (`tests/documents/fixtures.py`): a table across
 two pages, open and resolved questions, notes, and a figure.

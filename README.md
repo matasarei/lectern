@@ -30,7 +30,8 @@ switches it on.
   [Web search](#web-search).
 - **Scanned pages to text.** An OCR session reads a PDF or a page image page by page, printed
   or handwritten, asks you about the words it isn't sure of, and builds a Document you can
-  export as Markdown, DOCX or ODT.
+  export as Markdown, DOCX or ODT. In Word a printed page keeps its look: everything where it
+  was, as text you can edit.
 - **Pictures from a description, or from your own pictures.** Ask the chat for a picture, or
   switch on **Image** beside the message box, and it is made on your own GPU and saved to the
   project. Attach pictures of your own to work from: a logo, a photo, a style. The card shows

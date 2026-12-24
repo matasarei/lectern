@@ -28,7 +28,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/api/models.py` | 265 | Model catalog, role assignments, downloads, updates, removal | `list_models`, `set_role_model`, `start_download`, `update_model`, `remove_model` |
 | `src/lectern/api/runtime.py` | 112 | Runtime state, event stream/WS, unload, MLX setting | `get_runtime`, `runtime_events`, `unload`, `get_settings`, `put_settings` |
 | `src/lectern/api/firstrun.py` | 209 | First-run wizard state and llama-server download | `get_first_run`, `advance_first_run`, `download_engine` |
-| `src/lectern/api/export.py` | 87 | Document and file export endpoints | `exporters`, `export` |
+| `src/lectern/api/export.py` | 90 | Document and file export endpoints | `exporters`, `export` |
 | `src/lectern/api/chat.py` | 117 | Direct single-turn `/api/chat` streaming endpoint (used by `lectern chat`) | `chat`, `ChatRequest` |
 | `src/lectern/api/system.py` | 56 | Hardware/tier report and sandbox engine probe | `system_report`, `get_system`, `check_sandbox` |
 | `src/lectern/api/view.py` | 184 | One-time ticketed `/view/{ticket}` sandboxed HTML viewer | `ViewTickets`, `view`, `view_page`, `view_nothing` |
@@ -45,7 +45,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/agent/loop.py` | 1049 | Agent turn loop, tool execution, confirmation cards, exact-number checks | `TurnRun`, `run_turn`, `run_tool`, `call_model`, `load_history`, `maybe_compact` |
 | `src/lectern/agent/turns.py` | 616 | Concurrent turn manager, SSE/WS replay channels, follow-up scheduling | `TurnManager`, `Channel`, `Busy` |
 | `src/lectern/agent/core_tools.py` | 665 | Core chat tools (`project.*`, `document.*`, `artifact.*`, `session.*`, `tab.*`, `chat.*`) | `core_registry`, `asked_for_file`, `asked_to_delete`, `said_by_person` |
-| `src/lectern/agent/export_tools.py` | 217 | `export.formats` and `export.run` tools | `export_tools`, `write_export` |
+| `src/lectern/agent/export_tools.py` | 234 | `export.formats` and `export.run` tools | `export_tools`, `write_export` |
 | `src/lectern/agent/followups.py` | 315 | Queued post-OCR tool calls (`task.after`) | `FollowUp`, `add`, `mark_held`, `pending`, `task_after_tool` |
 | `src/lectern/agent/context.py` | 267 | Context window assembly (pins, files, summary, turns) and token budgeting | `build`, `split_turns`, `answer_reserve`, `ContextTooSmall` |
 | `src/lectern/agent/compaction.py` | 123 | Summarises older turns when context exceeds 75% | `fold_point`, `write_summary`, `summary_request` |
@@ -54,29 +54,32 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/agent/state.py` | 118 | Chat session pins and compaction summary persistence | `ChatState`, `load`, `pin`, `unpin`, `save_summary` |
 | `src/lectern/agent/tools.py` | 193 | `AgentTool` definition (`prepare`, card fields, `card_when_forced`), JSON schema validation, result pagination | `AgentTool`, `ToolContext`, `ToolResult`, `Registry`, `CardValue`, `page` |
 | `src/lectern/agent/model_download.py` | 51 | Downloads a missing role model inside a tool after card confirmation | `on_disk`, `why_not`, `download` |
-| `src/lectern/documents/document.py` | 200 | `lectern.document/1` schema (`document.json`) and `document.md` rendering | `Document`, `Block`, `Doubt`, `PageInfo`, `render_markdown` |
-| `src/lectern/documents/export.py` | 219 | Exporter protocol, loss calculation, and doubt/figure formatting | `Exporter`, `ExportOptions`, `lost`, `resolved_options`, `segments` |
+| `src/lectern/documents/document.py` | 265 | `lectern.document/1` schema (`document.json`) and `document.md` rendering | `Document`, `Block`, `Doubt`, `PageInfo`, `render_markdown` |
+| `src/lectern/documents/export.py` | 228 | Exporter protocol, loss calculation, and doubt/figure formatting | `Exporter`, `ExportOptions`, `lost`, `resolved_options`, `segments` |
+| `src/lectern/documents/fonts.py` | 118 | The installed fonts, by PostScript name | `InstalledFonts`, `installed` |
 | `src/lectern/documents/from_text.py` | 123 | Converts Markdown, plain text, PDF text layer, or DOCX into a `Document` | `parse_markdown`, `parse_text`, `parse_pages` |
 | `src/lectern/modules/__init__.py` | 146 | Entry-point loader (`lectern.modules`) and per-turn tool registry assembly | `Module`, `ToolEnv`, `load_modules`, `tool_registry`, `EnvProbe` |
-| `src/lectern/modules/ocr/jobs.py` | 696 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
-| `src/lectern/modules/ocr/clean.py` | 800 | LLM page cleanup, JSON schema validation, hallucination/drop guards | `clean_page`, `page_message`, `keep_this_page`, `restore_missing_lines`, `upright_tables` |
-| `src/lectern/modules/ocr/assemble.py` | 376 | Multi-page assembly (drops running headers/footers, merges split blocks/tables) | `assemble`, `PageInput` |
-| `src/lectern/modules/ocr/store.py` | 526 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
-| `src/lectern/modules/ocr/api.py` | 454 | `/api/projects/{id}/ocr/*` routes | `new_ocr`, `get_ocr`, `answer_doubt`, `answer_others`, `rerun_page`, `clean_page_again` |
+| `src/lectern/modules/ocr/jobs.py` | 707 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
+| `src/lectern/modules/ocr/clean.py` | 835 | LLM page cleanup, JSON schema validation, hallucination/drop guards | `clean_page`, `page_message`, `keep_this_page`, `restore_missing_lines`, `upright_tables` |
+| `src/lectern/modules/ocr/assemble.py` | 385 | Multi-page assembly (drops running headers/footers, merges split blocks/tables) | `assemble`, `PageInput` |
+| `src/lectern/modules/ocr/store.py` | 546 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
+| `src/lectern/modules/ocr/api.py` | 458 | `/api/projects/{id}/ocr/*` routes | `new_ocr`, `get_ocr`, `answer_doubt`, `answer_others`, `rerun_page`, `clean_page_again` |
 | `src/lectern/modules/ocr/tools.py` | 299 | `ocr.start` and `ocr.note` chat tools | `StartParams`, `NoteParams` |
-| `src/lectern/modules/ocr/pages.py` | 151 | PDF 300-dpi rasterisation (pypdfium2) and image normalisation (Pillow) | `rasterise`, `page_count`, `page_file` |
+| `src/lectern/modules/ocr/pages.py` | 178 | PDF 300-dpi rasterisation (pypdfium2) and image normalisation (Pillow) | `rasterise`, `page_count`, `page_file`, `page_dpi` |
 | `src/lectern/modules/ocr/recognise.py` | 128 | Calls vision runner on a page PNG and collects token logprobs | `recognise`, `model_input`, `PageText` |
-| `src/lectern/modules/ocr/layout.py` | 161 | PP-DocLayoutV4 on the CPU, in process: a page's tables, pictures and text blocks | `LayoutFinder`, `Region`, `regions_from` |
-| `src/lectern/modules/ocr/spotting.py` | 447 | Reads a page with its lines' places and its tables' cells; composes its text | `read_page`, `parse_lines`, `parse_table`, `arrange`, `PageLayout` |
+| `src/lectern/modules/ocr/layout.py` | 172 | PP-DocLayoutV4 on the CPU, in process: a page's tables, pictures and text blocks | `LayoutFinder`, `Region`, `regions_from` |
+| `src/lectern/modules/ocr/spotting.py` | 491 | Reads a page with its lines' places and its tables' cells; composes its text | `read_page`, `parse_lines`, `parse_table`, `arrange`, `PageLayout` |
+| `src/lectern/modules/ocr/style.py` | 503 | Measures a page's fonts, sizes, weights, table lines and shading on its image | `measure`, `measured`, `plain_style` |
+| `src/lectern/modules/ocr/place.py` | 441 | Puts the finished blocks' words on the page's lines (`PageInfo.placed`); cuts pictures out | `place_pages`, `cut_pictures` |
 | `src/lectern/modules/ocr/doubts.py` | 69 | Flags low-logprob OCR words (`< -3.0`) as unsure | `unsure_words`, `mark_unsure`, `ocr_doubts` |
-| `src/lectern/modules/ocr/review.py` | 104 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks | `Decision`, `match_decisions`, `apply_decisions` |
+| `src/lectern/modules/ocr/review.py` | 96 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks | `Decision`, `match_decisions`, `apply_decisions` |
 | `src/lectern/modules/ocr/text.py` | 75 | Detects and trims trailing repetition loops in OCR readings | `normalise`, `looped`, `cut_trailing_loop` |
 | `src/lectern/modules/sandbox/container.py` | 261 | Locked-down Podman/Docker execution (`lectern-sandbox:3`) | `Sandbox`, `RunResult`, `SandboxError`, `LOCKDOWN` |
 | `src/lectern/modules/sandbox/tools.py` | 713 | `code.write` (coding model + test loop) and `code.run` tools | `run_script`, `stored_run`, `coder_request`, `ensure_coder` |
 | `src/lectern/modules/pdf_edit/engine.py` | 709 | In-place PDF text replacement preserving embedded/system fonts (pypdfium2) | `apply_edits`, `Edit`, `Change`, `Result`, `EditFailed` |
 | `src/lectern/modules/pdf_edit/forms.py` | 300 | Reads and fills PDF AcroForm text fields and checkboxes | `form_fields`, `fill_form`, `Field`, `Filled` |
 | `src/lectern/modules/pdf_edit/embed.py` | 214 | Embeds an installed font in the fonts PDFium draws filled values in but doesn't embed (pypdf) | `embed_fonts`, `Embedded`, `FALLBACK_SANS` |
-| `src/lectern/modules/pdf_edit/fonts.py` | 180 | System font discovery and TrueType subsetting for PDF edits | `InstalledFonts`, `installed`, `subset_for` |
+| `src/lectern/modules/pdf_edit/fonts.py` | 85 | Subsets an installed TrueType font for a PDF edit | `subset_for`, `NotEmbeddable` |
 | `src/lectern/modules/pdf_edit/tools.py` | 186 | `pdf.edit` and `pdf.fill` chat tools | `pdf_tools`, `EditParams`, `FillParams` |
 | `src/lectern/modules/image/generate.py` | 467 | Runs `sd-cli` per image (reference pictures with `-r`), tracks step progress, strips PNG metadata | `generate`, `Reference`, `size_settings`, `memory_flags`, `need_bytes` |
 | `src/lectern/modules/image/references.py` | 117 | Finds reference pictures among the person's files, checks them by content, rewrites them as scaled PNGs | `find`, `load`, `Found` |
@@ -95,7 +98,8 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/voice/language.py` | 40 | A reply's language among the voiced ones (uk/ru by letters, else py3langid) | `detect` |
 | `src/lectern/modules/voice/api.py` | 164 | `/api/voice` routes: list, choose a language's voice, a reply's language, speak | `list_voices`, `choose_voice`, `reply_language`, `speak`, `voice_of` |
 | `src/lectern/modules/export_md/__init__.py` | 81 | Markdown exporter module (`export-md`) | `MarkdownExporter`, `MarkdownModule` |
-| `src/lectern/modules/export_docx/__init__.py` | 103 | DOCX exporter module (`export-docx`, python-docx) | `DocxExporter`, `DocxModule` |
+| `src/lectern/modules/export_docx/__init__.py` | 201 | DOCX exporter module (`export-docx`, python-docx) | `DocxExporter`, `DocxModule` |
+| `src/lectern/modules/export_docx/exact.py` | 355 | A scanned page as a Word page: frames, floating tables, pictures | `add_page`, `add_section`, `alignment` |
 | `src/lectern/modules/export_odt/__init__.py` | 122 | ODT exporter module (`export-odt`, odfdo) | `OdtExporter`, `OdtModule` |
 | `src/lectern/runtime/supervisor.py` | 709 | Model lease supervisor, LRU eviction, memory budget, image reservations | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
 | `src/lectern/runtime/planner.py` | 161 | Estimates model + KV-cache memory and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `FitPlan`, `DoesNotFit` |
@@ -118,6 +122,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/downloads/fetch.py` | 86 | Resumable `.part` file downloader with SHA-256 verification | `fetch_verified`, `DownloadError` |
 | `src/lectern/dev/agent_check.py` | 445 | `lectern dev agent-check` harness (`calc`, `tools`, `long`, `web`, `ocr`, `pdf`) | `run_agent_check`, `load_set`, `answer_matches` |
 | `src/lectern/dev/ocr_check.py` | 413 | `lectern dev ocr-check` CER/WER benchmark harness | `run_ocr_check`, `cer`, `wer` |
+| `src/lectern/dev/layout_check.py` | 168 | How far an exact Word copy's lines are from the scan's (LibreOffice in a container) | `check`, `score` |
 | `src/lectern/dev/pdf_files.py` | 160 | Generates synthetic PDF fixtures for `agent-check --set pdf` | `write_agreement`, `write_form`, `pdf_text`, `form_values` |
 | `src/lectern/dev/swap_test.py` | 97 | `lectern dev swap-test` workload | `run_swap_test`, `SwapTestResult` |
 
@@ -229,24 +234,24 @@ All `/api/*` routes except `/api/login` require `current_user` (`src/lectern/api
 | `POST /api/projects/{project_id}/sessions/{session_id}/followups/{followup_id}/run` | `current_user` | `src/lectern/api/sessions.py:308 (run_follow_up)` |
 | `DELETE /api/projects/{project_id}/sessions/{session_id}/followups/{followup_id}` | `current_user` | `src/lectern/api/sessions.py:322 (cancel_follow_up)` |
 | `DELETE /api/projects/{project_id}/sessions/{session_id}/pins/{pin_id}` | `current_user` | `src/lectern/api/sessions.py:336 (unpin)` |
-| `GET /api/exporters` | `current_user` | `src/lectern/api/export.py:43 (exporters)` |
-| `POST /api/projects/{project_id}/export` | `current_user` | `src/lectern/api/export.py:53 (export)` |
-| `POST /api/projects/{project_id}/ocr` | `current_user` | `src/lectern/modules/ocr/api.py:167 (new_ocr)` |
-| `GET /api/projects/{project_id}/ocr/models` | `current_user` | `src/lectern/modules/ocr/api.py:192 (ocr_models)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}` | `current_user` | `src/lectern/modules/ocr/api.py:209 (get_ocr)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}/pages/{number}/image` | `current_user` | `src/lectern/modules/ocr/api.py:215 (page_image)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}/pages/{number}/text` | `current_user` | `src/lectern/modules/ocr/api.py:227 (page_text)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}/document` | `current_user` | `src/lectern/modules/ocr/api.py:240 (get_document)` |
-| `PUT /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}` | `current_user` | `src/lectern/modules/ocr/api.py:256 (answer_doubt)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}/others` | `current_user` | `src/lectern/modules/ocr/api.py:289 (answer_others)` |
-| `DELETE /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}` | `current_user` | `src/lectern/modules/ocr/api.py:317 (reopen_doubt)` |
-| `PATCH /api/projects/{project_id}/ocr/{session_id}/pages/{number}` | `current_user` | `src/lectern/modules/ocr/api.py:341 (change_page)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/pages/{number}/rerun` | `current_user` | `src/lectern/modules/ocr/api.py:366 (rerun_page)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/pages/{number}/clean` | `current_user` | `src/lectern/modules/ocr/api.py:387 (clean_page_again)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/start-now` | `current_user` | `src/lectern/modules/ocr/api.py:400 (start_now)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/pause` | `current_user` | `src/lectern/modules/ocr/api.py:409 (pause)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/resume` | `current_user` | `src/lectern/modules/ocr/api.py:419 (resume)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}/events` (SSE + WS) | `current_user` | `src/lectern/modules/ocr/api.py:429 (events)`, `:443 (events_socket)` |
+| `GET /api/exporters` | `current_user` | `src/lectern/api/export.py:44 (exporters)` |
+| `POST /api/projects/{project_id}/export` | `current_user` | `src/lectern/api/export.py:54 (export)` |
+| `POST /api/projects/{project_id}/ocr` | `current_user` | `src/lectern/modules/ocr/api.py:169 (new_ocr)` |
+| `GET /api/projects/{project_id}/ocr/models` | `current_user` | `src/lectern/modules/ocr/api.py:194 (ocr_models)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}` | `current_user` | `src/lectern/modules/ocr/api.py:211 (get_ocr)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}/pages/{number}/image` | `current_user` | `src/lectern/modules/ocr/api.py:217 (page_image)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}/pages/{number}/text` | `current_user` | `src/lectern/modules/ocr/api.py:229 (page_text)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}/document` | `current_user` | `src/lectern/modules/ocr/api.py:242 (get_document)` |
+| `PUT /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}` | `current_user` | `src/lectern/modules/ocr/api.py:260 (answer_doubt)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}/others` | `current_user` | `src/lectern/modules/ocr/api.py:293 (answer_others)` |
+| `DELETE /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}` | `current_user` | `src/lectern/modules/ocr/api.py:321 (reopen_doubt)` |
+| `PATCH /api/projects/{project_id}/ocr/{session_id}/pages/{number}` | `current_user` | `src/lectern/modules/ocr/api.py:345 (change_page)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/pages/{number}/rerun` | `current_user` | `src/lectern/modules/ocr/api.py:370 (rerun_page)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/pages/{number}/clean` | `current_user` | `src/lectern/modules/ocr/api.py:391 (clean_page_again)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/start-now` | `current_user` | `src/lectern/modules/ocr/api.py:404 (start_now)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/pause` | `current_user` | `src/lectern/modules/ocr/api.py:413 (pause)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/resume` | `current_user` | `src/lectern/modules/ocr/api.py:423 (resume)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}/events` (SSE + WS) | `current_user` | `src/lectern/modules/ocr/api.py:433 (events)`, `:447 (events_socket)` |
 | `GET /api/web/settings` | `current_user` | `src/lectern/modules/web/api.py:40 (get_settings)` |
 | `PUT /api/web/settings` | `require_admin` | `src/lectern/modules/web/api.py:50 (put_settings)` |
 | `PUT /api/web/key` | `require_admin` | `src/lectern/modules/web/api.py:57 (put_key)` |
@@ -275,8 +280,8 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 | `tab.open` | core | no | `src/lectern/agent/core_tools.py:561` |
 | `chat.pin` | core | when words aren't the user's | `src/lectern/agent/core_tools.py:626` |
 | `chat.unpin` | core | no | `src/lectern/agent/core_tools.py:650` |
-| `export.formats` | core | no | `src/lectern/agent/export_tools.py:96` |
-| `export.run` | core | when format loses capabilities | `src/lectern/agent/export_tools.py:104` |
+| `export.formats` | core | no | `src/lectern/agent/export_tools.py:104` |
+| `export.run` | core | when format loses capabilities | `src/lectern/agent/export_tools.py:112` |
 | `task.after` | core | always | `src/lectern/agent/followups.py:306` |
 | `code.run` | `sandbox` | no | `src/lectern/modules/sandbox/tools.py:295` |
 | `code.write` | `sandbox` | only to build image / download coder | `src/lectern/modules/sandbox/tools.py:703` |

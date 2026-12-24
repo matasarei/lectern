@@ -116,7 +116,7 @@ the OCR model to read it part by part ([OCR](ocr.md#reading-a-page-with-its-layo
 voice it runs **inside the Lectern process**, on the CPU through onnxruntime with two threads, and
 isn't counted in the GPU budget. It is downloaded with PaddleOCR-VL, from Models & memory or from
 the card that starts an OCR session, and has its own row on the page. Without it pages are read
-as text only.
+as text only, and Word gets running text instead of [an exact copy](ocr.md#an-exact-copy-in-word).
 
 ## Voices
 
