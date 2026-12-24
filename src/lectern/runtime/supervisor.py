@@ -78,6 +78,7 @@ class ModelChoice:
     tier_ctx: int
     mmproj: Path | None = None
     format: str = "gguf"  # or "mlx"
+    extra_args: tuple[str, ...] = ()  # for its runner, beyond the usual ones
 
 
 class NotAvailable(Exception):
@@ -638,6 +639,7 @@ class ModelRuntime:
             kv_type=plan.kv_type,
             fit_target_mib=plan.fit_target_mib,
             mmproj=choice.mmproj,
+            extra_args=choice.extra_args,
         )
         handle = await self.runner_for(choice).start(spec)
         measured = handle.measured_memory()

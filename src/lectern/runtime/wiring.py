@@ -150,6 +150,14 @@ def _shape(path: Path) -> planner.ModelShape:
     return planner.read_shape(path)
 
 
+def _runner_args(entry: catalog.CatalogEntry) -> tuple[str, ...]:
+    """What a model's own runner needs beyond the usual. A line's place on the page, and a
+    table's cells, come as special tokens, which llama-server leaves out of a reply unless
+    it's told to keep them."""
+    spots = entry.format == "gguf" and entry.ocr is not None and entry.ocr.spotting is not None
+    return ("--special",) if spots else ()
+
+
 def build_runtime(
     paths: Paths, downloads: DownloadManager, hw: HardwareInfo, sessions
 ) -> ModelRuntime:  # noqa: ANN001
@@ -235,6 +243,7 @@ def build_runtime(
             tier_ctx=entry.ctx.get(tier) or entry.ctx.get(Tier.MINIMUM) or planner.MIN_CTX,
             mmproj=downloads.file_path(entry, mmproj) if mmproj else None,
             format=entry.format,
+            extra_args=_runner_args(entry),
         )
 
     def runner_for(choice: ModelChoice) -> Runner:
