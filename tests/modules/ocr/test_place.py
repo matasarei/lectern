@@ -326,6 +326,26 @@ def test_made_up_lines_are_small_enough_for_their_cell():
     assert top <= lines[0].bbox[1] and lines[-1].bbox[3] <= bottom
 
 
+def test_a_blank_to_fill_in_keeps_the_length_it_has_on_the_page():
+    scan = Scan().text("Tenant ____________ Owner ____________")
+    _, placed = _one(scan, "Tenant _____ Owner _____")
+    assert _texts(placed) == ["Tenant ____________ Owner ____________"]
+
+
+def test_a_picture_gives_up_the_margin_a_line_of_text_stands_on():
+    scan = Scan().text("A title over a picture")  # 100 to 142 down the page
+    scan.part("picture", [], (200, 130, 900, 630))
+    _, placed = _one(scan, "A title over a picture")
+    assert next(i.bbox for i in placed if i.kind == "picture") == (200, 142, 900, 630)
+
+
+def test_a_picture_with_text_well_inside_it_stays_whole():
+    scan = Scan().text("Printed on it")
+    scan.part("picture", [], (100, 20, 900, 320))
+    _, placed = _one(scan, "Printed on it")
+    assert next(i.bbox for i in placed if i.kind == "picture") == (100, 20, 900, 320)
+
+
 def test_a_cut_out_never_goes_through_a_link(tmp_path):
     scan = Scan().text("Some printed text")
     scan.part("picture", [], (100, 100, 200, 200))
@@ -385,3 +405,27 @@ def test_a_session_keeps_its_places_and_an_answer_doesnt_move_them(store, tmp_pa
                               user_id=LOCAL_USER.id)  # fmt: skip
     doc = ocr_store.load_document(project.root, ocr)
     assert doc.pages[0] == before and doc.blocks[0].doubts[0].value == "15"
+
+
+def _numbered(*footers: str) -> list[PageInput]:
+    texts = ("The first page says this", "Another thing on the next", "And the last one ends")
+    return [
+        _page(n, Scan().text(texts[n - 1]).text(footer), texts[n - 1], footer)
+        for n, footer in enumerate(footers, start=1)
+    ]
+
+
+def test_page_n_of_total_read_as_one_number_is_put_right():
+    doc = assemble("t", "s", _numbered("стор. 133", "стор. 233", "стор. 333"))
+    last = [page.placed[-1].lines[0].text for page in doc.pages]
+    assert last == ["стор. 1 з 3", "стор. 2 з 3", "стор. 3 з 3"]
+
+
+@pytest.mark.parametrize(
+    "footers",
+    [("стор. 133", "стор. 134", "стор. 135"), ("page 133", "page 233", "page 333"),
+     ("стор. 132", "стор. 133")],
+)  # fmt: skip
+def test_real_page_numbers_stay(footers):
+    doc = assemble("t", "s", _numbered(*footers))
+    assert [page.placed[-1].lines[0].text for page in doc.pages] == list(footers)

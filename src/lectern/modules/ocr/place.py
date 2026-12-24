@@ -36,7 +36,7 @@ from lectern.modules.ocr.spotting import (
     TableCell,
     rows_of,
 )
-from lectern.modules.ocr.style import plain_style
+from lectern.modules.ocr.style import BLANK, plain_style
 
 IMAGES_DIR = "images"
 SIMILAR = 0.6  # two words this alike are one, read two ways
@@ -50,6 +50,7 @@ UPRIGHT = 1.5  # a line of words this many times taller than wide is written up 
 BACKGROUND = 0.4  # a picture over this much of the page is what the page is printed on...
 BACKGROUND_LINES = 4  # ...when at least this many lines of text are on it
 AROUND = 0.05  # of its height, around a signature that is cut out
+MARGIN = 0.15  # of a picture's side: as much of it is given up where print stands on its edge
 HYPHENS = ("-", "\u00ad")
 FEW = 3  # words: a gap no larger is told by what is on both sides of it
 SMALLEST = 5.0  # points: words with no place of their own are made no smaller to fit
@@ -174,6 +175,9 @@ def _place_page(
                     label = kinds.get(line.block or "", "signature")
                     placed.append(_picture(box, [line], layout.size, label))
     pictures = [item for item in placed if item.kind == "picture"]
+    print_boxes = [line.bbox for item in placed if item.kind == "text" for line in item.lines]
+    for item in pictures:
+        item.bbox = _off_the_print(item.bbox, print_boxes)
     for k, item in enumerate(pictures, start=1):
         item.image = f"{IMAGES_DIR}/p{page.n:03d}-{k}.png"
     for item in pictures:  # what a picture says isn't printed: its questions are still to place
@@ -198,6 +202,25 @@ def _picture(box: Box, lines: list[PlacedLine], size: tuple[int, int], label: st
     alt = " ".join(line.text for line in lines) or label or "picture"
     # The name is given once the page's pictures are known.
     return Placed(kind="picture", bbox=inside, alt=alt)
+
+
+def _off_the_print(picture: Box, lines: list[Box]) -> Box:
+    """The picture without the margin of it that a line of text stands on, which it would cover:
+    the layout model draws its boxes a little wide."""
+    for line in lines:
+        x0, y0, x1, y1 = picture
+        if min(x1, line[2]) <= max(x0, line[0]) or min(y1, line[3]) <= max(y0, line[1]):
+            continue
+        width, height = x1 - x0, y1 - y0
+        cut, trimmed = min(
+            ((line[3] - y0) / height, (x0, line[3], x1, y1)),
+            ((y1 - line[1]) / height, (x0, y0, x1, line[1])),
+            ((line[2] - x0) / width, (line[2], y0, x1, y1)),
+            ((x1 - line[0]) / width, (x0, y0, line[0], y1)),
+        )
+        if cut <= MARGIN:
+            picture = trimmed
+    return picture
 
 
 def _drawn(layout: PageLayout, lines: list[PlacedLine], kinds: dict[str, str]) -> set[int]:
@@ -303,7 +326,13 @@ def _made_up(text: str, box: Box, size: float, dpi: float) -> list[PlacedLine]:
 # --- words ---------------------------------------------------------------------------------------
 
 
+def _even(text: str) -> str:
+    """The text with every blank to fill in ("____") as long as any other."""
+    return BLANK.sub("__", text)
+
+
 def _key(word: str) -> str:
+    word = _even(word)
     return EDGE.sub("", word).casefold() or word
 
 
@@ -415,7 +444,8 @@ def _take(word: _Word, token: _Token, printed: set[str]) -> None:
     word.block, token.word = token.block.id, word
     if token.first is not None or any(mark in printed for mark in token.marks):
         return  # asked where the word first stands; here it is as read
-    word.printed = token.printed
+    # A blank keeps the length it has on the page.
+    word.printed = None if _even(word.read) == _even(token.printed) else token.printed
     printed.update(token.marks)
 
 

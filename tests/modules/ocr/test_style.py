@@ -218,3 +218,40 @@ def test_a_page_read_before_it_was_measured_still_loads():
     old = '{"size":[10,10],"lines":[{"text":"a","box":[0,0,1,1]}],"parts":[]}'
     line = PageLayout.model_validate_json(old).lines[0]
     assert line.style is None and line.baseline is None
+
+
+def _form(fonts, signed: bool = False) -> Page:  # noqa: ANN001
+    page = Page(fonts)
+    page.write("The lease is valid for one year", (50, 80), 14)
+    n = page.write("Tenant ____________ Owner ____________", (50, 160), 14)
+    if signed:
+        x0, _, x1, y1 = page.lines[n].box
+        for x in range(int(x0) + 100, int(x1), 18):
+            page.draw.line((x, y1 - 45, x + 14, y1), fill="black", width=3)
+    page.lines[n].text = "Tenant _____ Owner _____"  # as the OCR model gives any blank
+    return page
+
+
+def test_a_blank_to_fill_in_is_as_long_as_on_the_page_and_looks_like_print(tmp_path, fonts):
+    line = _form(fonts).measured(tmp_path).lines[1]
+    assert [len(blank) for blank in style.BLANK.findall(line.text)] == [12, 12]
+    assert line.style.size == 14 and line.match > 0.6
+
+
+def test_a_signed_blank_is_left_as_it_was_read(tmp_path, fonts):
+    line = _form(fonts, signed=True).measured(tmp_path).lines[1]
+    assert line.text == "Tenant _____ Owner _____" and line.match < 0.45
+
+
+def test_labels_and_their_values_in_one_paragraph_have_their_own_weights(tmp_path, fonts):
+    page = Page(fonts)
+    rows = [
+        ("Invoice number", "US-0012"),
+        ("Invoice date", "11/02/2019"),
+        ("Due date", "26/02/2019"),
+    ]
+    for k, (label, value) in enumerate(rows):
+        page.write(label, (50, 80 + 50 * k), 10, ("sans", True, False))
+        page.write(value, (600, 80 + 50 * k), 10)
+    lines = page.measured(tmp_path, _part(*range(6))).lines
+    assert [line.style.bold for line in lines] == [True, False] * 3

@@ -6,8 +6,8 @@ was then made with the defaults and printed to PDF by LibreOffice in a container
 `uv run python -m lectern.dev.layout_check <session's folder>`. The check compares where each line's
 letters are in the PDF with where the line is on the scan.
 
-**Verdict: the pages come out as they were, line for line, within 3 mm for every line. Not yet
-opened in Microsoft Word itself.**
+**Verdict: the pages come out as they were, line for line, within 3 mm for every line. Opened
+in a word processor by a person too, which found what the check couldn't (below).**
 
 ## The files
 
@@ -24,18 +24,31 @@ None is anyone's own document.
 | File | Pages scanned / printed | Lines within 3 mm | Median distance | Session |
 |---|---|---|---|---|
 | invoice | 1 / 1 | 45 of 45 | 0.2 mm | 13 s |
-| lease | 3 / 3 | 33 of 33 | 0.3 to 0.4 mm | 21 s |
+| lease | 3 / 3 | 34 of 34 | 0.3 to 0.4 mm | 21 s |
 | sample-12 | 12 / 12 | 396 of 396 | 0.2 to 0.8 mm | 123 s |
 
 - The invoice's body text is 10 pt and its total 14 pt, as on the scan. Its headings and labels are
-  bold and its dates and amounts aren't, but for *Ship To* and *Due Date*, which came out regular:
-  at this scan's size their strokes are as thin as the text's.
+  bold and its dates and amounts aren't, but for *Ship To*, which came out regular (on sample-12's
+  larger copy *Bill To* too): their strokes are as thin as the text's.
 - Assembling the pages of sessions made before places were added gave the same blocks and the same
   question ids; the lease's question is a comment on its word.
 - Letter-spaced lines first came out half a point small, and three of sample-12's lines 3.3 mm off.
   After that was fixed, and after the review, the saved readings of these sessions were assembled,
   exported and compared again: those are the figures above.
 - Measuring a page takes 0.1 to 0.5 s.
+
+## What a person found
+
+Opened by the developer on 2026-12-24. Every page was in place; these were wrong and are fixed:
+
+- a table's columns were all the same width: Word goes by each cell's own width, LibreOffice by the
+  column's;
+- a title over small print had its top cut off, and one over a picture its foot;
+- "Орендодавець ______ Орендар ______" was a picture, and is text now;
+- "стор. 3 з 3" was printed as OCR read it, "стор. 333";
+- some dates, prices and account lines came out bold.
+
+The files made after these fixes have been printed by LibreOffice only.
 
 ## What isn't copied
 
@@ -49,7 +62,5 @@ Seen on these pages:
 
 ## Not covered
 
-- Microsoft Word. The file keeps to what Word documents for frames and floating tables, but only
-  LibreOffice has printed it.
 - Photographed pages, and scans more than a little askew: text is always set level.
 - A computer without Arial, Times New Roman or Liberation (a test covers the sizes only).

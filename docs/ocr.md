@@ -138,12 +138,17 @@ places, but the words as first read. `place.py` lays the two side by side word b
 [exact copy](#an-exact-copy-in-word), and saves the result in each page's `placed`:
 
 - A line takes its block's words, and a question's mark stands on the line its word was read on.
-- What the blocks leave out (a running header, a page number) stays on the page as it was read. A
-  table or a paragraph joined over two pages is one block, and is apart on its pages.
+- What the blocks leave out (a running header, a page number) stays on the page as it was read,
+  but for "стор. 1 з 3", which OCR reads as "стор. 133": it is put right when two pages or more
+  have their own number, a 3 and the number of pages.
+- A table or a paragraph joined over two pages is one block, and is apart on its pages.
 - Pictures are cut out of the scan into `images/`: the regions the layout model calls pictures,
   signatures and stamps (words that look like no print), and words written up the page. What a
   picture says is its description. A picture over most of a page with text on it is that page's
   background, and is left out.
+- A blank to fill in ("Tenant ______") is text, as long as on the page. A signed one doesn't look
+  like print, and is cut out as a picture.
+- A picture gives up a margin that a line of text stands on, so that it doesn't cover it.
 - It runs after the blocks are finished and changes none of them, nor any question's id.
 
 A word that looks like nothing on the page is placed by the words on both sides of it. One that
