@@ -99,12 +99,16 @@ class Exporter(Protocol):
     title: str                     # "Export · ODT": the From of the files it writes
     extension: str                 # ".odt"
     mime: str
-    capabilities: frozenset[str]   # of "tables", "comments", "figures"
+    capabilities: frozenset[str]   # of "tables", "comments", "figures", "layout"
     def export(self, doc: Document, opts: ExportOptions) -> bytes: ...
 ```
 
-Modules don't import each other; they share project files and the core's services. The
-session kinds (chat, OCR) and their screens are part of the core and the UI, not added by
+Modules don't import each other (`tests/test_modules.py` checks it). They share project files, the
+core's services and the `Document` (`documents/document.py`): OCR writes one and an export module
+reads it, neither knowing the other. The fonts and paper sizes they both go by are in
+`documents/standard.py`.
+
+The session kinds (chat, OCR) and their screens are part of the core and the UI, not added by
 modules, and the modules are built into the app.
 
 ## The `lectern` command
