@@ -8,6 +8,7 @@ running text is asked for."""
 from __future__ import annotations
 
 import io
+import re
 
 import docx
 from docx.document import Document as DocxDocument
@@ -37,6 +38,7 @@ from lectern.documents.export import (
 )
 from lectern.modules import ToolEnv
 from lectern.modules.export_docx.exact import add_page, add_section
+from lectern.modules.export_docx.joined import lines_of, part_on
 
 AUTHOR = "Lectern"
 DEFAULT_DPI = 300.0  # a page image's, when the document doesn't say
@@ -75,19 +77,14 @@ def _exact_pages(out: DocxDocument, doc: Document, opts: ExportOptions) -> None:
     """Each page as printed. One read without its layout (a handwritten one) is running text on
     a page of its size."""
     doubts = [d for b in doc.blocks for d in b.doubts]
-    gone = {b.id for b in doc.blocks if removed(b)}
-    printed = _printed(doc)
-    unsaid = [d for d in doubts if d.status == "open" and d.id not in printed]
-    flowing = reading_order(doc)
-    shown: set[str] = set()  # the blocks already written as running text
+    flowing = _flowing_pages(doc)
+    unsaid = _unsaid(doc, flowing)
     for i, page in enumerate(doc.pages):
         dpi = page.dpi or DEFAULT_DPI
         if page.placed is None:
             add_section(out, page.size, dpi, margin=FLOW_MARGIN, first=i == 0)
-            here = [x for x in flowing if page.n in (x[0].pages or [x[0].page])]
-            _flow(out, [x for x in here if x[0].id not in shown], opts)
-            shown |= {block.id for block, _, _ in here}
-            if not here:
+            _flow(out, flowing[page.n], opts)
+            if not flowing[page.n]:
                 out.add_paragraph()
             continue
         runs: list[Run] = []
@@ -98,45 +95,108 @@ def _exact_pages(out: DocxDocument, doc: Document, opts: ExportOptions) -> None:
             runs += paragraph.runs[before:]
             return paragraph.runs[before:]
 
-        placed = [_without(item, gone) for item in page.placed]
-        add_page(out, placed, page.size, dpi, doc.root, write, first=i == 0)
-        at = runs[0] if runs else out.paragraphs[-1].add_run()
-        _say_the_rest(out, page, at, unsaid, opts)
+        placed = _without_removed(doc, page.placed)
+        anchor = add_page(out, placed, page.size, dpi, doc.root, write, first=i == 0)
+        at = runs[0] if runs else anchor.add_run()
+        _say_the_rest(out, page, at, unsaid.get(page.n, []), opts)
 
 
-def _without(item: Placed, blocks: set[str]) -> Placed:
-    """The item without the lines of blocks the person removed."""
-    kept = [line for line in item.lines if line.block not in blocks]
-    return item.model_copy(update={"lines": kept})
-
-
-def _printed(doc: Document) -> set[str]:
-    """The questions whose marks some page prints, as an exact copy or as running text."""
-    texts = []
+def _flowing_pages(doc: Document) -> dict[int, list[tuple[Block, str | None, int]]]:
+    """What each page read without its layout says: its blocks, and of one that is on printed
+    pages too, only the part they don't have."""
+    order = reading_order(doc)
+    pages: dict[int, list[tuple[Block, str | None, int]]] = {}
+    shown: set[tuple[str, tuple[int, int]]] = set()
     for page in doc.pages:
-        if page.placed is None:
-            here = [b for b in doc.blocks if page.n in (b.pages or [b.page])]
-            texts += [t for b in here for t in [b.text, *(c for row in b.rows or [] for c in row)]]
-        else:
-            texts += [line.text for item in page.placed for line in _all_lines(item)]
+        if page.placed is not None:
+            continue
+        pages[page.n] = here = []
+        for block, note, figure in order:
+            if page.n not in (block.pages or [block.page]):
+                continue
+            part, which = part_on(doc, block, page) if block.pages else (block, (0, 0))
+            if (block.id, which) in shown:
+                continue  # it went whole on the page before
+            shown.add((block.id, which))
+            if block.pages and not (part.rows if block.type == "table" else part.text):
+                continue
+            if block.pages:
+                there = _marks([part.text, *(c for row in part.rows or [] for c in row)])
+                part.doubts = [d for d in block.doubts if d.id in there]
+            here.append((part, note, figure))
+    return pages
+
+
+def _without_removed(doc: Document, placed: list[Placed]) -> list[Placed]:
+    """The page without what the person removed: the lines of a removed block, or, on a line it
+    shares with others, its words."""
+    gone = {b.id for b in doc.blocks if removed(b)}
+    marks = {d.id for b in doc.blocks if b.id in gone for d in b.doubts}
+    if not gone:
+        return placed
+
+    def left(lines: list[PlacedLine]) -> list[PlacedLine]:
+        kept = []
+        for line in lines:
+            text = DOUBT_MARK.sub(lambda m: "" if m[1] in marks else m[0], line.text)
+            if line.block in gone or (text != line.text and not re.search(r"\w", text)):
+                continue
+            kept.append(line.model_copy(update={"text": " ".join(text.split())}))
+        return kept
+
+    out = []
+    for item in placed:
+        cells = [c.model_copy(update={"lines": left(c.lines)}) for c in item.cells]
+        lines = left(item.lines)
+        if item.kind != "text" or lines:
+            out.append(item.model_copy(update={"lines": lines, "cells": cells}))
+    return out
+
+
+def _marks(texts: list[str]) -> set[str]:
     return {mark for text in texts for mark in DOUBT_MARK.findall(text)}
 
 
-def _all_lines(item: Placed) -> list[PlacedLine]:
-    return item.lines + [line for cell in item.cells for line in cell.lines]
+def _unsaid(
+    doc: Document, flowing: dict[int, list[tuple[Block, str | None, int]]]
+) -> dict[int, list[Doubt]]:
+    """The questions, open or answered, whose words no page has, by the page to say them on."""
+    printed: set[str] = set()
+    for blocks in flowing.values():
+        printed |= {doubt.id for block, _, _ in blocks for doubt in block.doubts}
+    exact = [page.n for page in doc.pages if page.placed is not None]
+    for page in doc.pages:
+        printed |= _marks([line.text for item in page.placed or [] for line in lines_of(item)])
+    unsaid: dict[int, list[Doubt]] = {}
+    for block in doc.blocks:
+        for doubt in block.doubts:
+            # Kept as it was read, or removed: the page already says it.
+            told = doubt.status == "resolved" and doubt.value in (doubt.raw, "", None)
+            if doubt.id in printed or told:
+                continue
+            pages = [doubt_page(doubt), *(block.pages or [block.page])]
+            at = next((n for n in pages if n in exact), None)
+            if at is not None:
+                unsaid.setdefault(at, []).append(doubt)
+    return unsaid
 
 
 def _say_the_rest(
     out: DocxDocument, page: PageInfo, at: Run, unsaid: list[Doubt], opts: ExportOptions
 ) -> None:
     """What a page has to say that isn't in its text, as comments at its top: its note, when
-    asked for, and open questions whose words found no line."""
+    asked for, and questions and answers whose words found no line."""
     if page.note.strip() and opts.notes == "comment":
         out.add_comment(at, text=note_text(page.n, page.note), author=AUTHOR)
     for doubt in unsaid:
-        if doubt_page(doubt) == page.n:
+        if doubt.status == "open":
             text = f"«{doubt.raw}»: {doubt_comment(doubt)}"
-            out.add_comment(at, text=text, author=AUTHOR)
+        else:
+            text = (
+                f"«{doubt.raw}» was answered «{doubt.value}», but its place on this page "
+                "wasn't found."
+            )
+        out.add_comment(at, text=text, author=AUTHOR)
 
 
 def _runs(

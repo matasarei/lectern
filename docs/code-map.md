@@ -69,8 +69,8 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/ocr/recognise.py` | 128 | Calls vision runner on a page PNG and collects token logprobs | `recognise`, `model_input`, `PageText` |
 | `src/lectern/modules/ocr/layout.py` | 172 | PP-DocLayoutV4 on the CPU, in process: a page's tables, pictures and text blocks | `LayoutFinder`, `Region`, `regions_from` |
 | `src/lectern/modules/ocr/spotting.py` | 491 | Reads a page with its lines' places and its tables' cells; composes its text | `read_page`, `parse_lines`, `parse_table`, `arrange`, `PageLayout` |
-| `src/lectern/modules/ocr/style.py` | 503 | Measures a page's fonts, sizes, weights, table lines and shading on its image | `measure`, `measured`, `plain_style` |
-| `src/lectern/modules/ocr/place.py` | 441 | Puts the finished blocks' words on the page's lines (`PageInfo.placed`); cuts pictures out | `place_pages`, `cut_pictures` |
+| `src/lectern/modules/ocr/style.py` | 514 | Measures a page's fonts, sizes, weights, table lines and shading on its image | `measure`, `measured`, `plain_style` |
+| `src/lectern/modules/ocr/place.py` | 499 | Puts the finished blocks' words on the page's lines (`PageInfo.placed`); cuts pictures out | `place_pages`, `cut_pictures` |
 | `src/lectern/modules/ocr/doubts.py` | 69 | Flags low-logprob OCR words (`< -3.0`) as unsure | `unsure_words`, `mark_unsure`, `ocr_doubts` |
 | `src/lectern/modules/ocr/review.py` | 96 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks | `Decision`, `match_decisions`, `apply_decisions` |
 | `src/lectern/modules/ocr/text.py` | 75 | Detects and trims trailing repetition loops in OCR readings | `normalise`, `looped`, `cut_trailing_loop` |
@@ -98,8 +98,9 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/voice/language.py` | 40 | A reply's language among the voiced ones (uk/ru by letters, else py3langid) | `detect` |
 | `src/lectern/modules/voice/api.py` | 164 | `/api/voice` routes: list, choose a language's voice, a reply's language, speak | `list_voices`, `choose_voice`, `reply_language`, `speak`, `voice_of` |
 | `src/lectern/modules/export_md/__init__.py` | 81 | Markdown exporter module (`export-md`) | `MarkdownExporter`, `MarkdownModule` |
-| `src/lectern/modules/export_docx/__init__.py` | 201 | DOCX exporter module (`export-docx`, python-docx) | `DocxExporter`, `DocxModule` |
-| `src/lectern/modules/export_docx/exact.py` | 355 | A scanned page as a Word page: frames, floating tables, pictures | `add_page`, `add_section`, `alignment` |
+| `src/lectern/modules/export_docx/__init__.py` | 261 | DOCX exporter module (`export-docx`, python-docx) | `DocxExporter`, `DocxModule` |
+| `src/lectern/modules/export_docx/exact.py` | 377 | A scanned page as a Word page: frames, floating tables, pictures | `add_page`, `add_section`, `alignment` |
+| `src/lectern/modules/export_docx/joined.py` | 90 | The part of a block over a page break that a page written as running text has | `part_on`, `lines_of` |
 | `src/lectern/modules/export_odt/__init__.py` | 122 | ODT exporter module (`export-odt`, odfdo) | `OdtExporter`, `OdtModule` |
 | `src/lectern/runtime/supervisor.py` | 709 | Model lease supervisor, LRU eviction, memory budget, image reservations | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
 | `src/lectern/runtime/planner.py` | 161 | Estimates model + KV-cache memory and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `FitPlan`, `DoesNotFit` |

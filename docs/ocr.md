@@ -146,8 +146,9 @@ places, but the words as first read. `place.py` lays the two side by side word b
   background, and is left out.
 - It runs after the blocks are finished and changes none of them, nor any question's id.
 
-Words with no line stay in the blocks only. A question left without a line is said in a comment at
-its page's top. A page whose cleanup failed is placed as it was read.
+A word that looks like nothing on the page is placed by the words on both sides of it. One that
+still finds no line stays in the blocks only; a question left without a line, or its answer, is
+said in a comment at its page's top. A page whose cleanup failed is placed as it was read.
 
 ## Working on pages
 
@@ -341,7 +342,8 @@ told, while questions are open or a page failed.
 it was: text in frames, tables floating at their place with their column widths, merged cells,
 borders and shading, and the cut-out pictures. It is all real text, to select, search and edit:
 frames belong to the document's body, where text boxes don't. Open questions are comments on their
-words, answers are text, and a removed block's lines are gone.
+words, answers are text, and a removed block's lines are gone (from a line it shares with other
+blocks, only its own words).
 
 - Lines break where they broke on the page, so a longer edit makes a line longer and doesn't
   reflow the paragraph. *Editable text* is for rewriting.
@@ -350,6 +352,9 @@ words, answers are text, and a removed block's lines are gone.
   layout model finds a picture there. A handwritten signature that the OCR model gives no line for
   and the layout model no region is missing.
 - A page read without its layout (by another OCR model, say) is running text on a page of its size.
+  Of a paragraph or table that goes on from or to a printed page, it has only its own part
+  (`export_docx/joined.py`).
+- A page larger than Word's 22 inches is made smaller, letters and all.
 
 `uv run python -m lectern.dev.layout_check <session's folder>` exports a session, prints it with
 LibreOffice in a container without a network, and says how far each line is from where the scan has

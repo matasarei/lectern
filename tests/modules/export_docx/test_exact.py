@@ -219,6 +219,119 @@ def test_flow_and_a_document_without_places_are_running_text(tmp_path):
     assert lost(_invoice(tmp_path), exact, DocxExporter()) == []
 
 
+def _remove(doc: Document, block: int) -> None:
+    doubt = doc.blocks[block].doubts[0]
+    doubt.status, doubt.value = "resolved", ""
+
+
+def test_a_first_page_whose_only_text_was_removed_is_blank_with_its_note(tmp_path):
+    line = _line("{d1.1}", 300, 500, 400, "b1.1")
+    doc = Document(
+        title="x",
+        source=Source(artifact="x", pages=1),
+        pages=[PageInfo(n=1, image="i", size=A4, dpi=300, placed=[_text(line)], note="Blank.",
+                        blocks=["b1.1"])],
+        blocks=[Block(id="b1.1", type="paragraph", page=1, text="{d1.1}",
+                      doubts=[Doubt(id="d1.1", raw="zz")])],
+    )  # fmt: skip
+    _remove(doc, 0)
+    out = _export(doc, notes="comment")
+    assert "".join(p.text for p in out.paragraphs) == ""
+    assert [c.text for c in out.comments] == ["Note for page 1: Blank."]
+
+
+def test_removing_a_block_leaves_the_rest_of_a_line_it_shares(tmp_path):
+    doc = _invoice(tmp_path)
+    doc.pages[0].placed = [_text(_line("{d1.2} Contract number 55", 300, 500, 900))]
+    assert "Contract number 55" in _frames(_export(doc))
+
+
+def test_an_answer_whose_word_found_no_line_is_said(tmp_path):
+    doc = _invoice(tmp_path)
+    lost, kept = Doubt(id="d1.3", raw="lS"), Doubt(id="d1.4", raw="ok")
+    lost.status, lost.value = "resolved", "18"
+    kept.status, kept.value = "resolved", "ok"  # kept as read: nothing to say
+    doc.blocks[1].doubts += [lost, kept]
+    said = [c.text for c in _export(doc).comments if "Open question" not in c.text]
+    assert len(said) == 1 and "lS" in said[0] and "18" in said[0]
+
+
+TENANT = "The tenant shall pay the rent every month before the {d1.1} day."
+
+
+def _over_two_pages(block: Block, first: list[Placed] | None, second: list[Placed] | None):  # noqa: ANN202
+    block.pages = [1, 2]
+    return Document(
+        title="x",
+        source=Source(artifact="x", pages=2),
+        pages=[PageInfo(n=n, image="i", size=A4, dpi=300, placed=placed, blocks=[block.id])
+               for n, placed in ((1, first), (2, second))],
+        blocks=[block],
+    )  # fmt: skip
+
+
+def _body(out) -> list[str]:  # noqa: ANN001
+    return [p.text for p in out.paragraphs if p.text]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [("The tenant shall pay the rent", None, "every month before the fifth day."),
+     (None, "every month before the {d1.1} day.", "The tenant shall pay the rent"),
+     ("The tenant shall pay the rent every mo-", None, "nth before the fifth day."),
+     (None, "nth before the {d1.1} day.", "The tenant shall pay the rent every mo-")],
+)  # fmt: skip
+def test_a_paragraph_on_a_printed_and_an_unprinted_page_is_written_once(first, second, expected):
+    block = Block(id="b1.1", type="paragraph", page=1, text=TENANT,
+                  doubts=[Doubt(id="d1.1", raw="fifth")])  # fmt: skip
+    pages = [t and [_text(_line(t, 300, 300, 1500, "b1.1"))] for t in (first, second)]
+    out = _export(_over_two_pages(block, *pages))
+    printed = (first or second).replace("{d1.1}", "fifth")
+    assert _body(out) == ([printed, expected] if first else [expected, printed])
+    assert len(list(out.comments)) == 1
+
+
+def test_a_table_on_a_printed_and_an_unprinted_page_is_written_once():
+    rows = [["Item", "Sum"], ["Rent", "100"], ["Water", "20"], ["Total", "120"]]
+
+    def printed(part: list[list[str]]) -> list[Placed]:
+        cells = [
+            PlacedCell(row=r, col=c, lines=[_line(t, 310 + 800 * c, 310 + 90 * r, 500, "b1.1")])
+            for r, row in enumerate(part)
+            for c, t in enumerate(row)
+        ]
+        return [Placed(kind="table", bbox=(300, 300, 1900, 300 + 90 * len(part)), cells=cells,
+                       columns=[300, 1100, 1900],
+                       rows=[300 + 90 * r for r in range(len(part) + 1)])]  # fmt: skip
+
+    for pages in ((printed(rows[:2]), None), (None, printed([rows[0], *rows[2:]]))):
+        block = Block(id="b1.1", type="table", page=1, rows=[list(r) for r in rows])
+        tables = _export(_over_two_pages(block, *pages)).tables
+        read = [[[c.text for c in row.cells] for row in t.rows] for t in tables]
+        flowed, exact = (read[1], read[0]) if pages[0] else (read[0], read[1])
+        assert flowed == (rows[2:] if pages[0] else rows[:2])
+        assert exact == (rows[:2] if pages[0] else [rows[0], *rows[2:]])
+
+
+def test_a_page_larger_than_words_largest_is_smaller_letters_and_all(tmp_path):
+    doc = _invoice(tmp_path)
+    doc.pages[0].dpi = 100  # 24.8 × 35.1 inches
+    out = _export(doc)
+    assert out.sections[0].page_height.inches == pytest.approx(22, abs=0.01)
+    (run,) = [r for p in out.paragraphs for r in p.runs if r.text == "INVOICE"]
+    assert run.font.size.pt == pytest.approx(16 * 22 / 35.08, abs=0.5)
+
+
+def test_a_cell_down_two_rows_has_its_borders_in_both(tmp_path):
+    doc = _invoice(tmp_path)
+    table = doc.pages[0].placed[4]
+    table.cells = [PlacedCell(row=0, col=0, row_span=2, borders="lr"),
+                   PlacedCell(row=0, col=1), PlacedCell(row=1, col=1)]  # fmt: skip
+    (written,) = _export(doc).tables
+    sides = [row._tr.tc_at_grid_offset(0).tcPr.find(qn("w:tcBorders")) for row in written.rows]
+    assert [s.find(qn("w:left")).get(qn("w:val")) for s in sides] == ["single", "single"]
+
+
 @pytest.mark.parametrize(
     ("edges", "expected"),
     [([(0, 80), (0, 60)], "left"), ([(20, 100), (40, 100)], "right"),

@@ -54,6 +54,7 @@ class Scale:
     """Pixels to points, for one page."""
 
     per_px: float
+    shrink: float = 1.0  # how much smaller than the paper, when Word has no page that large
 
     def pt(self, px: float) -> float:
         return px * self.per_px
@@ -71,13 +72,16 @@ class _Group:
 def add_page(
     out: DocxDocument, placed: list[Placed], size_px: tuple[int, int], dpi: float,
     folder: Path | None, write: WriteText, *, first: bool,
-) -> None:  # fmt: skip
-    """One scanned page as one Word page of the same size."""
+) -> Paragraph:  # fmt: skip
+    """One scanned page as one Word page of the same size. Returns its last paragraph."""
     scale = add_section(out, size_px, dpi, margin=0, first=first)
     height = scale.pt(size_px[1])
+    if scale.shrink < 1:
+        placed = [_smaller(item, scale.shrink) for item in placed]
     # Each frame and table is anchored to an ordinary paragraph right after it: LibreOffice
     # drops a frame followed by another, and Word joins two tables with nothing between them.
     line = min(1.0, height / 2 / (len(placed) + 1))
+    anchor = None
     for item in placed:
         if item.kind == "table" and item.cells:
             _table(out, item, scale, write)
@@ -87,9 +91,21 @@ def add_page(
             _text(out, item, scale, write)
         else:
             continue
-        _tight(out.add_paragraph(), line)
-    if not placed:
-        _tight(out.add_paragraph(), line)  # a blank page is a page too
+        anchor = out.add_paragraph()
+        _tight(anchor, line)
+    if anchor is None:  # a blank page is a page too
+        anchor = out.add_paragraph()
+        _tight(anchor, line)
+    return anchor
+
+
+def _smaller(item: Placed, shrink: float) -> Placed:
+    """The item with its letters as much smaller as its page is than the paper."""
+    item = item.model_copy(deep=True)
+    for line in item.lines + [line for cell in item.cells for line in cell.lines]:
+        line.style.size = max(1.0, line.style.size * shrink)
+        line.style.spacing *= shrink
+    return item
 
 
 def add_section(
@@ -103,7 +119,7 @@ def add_section(
     for side in ("left", "right", "top", "bottom"):
         setattr(section, f"{side}_margin", Pt(margin))
     section.header_distance = section.footer_distance = Pt(0)
-    return Scale(72 / dpi * shrink)
+    return Scale(72 / dpi * shrink, shrink)
 
 
 def _tight(paragraph: Paragraph, line: float) -> None:
@@ -276,12 +292,16 @@ def _table(out: DocxDocument, item: Placed, scale: Scale, write: WriteText) -> N
     for r, row in enumerate(table.rows):
         height = OxmlElement("w:trHeight")
         height.set(qn("w:val"), str(_twips(scale.pt(rows[r + 1] - rows[r]))))
-        height.set(qn("w:hRule"), "exact")
+        # "exact" would cut off what doesn't fit; a row may rather grow a little.
+        height.set(qn("w:hRule"), "atLeast")
         row._tr.get_or_add_trPr().append(height)
     for cell in item.cells:
         box = table.cell(cell.row, cell.col)
         if cell.row_span > 1 or cell.col_span > 1:
             box = box.merge(table.cell(cell.row + cell.row_span - 1, cell.col + cell.col_span - 1))
+        for row in range(cell.row, cell.row + cell.row_span):
+            # Down a merged cell every row has its own part, with borders of its own.
+            _sides(table.rows[row]._tr.tc_at_grid_offset(cell.col).get_or_add_tcPr(), cell)
         _cell(box, cell, item, scale, write)
 
 
@@ -310,8 +330,7 @@ def _table_place(properties, x: float, y: float, width: float) -> None:  # noqa:
 SIDES = {"t": "top", "l": "left", "b": "bottom", "r": "right"}  # the order the schema wants
 
 
-def _cell(box: _Cell, cell: PlacedCell, item: Placed, scale: Scale, write: WriteText) -> None:
-    properties = box._tc.get_or_add_tcPr()
+def _sides(properties, cell: PlacedCell) -> None:  # noqa: ANN001 — a cell's w:tcPr
     borders = OxmlElement("w:tcBorders")
     for key, side in SIDES.items():
         border = OxmlElement(f"w:{side}")
@@ -326,6 +345,9 @@ def _cell(box: _Cell, cell: PlacedCell, item: Placed, scale: Scale, write: Write
         shade.set(qn("w:val"), "clear")
         shade.set(qn("w:fill"), cell.fill)
         properties.append(shade)
+
+
+def _cell(box: _Cell, cell: PlacedCell, item: Placed, scale: Scale, write: WriteText) -> None:
     if not cell.lines:
         _tight(box.paragraphs[0], 1)
         return
