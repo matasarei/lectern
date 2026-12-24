@@ -202,6 +202,14 @@ def test_a_value_the_tables_reading_missed_does_not_take_a_value_like_it():
     assert [c.lines for p in layout.parts for c in p.cells] == [[0], [2], [], []]
 
 
+def test_a_cell_of_several_lines_with_numbers_has_them_all():
+    parts = ["Оплата до 05.01.2026", "100 грн за", "кожен місяць оренди"]
+    lines = [_line(t, 110, 110 + 40 * i, 400, 130 + 40 * i) for i, t in enumerate(parts)]
+    cells = {0: parse_table(f"<fcel>{' '.join(parts)}<fcel>Так<nl>")}
+    (table,) = arrange((1000, 1400), lines, [REGION], cells).parts
+    assert sorted(table.cells[0].lines) == [0, 1, 2]
+
+
 def test_a_text_block_found_inside_a_table_leaves_the_table_its_lines():
     inner = Region("text", 0.95, (105, 105, 300, 135))
     lines = [_line("Item", 110, 110, 200, 130), _line("Sum", 700, 110, 800, 130)]

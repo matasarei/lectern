@@ -108,7 +108,8 @@ and cells with their places, in the page image's pixels, are saved beside it as
 `pNNN.<model>.layout.json`.
 
 A page is read with the model's plain prompt, without places, when the layout model isn't on disk
-or fails, when the reading with places ran out of context, and when a line came without its place.
+or fails, and when the reading with places failed, came back empty, ran out of context or had a
+line without its place. A table that couldn't be read apart stays as its lines.
 The layout model comes with the OCR model: `ocr.start`'s card names it, and a session starts even
 if its download fails. Someone who can't download models isn't asked about it.
 

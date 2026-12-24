@@ -338,7 +338,8 @@ def _alike(line_text: str, cell_text: str) -> float:
         return 0.0
     if line == cell:
         return 1.0
-    if Counter(NUMBER.findall(line)) - Counter(NUMBER.findall(cell)):
+    # With their spaces ("05.01.2026 100" is two numbers) or without ("5 000" read as "5000").
+    if not _numbers_in(line_text, cell_text) and not _numbers_in(line, cell):
         return 0.0
     if line in cell:
         return 0.95
@@ -349,6 +350,10 @@ def _alike(line_text: str, cell_text: str) -> float:
     same = whole.get_matching_blocks()
     run, total = max(m.size for m in same), sum(m.size for m in same)
     return 0.9 if run >= 0.6 * len(line) and total >= 0.9 * len(line) else 0.0
+
+
+def _numbers_in(line: str, cell: str) -> bool:
+    return Counter(NUMBER.findall(line)) <= Counter(NUMBER.findall(cell))
 
 
 def _distance(line: SpottedLine, cell: int, table: PagePart) -> float:

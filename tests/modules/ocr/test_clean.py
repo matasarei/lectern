@@ -683,6 +683,20 @@ def test_a_tables_tags_are_not_lines_the_cleanup_left_out():
     assert [b.type for b in page.blocks] == ["table"] and page.fixes == []
 
 
+def test_an_address_beside_a_table_keeps_its_ampersands():
+    url = "https://x.ua/?id=1&section=2&region=3&copy=4"
+    reply = {"blocks": [{"type": "paragraph", "text": url}], "doubts": [], "fixes": []}
+    page = asyncio.run(clean_page(_client(json.dumps(reply)), 1, f"{url}\n\n{INVOICE_TABLE}"))
+    assert page.blocks[0].text == url
+
+
+def test_a_row_of_one_number_is_not_a_page_number():
+    raw = "Разом\n<table>\n<tr><td></td><td>1500</td></tr>\n</table>"
+    reply = {"blocks": [{"type": "paragraph", "text": "Разом"}], "doubts": [], "fixes": []}
+    page = asyncio.run(clean_page(_client(json.dumps(reply)), 1, raw))
+    assert [b.text for b in page.blocks] == ["Разом", "1500"]
+
+
 def test_a_year_beside_an_amount_is_not_one_number():
     """The lease's payment rows came back under their table: "1998 250,00" is no value there."""
     rows = [["Період", "Сума, грн"], ["березень 1998", "250,00"], ["квітень 1998", "250,00"]]

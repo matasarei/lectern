@@ -594,7 +594,7 @@ def restore_lookalikes(page: CleanedPage, raw: str) -> CleanedPage:
     return CleanedPage(blocks=blocks, doubts=doubts, fixes=page.fixes)
 
 
-TABLE_TAG = re.compile(r"</?(?:table|tr|t[dh])\b[^<>]*>")
+TABLE_TAG = re.compile(r"</?(?:table|tr|thead|tbody|t[dh])\b[^<>]*>")
 
 
 def _as_read(line: str) -> str:
@@ -615,7 +615,8 @@ def _unescaped(page: CleanedPage, raw: str) -> CleanedPage:
 
     def plain(value: object) -> object:
         if isinstance(value, str):
-            return html.unescape(value)
+            # Only what spotting.table_html escapes: "&copy=4" in an address isn't a "©".
+            return value.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
         if isinstance(value, list):
             return [plain(v) for v in value]
         return {k: plain(v) for k, v in value.items()} if isinstance(value, dict) else value
@@ -643,9 +644,10 @@ def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
     insert_at, missing = 0, []
     # Values the blocks have fewer of than the page. One corrected away isn't short of anything;
     # one the correction kept is in the blocks already.
-    lines = [_as_read(line) for line in raw.splitlines()]
+    # Each line, and whether it could be the page's own number: a table's row never is.
+    lines = [(_as_read(line), PAGE_NUMBER.match(line) is not None) for line in raw.splitlines()]
     values_short = Counter(
-        v for line in lines if not PAGE_NUMBER.match(line) for v in VALUE.findall(line)
+        v for line, page_number in lines if not page_number for v in VALUE.findall(line)
     )
     for block in blocks:
         values_short.subtract(_block_values(block))
@@ -667,7 +669,7 @@ def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
             insert_at += 1
             missing.clear()
 
-    for line in lines:
+    for line, page_number in lines:
         words = _words(line.replace("⟨", "").replace("?⟩", ""))
         values = VALUE.findall(line)
         if not words and not values:
@@ -679,7 +681,7 @@ def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
         if (words_gone or value_gone) and not any(
             SequenceMatcher(None, line.strip(), w.strip()).ratio() >= NEARLY_SAME for w in written
         ):
-            if not PAGE_NUMBER.match(line):
+            if not page_number:
                 missing.append(line.strip())
                 values_short.subtract(values)
             continue
