@@ -99,11 +99,12 @@ def test_ukrainian_is_measured_like_anything_else(tmp_path, fonts):
     assert line.style.size == 11 and line.match > 0.8
 
 
-def test_spaced_letters_are_spacing_not_a_larger_size(tmp_path, fonts):
+@pytest.mark.parametrize("size", [10, 12, 14])
+def test_spaced_letters_are_spacing_not_a_larger_size(tmp_path, fonts, size):
     page = Page(fonts)
-    page.write("INVOICE NUMBER", (50, 80), 12, spacing=2)
+    page.write("INVOICE NUMBER", (50, 80), size, spacing=2)
     (line,) = page.measured(tmp_path).lines
-    assert line.style.size == pytest.approx(12, abs=0.5)
+    assert line.style.size == size
     assert line.style.spacing == pytest.approx(2, abs=0.3)
 
 

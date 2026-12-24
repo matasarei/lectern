@@ -58,6 +58,9 @@ KNOWN_FONT = 0.7  # ...which a page is in when its lines match this well (their 
 THICKER = 0.3
 SLANTED = 0.1  # italic has to match this much better
 SHORT = 3  # letters: too few to tell a weight or a size by the width
+# Pixels of a line's height too faint to be seen as ink on a scan: the round top and foot of an
+# "O", which stand out a little from the other letters. Drawn large, a font shows them.
+THIN_EDGE = 0.5
 MOST_SPACING = 3.0  # points between letters; more is another font, not spacing
 SIZES = (4.0, 144.0)
 TINT = 8  # a background this far from the page's (of 255) is a fill
@@ -259,7 +262,7 @@ def _fit(ink: _Ink, text: str, path: str, index: int, dpi: float) -> _Fit | None
     return _Fit(
         match=float((a * b).sum() / max(1e-6, np.sqrt((a * a).sum() * (b * b).sum()))),
         by_width=pixels * 72 / dpi,
-        by_height=height / plain.shape[0] * DRAWN * 72 / dpi,
+        by_height=(height + THIN_EDGE) / plain.shape[0] * DRAWN * 72 / dpi,
         strokes=strokes,
         scanned=_strokes(ink.dark),
     )
@@ -352,7 +355,7 @@ def _size(ink: _Ink, fit: _Fit | None, line: SpottedLine, dpi: float) -> float:
     says smaller: the letters are spaced out. (Taller than its width says is a line that is a
     little askew.)"""
     if fit is None:
-        size = _by_height(ink.dark.shape[0], line.text, dpi)
+        size = _by_height(ink.dark.shape[0] + THIN_EDGE, line.text, dpi)
     elif len(line.text) < SHORT or fit.by_height < fit.by_width * (1 - SAME_SIZE):
         size = fit.by_height
     else:
