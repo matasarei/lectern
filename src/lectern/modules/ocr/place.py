@@ -469,7 +469,9 @@ def _fill(
             word.block, word.printed = gap[0].block.id, ""
     elif not between and left and right and len(gap) <= FEW:
         marks = [mark for token in gap for mark in token.marks]
-        if not any(mark in printed for mark in marks):
+        spare = {word.key for word in words if word.block is None}
+        moved = any(token.key in spare for token in gap)  # it is on the page, somewhere else
+        if not moved and not any(mark in printed for mark in marks):
             before = left.read if left.printed is None else left.printed
             left.printed = " ".join([before, *(t.printed for t in gap if t.printed)])
             printed.update(marks)

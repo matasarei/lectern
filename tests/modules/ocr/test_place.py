@@ -286,6 +286,12 @@ def test_a_word_cleanup_put_back_goes_between_its_neighbours():
     assert _texts(placed) == ["Payment is due within 30 days"]
 
 
+def test_a_word_cleanup_moved_is_printed_once_where_it_stands():
+    scan = Scan().text("alpha gamma delta beta")
+    _, placed = _one(scan, "alpha beta gamma delta")
+    assert _texts(placed) == ["alpha gamma delta beta"]
+
+
 def test_a_reading_of_several_words_that_isnt_printed_stays_as_read():
     # The same two words twice: the question is about the first.
     scan = Scan().text("John Smyth met", "with John Smyth")

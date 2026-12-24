@@ -105,6 +105,7 @@ def _flowing_pages(doc: Document) -> dict[int, list[tuple[Block, str | None, int
     """What each page read without its layout says: its blocks, and of one that is on printed
     pages too, only the part they don't have."""
     order = reading_order(doc)
+    exact = {page.n for page in doc.pages if page.placed is not None}
     pages: dict[int, list[tuple[Block, str | None, int]]] = {}
     shown: set[tuple[str, tuple[int, int]]] = set()
     for page in doc.pages:
@@ -114,15 +115,18 @@ def _flowing_pages(doc: Document) -> dict[int, list[tuple[Block, str | None, int
         for block, note, figure in order:
             if page.n not in (block.pages or [block.page]):
                 continue
-            part, which = part_on(doc, block, page) if block.pages else (block, (0, 0))
+            note = None if block.page in exact else note  # a printed page says its own
+            if not block.pages:
+                here.append((block, note, figure))
+                continue
+            part, which = part_on(doc, block, page)
             if (block.id, which) in shown:
                 continue  # it went whole on the page before
             shown.add((block.id, which))
-            if block.pages and not (part.rows if block.type == "table" else part.text):
+            if not (part.rows if block.type == "table" else part.text):
                 continue
-            if block.pages:
-                there = _marks([part.text, *(c for row in part.rows or [] for c in row)])
-                part.doubts = [d for d in block.doubts if d.id in there]
+            there = _marks([part.text, *(c for row in part.rows or [] for c in row)])
+            part.doubts = [d for d in block.doubts if d.id in there]
             here.append((part, note, figure))
     return pages
 
@@ -165,14 +169,16 @@ def _unsaid(
     for blocks in flowing.values():
         printed |= {doubt.id for block, _, _ in blocks for doubt in block.doubts}
     exact = [page.n for page in doc.pages if page.placed is not None]
+    found: set[str] = set()  # the blocks with lines of their own
     for page in doc.pages:
-        printed |= _marks([line.text for item in page.placed or [] for line in lines_of(item)])
+        lines = [line for item in page.placed or [] for line in lines_of(item)]
+        printed |= _marks([line.text for line in lines])
+        found |= {line.block for line in lines if line.block}
     unsaid: dict[int, list[Doubt]] = {}
     for block in doc.blocks:
         for doubt in block.doubts:
-            # Kept as it was read, or removed: the page already says it.
-            told = doubt.status == "resolved" and doubt.value in (doubt.raw, "", None)
-            if doubt.id in printed or told:
+            gone_with_its_lines = removed(block) and block.id in found
+            if doubt.id in printed or gone_with_its_lines:
                 continue
             pages = [doubt_page(doubt), *(block.pages or [block.page])]
             at = next((n for n in pages if n in exact), None)
@@ -191,6 +197,8 @@ def _say_the_rest(
     for doubt in unsaid:
         if doubt.status == "open":
             text = f"«{doubt.raw}»: {doubt_comment(doubt)}"
+        elif not doubt.value:
+            text = f"«{doubt.raw}» was removed, but its place on this page wasn't found."
         else:
             text = (
                 f"«{doubt.raw}» was answered «{doubt.value}», but its place on this page "

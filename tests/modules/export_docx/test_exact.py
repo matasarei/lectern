@@ -246,14 +246,51 @@ def test_removing_a_block_leaves_the_rest_of_a_line_it_shares(tmp_path):
     assert "Contract number 55" in _frames(_export(doc))
 
 
-def test_an_answer_whose_word_found_no_line_is_said(tmp_path):
+@pytest.mark.parametrize("value", ["18", "lS", ""])
+def test_an_answer_whose_word_found_no_line_is_said(tmp_path, value):
+    # Kept as cleanup had it, or removed, too: the page still prints the word as OCR read it.
     doc = _invoice(tmp_path)
-    lost, kept = Doubt(id="d1.3", raw="lS"), Doubt(id="d1.4", raw="ok")
-    lost.status, lost.value = "resolved", "18"
-    kept.status, kept.value = "resolved", "ok"  # kept as read: nothing to say
-    doc.blocks[1].doubts += [lost, kept]
+    lost = Doubt(id="d1.3", raw="lS")
+    lost.status, lost.value = "resolved", value
+    doc.blocks[1].doubts.append(lost)
     said = [c.text for c in _export(doc).comments if "Open question" not in c.text]
-    assert len(said) == 1 and "lS" in said[0] and "18" in said[0]
+    assert len(said) == 1 and "lS" in said[0] and (value or "removed") in said[0]
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_a_removed_block_is_said_only_when_its_lines_were_not_found(found):
+    line = _line("1S OOO", 300, 500, 400, "b1.1" if found else None)
+    doc = Document(
+        title="x",
+        source=Source(artifact="x", pages=1),
+        pages=[PageInfo(n=1, image="i", size=A4, dpi=300, placed=[_text(line)], blocks=["b1.1"])],
+        blocks=[Block(id="b1.1", type="paragraph", page=1, text="{d1.1}",
+                      doubts=[Doubt(id="d1.1", raw="15 000")])],
+    )  # fmt: skip
+    _remove(doc, 0)
+    assert len(list(_export(doc).comments)) == (0 if found else 1)
+
+
+def test_a_question_that_isnt_in_its_blocks_text_is_kept_on_an_unprinted_page():
+    doubt = Doubt(id="d1.1", raw="seal")
+    block = Block(id="b1.1", type="figure", page=1, label="image", text="{d1.1}", doubts=[doubt])
+    printed = PageInfo(n=2, image="i", size=A4, dpi=300, placed=[], blocks=[])
+    doc = Document(
+        title="x",
+        source=Source(artifact="x", pages=2),
+        pages=[PageInfo(n=1, image="i", size=A4, dpi=300, blocks=["b1.1"]), printed],
+        blocks=[block],
+    )
+    out = _export(doc)
+    assert "seal" in " ".join(_body(out)) and len(list(out.comments)) == 1
+
+
+def test_a_printed_pages_note_is_said_once():
+    block = Block(id="b1.1", type="paragraph", page=1, text="The tenant pays every month.")
+    first = [_text(_line("The tenant", 300, 300, 1500, "b1.1"))]
+    doc = _over_two_pages(block, first, None)
+    doc.pages[0].note = "Faint."
+    assert [c.text for c in _export(doc, notes="comment").comments] == ["Note for page 1: Faint."]
 
 
 TENANT = "The tenant shall pay the rent every month before the {d1.1} day."
