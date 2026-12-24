@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 
 [[package]]
@@ -421,6 +421,7 @@ dependencies = [
     { name = "httpx2" },
     { name = "nvidia-ml-py" },
     { name = "odfdo" },
+    { name = "onnxruntime" },
     { name = "pillow" },
     { name = "piper-tts" },
     { name = "platformdirs" },
@@ -465,6 +466,7 @@ requires-dist = [
     { name = "mlx-vlm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx-vision'", specifier = ">=0.7" },
     { name = "nvidia-ml-py", specifier = ">=12.560" },
     { name = "odfdo", specifier = ">=3.26,<4" },
+    { name = "onnxruntime", specifier = ">=1.32,<2" },
     { name = "pillow", specifier = ">=13" },
     { name = "piper-tts", specifier = ">=1.8,<1.9" },
     { name = "platformdirs", specifier = ">=4.3" },
