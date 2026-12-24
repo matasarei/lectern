@@ -216,6 +216,7 @@ function StatusStrip({
         <ExportButtons
           projectId={projectId}
           artifactId={document.artifact_id}
+          hasLayout={document.has_layout}
           onOpen={onOpen}
           note={openQuestions > 0 ? t("ocr.exportAsItIs", { count: openQuestions }) : undefined}
         />

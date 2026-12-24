@@ -162,7 +162,7 @@ class OcrJobs:
         finished result: done, every page read and cleaned, no question open. An export queued
         after OCR waits for it."""
         ocr = self.settle(project, session_id)
-        open_doubts, figures = ocr_store.document_counts(project.root, ocr)
+        open_doubts, figures, _ = ocr_store.document_counts(project.root, ocr)
         failed = [
             p.number
             for p in ocr_store.pages(self.projects.db(project), session_id)

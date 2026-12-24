@@ -591,7 +591,12 @@
     "label": "Export:",
     "anyway": "Export anyway",
     "cancel": "Cancel",
-    "formatsFailed": "The export formats couldn't be read: {{detail}}"
+    "formatsFailed": "The export formats couldn't be read: {{detail}}",
+    "layout": {
+      "label": "{{format}} layout",
+      "exact": "Exact copy",
+      "flow": "Editable text"
+    }
   },
   "ocrSteps": {
     "read": "Reading",

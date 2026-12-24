@@ -110,13 +110,15 @@ def _session_dict(request: Request, project: Project, session_id: int) -> dict:
 
 
 def _document_summary(request: Request, project: Project, ocr: OcrSessionRow) -> dict | None:
-    """The Document's version, its document.md file, and how many questions are open."""
+    """The Document's version, its document.md file, how many questions are open, and whether
+    it knows its pages' layout."""
     if not ocr.document_version:
         return None
     return {
         "version": ocr.document_version,
         "artifact_id": ocr.document_artifact_id,
         "open_doubts": ocr_store.open_doubt_count(project.root, ocr),
+        "has_layout": ocr_store.document_counts(project.root, ocr).has_layout,
     }
 
 
@@ -246,7 +248,9 @@ def get_document(project_id: int, session_id: int, request: Request, user: Curre
     db = store(request).db(project)
     _, unplaced = match_decisions(document, ocr_store.decisions(db, session_id))
     # Decisions whose text is no longer on their page (it was read or cleaned again).
-    return document.model_dump(by_alias=True) | {"unplaced": [asdict(d) for d in unplaced]}
+    # Where every line stands is for exporters, and larger than all the rest.
+    shown = document.model_dump(by_alias=True, exclude={"pages": {"__all__": {"placed"}}})
+    return shown | {"unplaced": [asdict(d) for d in unplaced]}
 
 
 # --- answering the Document's doubts (M3b) ---------------------------------------------------

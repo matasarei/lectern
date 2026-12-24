@@ -56,6 +56,7 @@ export function applyOcrEvent(session: OcrSession, event: OcrEvent): OcrSession 
           version: event.version,
           artifact_id: event.artifact_id,
           open_doubts: session.document?.open_doubts ?? 0, // the reload brings the count
+          has_layout: session.document?.has_layout,
         },
       };
     case "page": {
@@ -163,6 +164,7 @@ export interface DocumentSummary {
   version: number;
   artifact_id: number;
   open_doubts: number;
+  has_layout?: boolean; // read with its pages' layout: Word can have an exact copy
 }
 
 /** Accept a candidate or Edit carry the reading; Keep takes the page's own, Remove nothing. */

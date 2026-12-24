@@ -17,7 +17,7 @@ beforeEach(() => {
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/exporters") {
         return new Response(JSON.stringify([
-          { format: "docx", extension: ".docx", capabilities: ["tables", "comments"] },
+          { format: "docx", extension: ".docx", capabilities: ["tables", "comments", "layout"] },
           { format: "md", extension: ".md", capabilities: ["tables"] },
         ]));
       }
@@ -42,11 +42,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderButtons(onOpen: (tab: Tab) => void) {
+function renderButtons(onOpen: (tab: Tab) => void, hasLayout?: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ExportButtons projectId={1} artifactId={7} onOpen={onOpen} />
+      <ExportButtons projectId={1} artifactId={7} hasLayout={hasLayout} onOpen={onOpen} />
     </QueryClientProvider>,
   );
 }
@@ -75,6 +75,29 @@ describe("ExportButtons", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Export anyway" }));
     await waitFor(() => expect(opened).toEqual([{ kind: "artifact", id: 31 }]));
     expect(posts.at(-1)).toEqual({ artifact_id: 7, format: "md", accept_loss: true });
+  });
+
+  it("offers an exact copy or editable text where the document knows its pages' layout", async () => {
+    renderButtons(() => {}, true);
+    const choice = await screen.findByRole("combobox", { name: "DOCX layout" });
+    expect(screen.getAllByRole("combobox")).toHaveLength(1); // MD can't copy a page
+
+    fireEvent.click(screen.getByRole("button", { name: "DOCX" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    fireEvent.change(choice, { target: { value: "flow" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "DOCX" })).toHaveProperty("disabled", false));
+    fireEvent.click(screen.getByRole("button", { name: "DOCX" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts).toEqual([
+      { artifact_id: 7, format: "docx", accept_loss: false, layout: "exact" },
+      { artifact_id: 7, format: "docx", accept_loss: false, layout: "flow" },
+    ]);
+  });
+
+  it("offers no layout for a document read without one", async () => {
+    renderButtons(() => {});
+    await screen.findByRole("button", { name: "DOCX" });
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("says so when the formats can't be read, rather than showing nothing", async () => {

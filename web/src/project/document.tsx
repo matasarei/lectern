@@ -88,7 +88,14 @@ export function DocumentTab({
         {artifactId !== undefined && (
           <Download url={`/api/projects/${projectId}/artifacts/${artifactId}/content`} name="document.md" />
         )}
-        {artifactId !== undefined && <ExportButtons projectId={projectId} artifactId={artifactId} onOpen={onOpen} />}
+        {artifactId !== undefined && (
+          <ExportButtons
+            projectId={projectId}
+            artifactId={artifactId}
+            hasLayout={session.data.document?.has_layout}
+            onOpen={onOpen}
+          />
+        )}
       </aside>
     </div>
   );

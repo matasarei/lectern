@@ -53,6 +53,11 @@ class RunParams(BaseModel):
     notes: Literal["omit", "comment"] = Field(
         default="omit", description="Page notes: left out (default), or added as comments."
     )
+    layout: Literal["exact", "flow"] | None = Field(
+        default=None,
+        description="docx from an OCR session: exact = every page as it was printed (the "
+        "default), flow = running text that is easier to rewrite.",
+    )
 
 
 def export_tools(exporters: list[Exporter]) -> list[AgentTool]:
@@ -67,7 +72,7 @@ def export_tools(exporters: list[Exporter]) -> list[AgentTool]:
         ]
         return ToolResult(
             "\n".join(lines) + "\nOptions: open_doubts = comment | inline (never a guess); "
-            "notes = omit | comment."
+            "notes = omit | comment; layout = exact | flow (docx from a scan)."
         )
 
     async def run(ctx: ToolContext, params: RunParams) -> ToolResult:
@@ -77,7 +82,8 @@ def export_tools(exporters: list[Exporter]) -> list[AgentTool]:
             raise ToolError(f"No {params.format} exporter is installed. Installed: {installed}.")
         source, doc = await run_in_threadpool(_load, ctx, params.name)
         opts = resolved_options(
-            ExportOptions(open_doubts=params.open_doubts, notes=params.notes), exporter
+            ExportOptions(open_doubts=params.open_doubts, notes=params.notes, layout=params.layout),
+            exporter,
         )
         missing = lost(doc, opts, exporter)
         if missing:
@@ -86,7 +92,9 @@ def export_tools(exporters: list[Exporter]) -> list[AgentTool]:
                 raise ToolError("The person said no; the file was not exported.")
         row = await run_in_threadpool(_write, ctx, exporter, doc, opts, source)
         return ToolResult(
-            f"Saved as {row.path}, {_size(row.size)}, with {exporter.title}. {_summary(doc, opts)}"
+            f"Saved as {row.path}, {_size(row.size)}, with {exporter.title}. "
+            + _layout(doc, opts, exporter)
+            + _summary(doc, opts)
             + _from_text_layer(source, doc),
             refs=[_file_ref(row)],
             action={"type": "open_tab", "tab": {"kind": "artifact", "id": row.id}},
@@ -204,6 +212,15 @@ def write_export(
         )
         session.expunge(row)
         return row
+
+
+def _layout(doc: Document, opts: ExportOptions, exporter: Exporter) -> str:
+    """Which of the two a format that can copy the pages made of a scan."""
+    if "layout" not in exporter.capabilities or not doc.has_layout():
+        return ""
+    if opts.layout == "flow":
+        return "Running text, not laid out as the pages are. "
+    return "An exact copy of the pages; layout=flow gives running text instead. "
 
 
 def _summary(doc: Document, opts: ExportOptions) -> str:
