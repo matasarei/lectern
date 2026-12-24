@@ -388,7 +388,7 @@ def test_a_doubt_is_accepted_edited_and_reopened_each_a_new_version(api):
                           headers=headers)  # fmt: skip
     assert accepted.status_code == 200
     assert accepted.json() == {"version": 2, "artifact_id": accepted.json()["artifact_id"],
-                               "open_doubts": 2}  # fmt: skip
+                               "open_doubts": 2, "has_layout": False}  # fmt: skip
     edited = client.put(f"{url}/doubts/d1.1", json={"value": "18", "action": "edit"},
                         headers=headers).json()  # fmt: skip
     assert edited["version"] == 3
