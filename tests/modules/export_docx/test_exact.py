@@ -449,3 +449,20 @@ def test_a_title_over_small_print_has_a_line_of_its_own_height(tmp_path):
     paragraphs = [p for p in _export(doc).paragraphs if p.text]
     assert [p.text for p in paragraphs] == ["Custom Color Checker", "color fidelity checks"]
     assert paragraphs[0].paragraph_format.line_spacing.pt >= 14
+
+
+@pytest.mark.parametrize(
+    ("size", "paper"),
+    [
+        ((2446, 3508), (210, 297)),  # a scan 3 mm narrower than A4
+        ((3300, 2542), (279.4, 215.9)),  # Letter, on its side
+        ((1748, 2480), (148, 210)),  # an A5
+        ((945, 3543), (80, 300)),  # a receipt
+    ],
+)
+def test_a_page_a_little_off_its_paper_is_the_papers_size(tmp_path, size, paper):
+    doc = _invoice(tmp_path)
+    doc.pages[0].size = size
+    section = _export(doc).sections[0]
+    made = section.page_width.mm, section.page_height.mm
+    assert made == pytest.approx(paper, abs=0.3)

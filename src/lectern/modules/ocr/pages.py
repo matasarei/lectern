@@ -23,8 +23,11 @@ MAX_PIXELS = 50_000_000
 SCAN_DPI = (100, 1200)
 A4, LETTER = (8.27, 11.69), (8.5, 11.0)  # in inches
 SHEETS = (A4, LETTER, (11.69, 16.54), (5.83, 8.27), (4.13, 5.83), (6.93, 9.84))  # A3, A5, A6, B5
+# A2, A1, A0, ANSI C and E: a PDF says so of a drawing or a poster.
+LARGE_SHEETS = ((16.54, 23.39), (23.39, 33.11), (33.11, 46.81), (17.0, 22.0), (34.0, 44.0))
 SAME_SHAPE = 0.02  # how far off a sheet's proportions an image of it may be
 SAME_SIZE = 0.04  # and how far off its size
+SAME_PDF_SIZE = 0.02  # a PDF's own sizes are exacter
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"})
 
 
@@ -79,6 +82,22 @@ def _image_dpi(size: tuple[int, int], stored: tuple[float, float] | None) -> flo
                 return dpi
             return round(long / height, 1)
     return dpi if dpi is not None else float(DPI)
+
+
+def _pdf_dpi(size: tuple[int, int], dpi: float) -> float:
+    """The resolution that makes a PDF's page the paper it is meant to be. A PDF put together from
+    pictures has pages as large as their pixels happen to make them: one shaped like A4 or Letter
+    that is no real sheet's size is taken for A4 or Letter. Any other keeps the PDF's size."""
+    short, long = sorted(size)
+    if any(
+        abs(short / dpi / w - 1) <= SAME_PDF_SIZE and abs(long / dpi / h - 1) <= SAME_PDF_SIZE
+        for w, h in SHEETS + LARGE_SHEETS
+    ):
+        return dpi
+    for width, height in (A4, LETTER):
+        if abs(long / short / (height / width) - 1) <= SAME_SHAPE:
+            return round(long / height, 1)
+    return dpi
 
 
 def rasterise(source: Path, out_dir: Path) -> list[PageImage]:
@@ -141,7 +160,7 @@ def _pdf_pages(source: Path, out_dir: Path) -> list[PageImage]:
                 page.close()
             number = index + 1
             path = out_dir / page_file(number)
-            dpi = round(scale * 72)
+            dpi = _pdf_dpi(image.size, round(scale * 72))
             image.save(path, dpi=(dpi, dpi))
             hint = text if len(text) >= PDF_PAGE_MIN_CHARS else None
             pages.append(PageImage(number, path, image.width, image.height, hint))

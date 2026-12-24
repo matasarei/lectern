@@ -50,8 +50,9 @@ are fixed:
 - some dates, prices and account lines came out bold.
 
 The files made after these fixes were opened there again: the invoice and the lease look fine, and so
-do sample-12's pages seen again. Its pages are of four sizes, from 152 × 197 to 287 × 406 mm, as in
-its PDF.
+do sample-12's pages seen again. Its pages were
+of four sizes, from 152 × 197 to 287 × 406 mm, as its PDF, made from web pictures, has them. That
+isn't what a work document looks like, so they are A4 now, and the one shaped like Letter is Letter.
 
 ## What isn't copied
 

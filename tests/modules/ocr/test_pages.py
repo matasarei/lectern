@@ -168,11 +168,31 @@ def test_a_fax_with_unlike_resolutions_is_guessed(tmp_path: Path):
     assert pages.page_dpi(tmp_path / "p001.png") == 300
 
 
-def test_a_pdfs_page_keeps_the_size_the_pdf_gives_it(tmp_path: Path):
-    source = tmp_path / "small.pdf"
-    write_scan_pdf(source)
-    (page, *_) = rasterise(source, tmp_path / "pages")
-    assert pages.page_dpi(page.path) == pytest.approx(300, abs=0.5)
-    # Shaped like A4 and larger: a guess would make it one.
-    Image.new("L", (3394, 4800), 255).save(tmp_path / "p001.png", dpi=(300, 300))
-    assert pages.page_dpi(tmp_path / "p001.png") == pytest.approx(300, abs=0.5)
+@pytest.mark.parametrize(
+    ("page", "paper"),
+    [
+        ((540, 763.9), (210, 297)),  # a picture of an A4 page, 100 pixels to the inch
+        ((814.3, 1152), (210, 297)),  # and one with more pixels
+        ((432, 559.4), (216, 279)),  # one of a Letter page
+        ((763.9, 540), (297, 210)),  # on its side
+        ((595, 842), (210, 297)),
+        ((420, 595), (148, 210)),  # an A5
+        ((842, 1191), (297, 420)),  # an A3 drawing
+        ((1684, 2384), (594, 841)),  # an A1 poster
+        ((226.8, 850.4), (80, 300)),  # a receipt
+        ((720, 540), (254, 190.5)),  # a slide
+    ],
+)
+def test_a_pdfs_page_is_the_paper_it_is_shaped_like_unless_it_is_a_real_size(
+    tmp_path: Path, page: tuple[float, float], paper: tuple[float, float]
+):
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument.new()
+    pdf.new_page(*page)
+    pdf.save(tmp_path / "page.pdf")
+    pdf.close()
+    (made,) = rasterise(tmp_path / "page.pdf", tmp_path / "pages")
+    dpi = pages.page_dpi(made.path)
+    size = made.width / dpi * 25.4, made.height / dpi * 25.4
+    assert size == pytest.approx(paper, rel=0.02)

@@ -34,6 +34,8 @@ WORD_FONTS = {"sans": "Arial", "serif": "Times New Roman"}
 DESCENT = 0.215
 LINE = 1.15  # a single line's height, as a share of the font's size
 MOST_TWIPS = 31680  # Word's largest page side, 22 inches
+A4, LETTER = (595.3, 841.9), (612.0, 792.0)  # points
+SAME_PAPER = 0.02  # how far off one of them a page's sides may be
 SLACK = 6.0  # points a frame is wider than its text, so a line never wraps
 LEAST_LINE = 0.95  # of the font's size: in a line set lower than this OnlyOffice cuts letters' tops
 SAME_EDGE = 3.0  # points two lines' edges may differ and still be aligned
@@ -116,11 +118,21 @@ def add_section(
     width, height = (px * 72 / dpi for px in size_px)
     shrink = min(1.0, MOST_TWIPS / 20 / max(width, height))
     section = out.sections[-1] if first else out.add_section(WD_SECTION.NEW_PAGE)
-    section.page_width, section.page_height = Pt(width * shrink), Pt(height * shrink)
+    section.page_width, section.page_height = map(Pt, _paper(width * shrink, height * shrink))
     for side in ("left", "right", "top", "bottom"):
         setattr(section, f"{side}_margin", Pt(margin))
     section.header_distance = section.footer_distance = Pt(0)
     return Scale(72 / dpi * shrink, shrink)
+
+
+def _paper(width: float, height: float) -> tuple[float, float]:
+    """A4 or Letter exactly for a page that is it but for a few millimetres, as a scan often is:
+    what is on it stays where it is."""
+    for short, long in (A4, LETTER):
+        for w, h in ((short, long), (long, short)):
+            if abs(width / w - 1) <= SAME_PAPER and abs(height / h - 1) <= SAME_PAPER:
+                return w, h
+    return width, height
 
 
 def _tight(paragraph: Paragraph, line: float) -> None:

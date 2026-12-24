@@ -27,7 +27,10 @@ The job goes through the whole document one phase at a time (`jobs.py`):
    which says how large the page is on paper: the PDF's, or an image's own. An image's is believed
    between 100 and 1200 dpi, and, when the image has the proportions of A4 or Letter, only if it
    comes out the size of a real sheet (A3 to A6, B5, Letter). Otherwise such an image is taken for
-   A4 or Letter, and any other for 300 dpi.
+   A4 or Letter, and any other for 300 dpi. A PDF's page is treated likewise, since one put
+   together from pictures has pages as large as their pixels make them: shaped like A4 or Letter
+   but no real sheet's size (A0 to A6, B5, Letter, ANSI C and E), it is taken for A4 or Letter.
+   Any other keeps the PDF's size.
 2. **Recognise.** The `ocr` model reads one page image at a time, scaled to the model's
    `max_side`, and returns Markdown with HTML tables; PaddleOCR-VL reads a page with its
    layout ([below](#reading-a-page-with-its-layout)). A page marked **Handwritten** goes to
@@ -359,6 +362,7 @@ blocks, only its own words).
 - A page read without its layout (by another OCR model, say) is running text on a page of its size.
   Of a paragraph or table that goes on from or to a printed page, it has only its own part
   (`export_docx/joined.py`).
+- A page within 2% of A4 or Letter is exactly that, with everything on it where it was.
 - A page larger than Word's 22 inches is made smaller, letters and all.
 
 `uv run python -m lectern.dev.layout_check <session's folder>` exports a session, prints it with
