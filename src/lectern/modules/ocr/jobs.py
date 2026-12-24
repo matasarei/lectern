@@ -34,8 +34,10 @@ from lectern.agent.turns import Channel
 from lectern.modules.ocr import store as ocr_store
 from lectern.modules.ocr.clean import CleanFailed, clean_page
 from lectern.modules.ocr.doubts import mark_unsure, unsure_words
+from lectern.modules.ocr.layout import LayoutFinder
 from lectern.modules.ocr.pages import NotAPageSource, rasterise
-from lectern.modules.ocr.recognise import RecogniseFailed, recognise
+from lectern.modules.ocr.recognise import RecogniseFailed
+from lectern.modules.ocr.spotting import read_page
 from lectern.projects.store import Project, ProjectStore
 from lectern.projects.tables import OcrPageRow, OcrSessionRow, SessionRow, iso, now
 from lectern.runners.base import RunnerError
@@ -89,9 +91,12 @@ class _Queued:
 
 
 class OcrJobs:
-    def __init__(self, runtime: ModelRuntime, projects: ProjectStore) -> None:
+    def __init__(
+        self, runtime: ModelRuntime, projects: ProjectStore, layout: LayoutFinder | None = None
+    ) -> None:
         self.runtime = runtime
         self.projects = projects
+        self.layout = layout  # finds tables and pictures on a page; None: pages are only read
         self._channels: dict[Key, Channel] = {}
         self._queue: collections.deque[_Queued] = collections.deque()
         self._current: Key | None = None
@@ -379,8 +384,12 @@ class OcrJobs:
         while True:
             ocr = await asyncio.to_thread(self._ocr_row, db, session_id)
             for phase in (self._rasterise, self._recognise, self._clean, self._assemble):
-                if not await phase(project, db, ocr):
-                    return
+                try:
+                    if not await phase(project, db, ocr):
+                        return
+                finally:
+                    if phase == self._recognise and self.layout is not None:
+                        await asyncio.to_thread(self.layout.release)
             # A page asked for once its phase had passed: the job goes round again for it.
             numbers = self._only_pages(key)
             if not await asyncio.to_thread(self._pages_waiting, db, session_id, numbers):
@@ -429,12 +438,14 @@ class OcrJobs:
                     self._publish(key, {"type": "page", **page_dict(marked)})
 
                 settings = entry.ocr
+                # Before the model is leased: looking at the page needs no GPU.
+                regions = None
+                if self.layout is not None and settings.spotting is not None:
+                    regions = await self.layout.find(image)
                 read = await self._leased_unless_paused(
                     key,
                     lease_key,
-                    functools.partial(
-                        recognise, image=image, prompt=settings.prompt, max_side=settings.max_side
-                    ),
+                    functools.partial(read_page, image=image, settings=settings, regions=regions),
                     on_leased=reading,
                 )
                 if read is None:  # paused while waiting for the model: this page wasn't read

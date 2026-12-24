@@ -782,9 +782,22 @@ async def _run_ocr_check(runtime, folder: Path, pages, models):  # noqa: ANN001,
     from lectern.dev.ocr_check import run_models
 
     try:
-        return await run_models(runtime, folder, pages, models, echo=typer.echo)
+        return await run_models(
+            runtime, folder, pages, models, echo=typer.echo, layout=_local_layout()
+        )
     finally:
         await runtime.stop_all()  # also on Ctrl+C: no llama-server is left running
+
+
+def _local_layout():  # noqa: ANN202
+    """The layout finder an OCR session uses; it finds nothing until its model is downloaded."""
+    from lectern.config import get_paths
+    from lectern.core.db import make_engine, make_sessionmaker
+    from lectern.downloads.manager import DownloadManager
+    from lectern.modules.ocr.layout import LayoutFinder
+
+    paths = get_paths()
+    return LayoutFinder(DownloadManager(paths.models, make_sessionmaker(make_engine(paths.app_db))))
 
 
 def _local_runtime():  # noqa: ANN202

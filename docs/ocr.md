@@ -25,7 +25,8 @@ The job goes through the whole document one phase at a time (`jobs.py`):
    An image is turned upright from its EXIF data, flattened to RGB or grey, and saved as a
    PNG; a multi-page TIFF gives a page per frame (`pages.py`).
 2. **Recognise.** The `ocr` model reads one page image at a time, scaled to the model's
-   `max_side`, and returns Markdown with HTML tables. A page marked **Handwritten** goes to
+   `max_side`, and returns Markdown with HTML tables; PaddleOCR-VL reads a page with its
+   layout ([below](#reading-a-page-with-its-layout)). A page marked **Handwritten** goes to
    `ocr.hand` instead. Where the runner returns token log-probabilities they are kept; a word
    with a token below −3.0 is marked unsure (`doubts.py`). A reading that ran into the token
    limit is flagged *cut off*; one where a run of 12 words appears twice is flagged *repeats
@@ -87,6 +88,29 @@ The model is leased a page at a time and given back between pages, so a chat can
 after the current page. Once the chat has been idle for two minutes the job takes it back.
 On a card where the OCR model and the cleanup model don't fit together that still means one
 swap per phase, not two per page ([Models and memory](models.md#leases-and-swapping)).
+
+### Reading a page with its layout
+
+An OCR model whose catalog entry has a `spotting` and a `table` prompt (PaddleOCR-VL) reads a
+page in parts (`spotting.py`), so that what is where on it is known:
+
+1. PP-DocLayoutV4 finds the page's tables, pictures and blocks of text (`layout.py`). It runs on
+   the CPU inside the Lectern process, in a fraction of a second a page, and is let go when the
+   pages are read. Its labels only choose how a region is read: they never drop text.
+2. The OCR model gives each line of the page with its four corners.
+3. Each table is cut out and read again, for its cells and the ones that span several columns or
+   rows. Every line inside the table is then given to its cell. A line that is no cell's, because
+   the table's reading missed it, is kept as text.
+
+The page's text is written from these in reading order (columns one after another, things side by
+side across), with tables as HTML, and goes to cleanup like any other reading. The lines, blocks
+and cells with their places, in the page image's pixels, are saved beside it as
+`pNNN.<model>.layout.json`.
+
+A page is read with the model's plain prompt, without places, when the layout model isn't on disk
+or fails, when the reading with places ran out of context, and when a line came without its place.
+The layout model comes with the OCR model: `ocr.start`'s card names it, and a session starts even
+if its download fails. Someone who can't download models isn't asked about it.
 
 ## Working on pages
 

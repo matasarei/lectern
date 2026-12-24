@@ -149,8 +149,14 @@ def save_reading(
         page = session.get(OcrPageRow, page_id)
         (folder / f"{page.key}.{model_id}.ocr.md").write_text(reading.text + "\n", encoding="utf-8")
         (folder / f"{page.key}.ocr.md").write_text(reading.text + "\n", encoding="utf-8")
-        detail = json.dumps(asdict(reading) | {"text": None}, ensure_ascii=False)
+        kept_apart = {"text": None, "layout": None}
+        detail = json.dumps(asdict(reading) | kept_apart, ensure_ascii=False)
         (folder / f"{page.key}.{model_id}.json").write_text(detail, encoding="utf-8")
+        places = folder / f"{page.key}.{model_id}.layout.json"
+        if reading.layout is None:
+            places.unlink(missing_ok=True)  # an earlier reading's: not this text's places
+        else:
+            places.write_text(json.dumps(reading.layout, ensure_ascii=False), encoding="utf-8")
         page.status = "done"
         page.reading += 1  # a new reading: its cleanup (M3a) is due again
         page.clean_status = "pending"

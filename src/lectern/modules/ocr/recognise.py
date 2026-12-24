@@ -3,6 +3,7 @@
 The page's 300 dpi image is scaled down to what the model can take (`max_side`, from the
 catalog), sent with the model's own prompt, and read back as Markdown with HTML tables. Token
 log-probabilities are kept when the runner gives them: M3 turns the unsure ones into doubts.
+A page read with its layout takes several such readings (lectern.modules.ocr.spotting).
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from pathlib import Path
 
 import httpx2
 
+# What ends a reply. With --special (runtime/wiring.py) it is there to be read.
+END = "</s>"
 RECOGNISE_TIMEOUT = 600.0  # a slow CPU-only machine can take minutes on a dense page
 # The whole reply wrapped in one code fence (```markdown … ```), which some models add.
 FENCED = re.compile(r"\A```[a-zA-Z]*\n(.*)\n```\s*\Z", re.S)
@@ -31,19 +34,21 @@ class PageText:
     completion_tokens: int | None
     seconds: float
     cut_off: bool  # the model ran out of context before it finished the page
+    layout: dict | None = None  # what is where on it (spotting.PageLayout), when that was read
 
 
 class RecogniseFailed(Exception):
     """The page wasn't read. The message says why, for the person."""
 
 
-def model_input(image: Path, max_side: int) -> bytes:
-    """The page as a PNG whose longer side is at most `max_side`."""
+def model_input(image: Path, max_side: int, part: tuple[int, int, int, int] | None = None) -> bytes:
+    """The page, or a part of it (left, top, right, bottom), as a PNG whose longer side is at
+    most `max_side`."""
     from PIL import Image
 
     with Image.open(image) as page:
         page.load()
-        scaled = page.copy()
+        scaled = page.copy() if part is None else page.crop(part)
     scaled.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     out = io.BytesIO()
     scaled.save(out, format="PNG")
@@ -54,6 +59,10 @@ async def recognise(
     client: httpx2.AsyncClient, image: Path, *, prompt: str, max_side: int
 ) -> PageText:
     png = await asyncio.to_thread(model_input, image, max_side)
+    return await recognise_png(client, png, prompt=prompt)
+
+
+async def recognise_png(client: httpx2.AsyncClient, png: bytes, *, prompt: str) -> PageText:
     url = "data:image/png;base64," + base64.b64encode(png).decode()
     body = {
         "messages": [
@@ -97,7 +106,7 @@ async def recognise(
 
 
 def _unwrap(text: str) -> str:
-    text = text.strip()
+    text = text.strip().removesuffix(END).strip()
     fenced = FENCED.match(text)
     return fenced.group(1).strip() if fenced else text
 
@@ -106,7 +115,7 @@ def _tokens(logprobs: object) -> list[tuple[str, float]] | None:
     if not isinstance(logprobs, dict) or not isinstance(logprobs.get("content"), list):
         return None
     try:
-        return [(t["token"], float(t["logprob"])) for t in logprobs["content"]]
+        return [(t["token"], float(t["logprob"])) for t in logprobs["content"] if t["token"] != END]
     except (KeyError, TypeError, ValueError):
         return None
 

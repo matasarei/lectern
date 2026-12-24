@@ -481,13 +481,13 @@ def test_pages_are_read_the_way_the_model_chosen_for_the_role_is_asked(
     fake = real.model_copy(update={"models": [*real.models, other]})
     monkeypatch.setattr(catalog, "load", lambda: fake)
     asked: list[tuple[str, int]] = []
-    recognise = jobs_module.recognise
+    read_page = jobs_module.read_page
 
-    async def recording(client, *, image, prompt, max_side):  # noqa: ANN001, ANN202
-        asked.append((prompt, max_side))
-        return await recognise(client, image=image, prompt=prompt, max_side=max_side)
+    async def recording(client, *, image, settings, regions):  # noqa: ANN001, ANN202
+        asked.append((settings.prompt, settings.max_side))
+        return await read_page(client, image=image, settings=settings, regions=regions)
 
-    monkeypatch.setattr(jobs_module, "recognise", recording)
+    monkeypatch.setattr(jobs_module, "read_page", recording)
     server = FakeServer()
     runtime, _ = _runtime(server)
     runtime.chosen_models = lambda: {"ocr": "other-ocr"}
@@ -1231,3 +1231,70 @@ def test_a_failed_session_with_pages_waiting_isnt_queued_again(store, tmp_path):
     assert _status(store, project, sid).status == "failed"
     assert server.requests == [] and runner.started == []
     assert not jobs.active((project.id, sid))
+
+
+class FakeLayout:
+    """Finds the same regions on every page; None as when its model isn't on disk."""
+
+    def __init__(self, regions=None) -> None:  # noqa: ANN001
+        self.regions = regions
+        self.looked: list[str] = []
+        self.released = 0
+
+    async def find(self, page: Path):  # noqa: ANN201
+        await asyncio.sleep(0)
+        self.looked.append(page.name)
+        return self.regions
+
+    def release(self) -> None:
+        self.released += 1
+
+
+def _read_with_ocr_model(store, tmp_path, answer, layout):  # noqa: ANN001, ANN202
+    """A one-page session read by the catalog's own OCR model, which gives places."""
+    server = FakeServer(answer=answer)
+    runtime, _ = _runtime(server)
+    runtime.chosen_models = lambda: {"ocr": "paddleocr-vl-1.6"}
+    project, sid = _session(store, tmp_path, pages=1)
+    jobs = OcrJobs(runtime, store, layout)
+
+    async def go() -> None:
+        await jobs.start(project, sid)
+        await jobs.idle()
+
+    asyncio.run(go())
+    assert _status(store, project, sid).status == "done"
+    pages = ocr_store.pages_dir(project.root, _status(store, project, sid))
+    return jobs, project, sid, pages
+
+
+def test_a_page_read_with_its_places_keeps_them_beside_its_text(store, tmp_path):
+    spotted = "Page one" + "".join(f"<|LOC_{n}|>" for n in (100, 100, 500, 100, 500, 120, 100, 120))
+    layout = FakeLayout([])
+    _, _, _, folder = _read_with_ocr_model(store, tmp_path, lambda model, n: spotted, layout)
+
+    assert (folder / "p001.ocr.md").read_text(encoding="utf-8").strip() == "Page one"
+    (places,) = folder.glob("p001.*.layout.json")
+    kept = json.loads(places.read_text(encoding="utf-8"))
+    assert [line["text"] for line in kept["lines"]] == ["Page one"]
+    (detail,) = [p for p in folder.glob("p001.*.json")
+                 if not p.name.endswith((".layout.json", ".clean.json"))]  # fmt: skip
+    assert json.loads(detail.read_text(encoding="utf-8"))["layout"] is None  # not kept twice
+    assert layout.looked == ["p001.png"] and layout.released >= 1  # not held through cleanup
+
+
+def test_a_page_read_again_without_places_drops_the_earlier_ones(store, tmp_path):
+    spotted = "Page one" + "".join(f"<|LOC_{n}|>" for n in (100, 100, 500, 100, 500, 120, 100, 120))
+    layout = FakeLayout([])
+    replies = lambda model, n: spotted if n == 1 else "Page one again"  # noqa: E731
+    jobs, project, sid, folder = _read_with_ocr_model(store, tmp_path, replies, layout)
+    assert len(list(folder.glob("p001.*.layout.json"))) == 1
+    layout.regions = None  # its model was removed
+
+    async def again() -> None:
+        await jobs.rerun(project, sid, 1, lease_key=None)
+        await jobs.idle()
+
+    asyncio.run(again())
+    assert (folder / "p001.ocr.md").read_text(encoding="utf-8").strip() == "Page one again"
+    assert list(folder.glob("p001.*.layout.json")) == []
