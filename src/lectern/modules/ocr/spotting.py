@@ -29,6 +29,7 @@ import httpx2
 from pydantic import BaseModel, Field
 
 from lectern.catalog.catalog import OcrSettings
+from lectern.documents.document import Style
 from lectern.modules.ocr.layout import Box, Kind, Region
 from lectern.modules.ocr.recognise import (
     END,
@@ -56,6 +57,10 @@ IN_TABLE = 0.7  # how alike a line and a cell must be for the line to be the cel
 class SpottedLine(BaseModel):
     text: str
     box: Box
+    # What modules/ocr/style.py measured on the scan; none on a page read before it did.
+    style: Style | None = None
+    baseline: float | None = None
+    match: float | None = None  # how like print it looks, from 0 to 1
 
 
 class TableCell(BaseModel):
@@ -65,6 +70,8 @@ class TableCell(BaseModel):
     col_span: int = 1
     text: str = ""
     lines: list[int] = Field(default_factory=list)  # the spotted lines it is, as in PagePart
+    fill: str | None = None  # measured, as the ruled sides are
+    borders: str = ""
 
 
 class PagePart(BaseModel):
@@ -75,6 +82,9 @@ class PagePart(BaseModel):
     box: Box
     lines: list[int] = Field(default_factory=list)
     cells: list[TableCell] = Field(default_factory=list)
+    fill: str | None = None  # the colour behind it, when that isn't the page's
+    columns: list[float] = Field(default_factory=list)  # a table's edges, one more than it has
+    rows: list[float] = Field(default_factory=list)
 
 
 class PageLayout(BaseModel):

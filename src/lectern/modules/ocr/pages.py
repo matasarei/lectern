@@ -18,6 +18,11 @@ MAX_PAGES = 1000
 # Pixels in one rendered page. A3 at 300 dpi is 17 M; a PDF page may be up to 200 × 200
 # inches (3.6 G pixels at 300 dpi), so a larger page is rendered at a lower resolution.
 MAX_PIXELS = 50_000_000
+# A scan's own resolution is believed between these. 72 and 96 are what programs write when they
+# don't know, and would make a page of a phone's photo a metre wide.
+SCAN_DPI = (100, 1200)
+PAPER = ((8.27, 11.69), (8.5, 11.0))  # A4 and Letter, in inches
+SAME_SHAPE = 0.02  # how far off a sheet's proportions an image of it may be
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"})
 
 
@@ -36,6 +41,27 @@ class NotAPageSource(Exception):
 
 def page_file(number: int) -> str:
     return f"p{number:03d}.png"
+
+
+def page_dpi(path: Path) -> float:
+    """A page image's resolution, which says how large the page is on paper."""
+    from PIL import Image
+
+    with Image.open(path) as image:
+        return _dpi(image.size, image.info.get("dpi"))
+
+
+def _dpi(size: tuple[int, int], stored: tuple[float, float] | None) -> float:
+    """What the file says, when that can be so; else what makes it a sheet of A4 or Letter, when
+    it has the shape of one; else a usual scan's."""
+    low, high = SCAN_DPI
+    if stored is not None and low <= stored[0] <= high and abs(stored[1] / stored[0] - 1) < 0.02:
+        return round(float(stored[0]), 1)
+    short, long = sorted(size)
+    for width, height in PAPER:
+        if abs(long / short / (height / width) - 1) <= SAME_SHAPE:
+            return round(long / height, 1)
+    return float(DPI)
 
 
 def rasterise(source: Path, out_dir: Path) -> list[PageImage]:
@@ -119,7 +145,8 @@ def _image_pages(source: Path, out_dir: Path) -> list[PageImage]:
             for number, frame in enumerate(ImageSequence.Iterator(image), start=1):
                 upright = _flatten(ImageOps.exif_transpose(frame))
                 path = out_dir / page_file(number)
-                upright.save(path)
+                dpi = _dpi(upright.size, frame.info.get("dpi"))
+                upright.save(path, dpi=(dpi, dpi))
                 pages.append(PageImage(number, path, upright.width, upright.height))
             return pages
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as exc:

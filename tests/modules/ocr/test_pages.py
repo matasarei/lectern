@@ -133,3 +133,33 @@ def test_an_oversized_pdf_page_is_rendered_smaller_not_at_any_size(tmp_path: Pat
     assert page.width * page.height <= 1_000_000 * 1.01
     with Image.open(page.path) as image:
         assert round(image.info["dpi"][0]) == 5  # 1,000 px across 200 inches
+
+
+@pytest.mark.parametrize(
+    ("size", "stored", "dpi"),
+    [
+        ((2480, 3508), 300, 300),  # what the scan says
+        ((1240, 1754), 72, 150),  # 72 is a program's guess: it has A4's shape
+        ((1700, 2200), None, 200),  # Letter's
+        ((2200, 1700), None, 200),  # and on its side
+        ((1000, 1000), None, 300),  # no sheet's
+        ((1000, 1000), 96, 300),
+    ],
+)
+def test_an_images_resolution_is_its_own_or_the_sheets_it_has_the_shape_of(
+    tmp_path: Path, size: tuple[int, int], stored: int | None, dpi: float
+):
+    source = tmp_path / "scan.png"
+    Image.new("L", size, 255).save(source, **({"dpi": (stored, stored)} if stored else {}))
+    (page,) = rasterise(source, tmp_path / "pages")
+    assert pages.page_dpi(page.path) == pytest.approx(dpi, abs=0.5)
+
+
+def test_a_page_saved_before_its_resolution_was_kept_gets_the_same_guess(tmp_path: Path):
+    Image.new("L", (1240, 1754), 255).save(tmp_path / "p001.png")
+    assert pages.page_dpi(tmp_path / "p001.png") == pytest.approx(150, abs=0.5)
+
+
+def test_a_fax_with_unlike_resolutions_is_guessed(tmp_path: Path):
+    Image.new("L", (1000, 1000), 255).save(tmp_path / "p001.png", dpi=(204, 98))
+    assert pages.page_dpi(tmp_path / "p001.png") == 300

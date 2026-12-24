@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from lectern.agent.tools import ToolContext, ToolError
+from lectern.documents import fonts as font_index
 from lectern.modules import ToolEnv, load_modules
 from lectern.modules.pdf_edit import embed
-from lectern.modules.pdf_edit import fonts as font_index
 from lectern.modules.pdf_edit.fonts import InstalledFonts
 from lectern.projects import files
 from lectern.projects.tables import ArtifactRow

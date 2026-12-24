@@ -21,10 +21,12 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import dataclasses
 import functools
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TypeVar
 
 import httpx2
@@ -35,9 +37,10 @@ from lectern.modules.ocr import store as ocr_store
 from lectern.modules.ocr.clean import CleanFailed, clean_page
 from lectern.modules.ocr.doubts import mark_unsure, unsure_words
 from lectern.modules.ocr.layout import LayoutFinder
-from lectern.modules.ocr.pages import NotAPageSource, rasterise
-from lectern.modules.ocr.recognise import RecogniseFailed
+from lectern.modules.ocr.pages import NotAPageSource, page_dpi, rasterise
+from lectern.modules.ocr.recognise import PageText, RecogniseFailed
 from lectern.modules.ocr.spotting import read_page
+from lectern.modules.ocr.style import measured
 from lectern.projects.store import Project, ProjectStore
 from lectern.projects.tables import OcrPageRow, OcrSessionRow, SessionRow, iso, now
 from lectern.runners.base import RunnerError
@@ -50,6 +53,13 @@ PAUSED = "Paused"
 log = logging.getLogger(__name__)
 T = TypeVar("T")
 Key = tuple[int, int]  # (project id, session id)
+
+
+def _measured(image: Path, reading: PageText) -> PageText:
+    """The reading with how its lines look, when it says where they are."""
+    if reading.layout is None:
+        return reading
+    return dataclasses.replace(reading, layout=measured(image, reading.layout, page_dpi(image)))
 
 
 class NotNow(Exception):
@@ -453,6 +463,7 @@ class OcrJobs:
                     self._publish(key, {"type": "page", **page_dict(page)})
                     continue  # the check at the top pauses
                 model_id, reading = read
+                reading = await asyncio.to_thread(_measured, image, reading)
             except (NotAvailable, RunnerError) as exc:
                 # The model can't be loaded: every page would fail the same way. The session
                 # stops, its pages stay to be read, and Resume tries again.

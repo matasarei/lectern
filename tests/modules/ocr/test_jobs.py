@@ -1277,6 +1277,7 @@ def test_a_page_read_with_its_places_keeps_them_beside_its_text(store, tmp_path)
     (places,) = folder.glob("p001.*.layout.json")
     kept = json.loads(places.read_text(encoding="utf-8"))
     assert [line["text"] for line in kept["lines"]] == ["Page one"]
+    assert kept["lines"][0]["style"]["size"] > 0  # measured on the page, once
     (detail,) = [p for p in folder.glob("p001.*.json")
                  if not p.name.endswith((".layout.json", ".clean.json"))]  # fmt: skip
     assert json.loads(detail.read_text(encoding="utf-8"))["layout"] is None  # not kept twice
