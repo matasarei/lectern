@@ -10,7 +10,6 @@ itself never runs LibreOffice, and Word may still lay the page out differently.
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +35,7 @@ DOCKERFILE = """FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \\
     libreoffice-writer-nogui fonts-liberation fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 """
+PDF_HYPHENS = "\x02\ufffe"  # how PDFium gives a hyphen that ends a line
 NEAR_MM = 3.0
 MM = 25.4 / 72  # of a point
 TIMEOUT = 300.0
@@ -73,8 +73,9 @@ def expected(doc: Document, page: PageInfo) -> list[Line]:
     return lines
 
 
-def words(pdf: Path) -> list[list[Line]]:
-    """Each page's words, with their places."""
+def letters(pdf: Path) -> list[list[Line]]:
+    """Each page's letters, with their places. Letters and not words: spaced-out print
+    ("T O T A L") has no words a PDF reader could tell."""
     import pypdfium2 as pdfium
 
     with PDFIUM_LOCK:
@@ -83,13 +84,14 @@ def words(pdf: Path) -> list[list[Line]]:
             pages = []
             for page in opened:
                 height, text_page = page.get_height(), page.get_textpage()
-                text = text_page.get_text_range()
                 found = []
-                for match in re.finditer(r"\S+", text):
-                    boxes = [text_page.get_charbox(i) for i in range(*match.span())]
-                    left, right = min(b[0] for b in boxes), max(b[2] for b in boxes)
-                    y = height - (min(b[1] for b in boxes) + max(b[3] for b in boxes)) / 2
-                    found.append(Line(match.group(), left, right, y))
+                for i, letter in enumerate(text_page.get_text_range()):
+                    if not letter.isspace():
+                        x0, y0, x1, y1 = text_page.get_charbox(i, loose=True)
+                        letter = "-" if letter in PDF_HYPHENS else letter
+                        found.append(Line(letter, x0, x1, height - (y0 + y1) / 2))
+                text_page.close()
+                page.close()
                 pages.append(found)
             return pages
         finally:
@@ -97,19 +99,19 @@ def words(pdf: Path) -> list[list[Line]]:
 
 
 def score(page: int, wanted: list[Line], got: list[Line]) -> PageScore:
-    """How far each line is from where it should be: its words' run in the PDF nearest to it.
-    A line that isn't there is a page away."""
+    """How far each line is from where it should be: the nearest place the PDF has its letters
+    in a row. A line that isn't there is a page away."""
     off = []
+    printed = "".join(letter.text for letter in got)
     for line in wanted:
-        parts = line.text.split()
-        best = 999.0
-        for i in range(len(got) - len(parts) + 1):
-            run = got[i : i + len(parts)]
-            if [w.text for w in run] != parts:
-                continue
+        text = "".join(line.text.split())
+        best, at = 999.0, printed.find(text)
+        while at >= 0:
+            run = got[at : at + len(text)]
             dx = (run[0].left + run[-1].right - line.left - line.right) / 2
-            dy = median(w.y for w in run) - line.y
+            dy = median(letter.y for letter in run) - line.y
             best = min(best, (dx**2 + dy**2) ** 0.5 * MM)
+            at = printed.find(text, at + 1)
         off.append((round(best, 2), line.text))
     return PageScore(page, sorted(off, reverse=True))
 
@@ -137,7 +139,7 @@ def check(folder: Path, out: Path) -> tuple[Document, list[PageScore], int]:
     exporter = DocxExporter()
     docx = out / "exact.docx"
     docx.write_bytes(exporter.export(doc, resolved_options(ExportOptions(), exporter)))
-    got = words(to_pdf(docx))
+    got = letters(to_pdf(docx))
     scores = [
         score(page.n, expected(doc, page), got[i] if i < len(got) else [])
         for i, page in enumerate(doc.pages)

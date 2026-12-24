@@ -250,7 +250,8 @@ def _picture(
     form = paragraph.paragraph_format
     form.space_before = form.space_after = Pt(0)
     form.line_spacing = 1.0
-    _frame(paragraph, x0, y0, x1 - x0, y1 - y0)
+    # LibreOffice cuts a picture off at the edge of a frame that is only just as wide.
+    _frame(paragraph, x0, y0, x1 - x0 + 2 * SLACK, y1 - y0)
     try:
         if folder is None or item.image is None:
             raise files.BadName("no picture kept")

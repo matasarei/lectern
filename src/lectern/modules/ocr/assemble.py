@@ -9,7 +9,9 @@
   to ("don't merge");
 - doubts get their ids, `d<page>.<n>` like the blocks' (so a page cleaned again never
   renumbers another page's doubts): cleanup's own, then unsure OCR words still in the text,
-  then a word one letter off the same word in lines repeated through the document.
+  then a word one letter off the same word in lines repeated through the document;
+- where the finished blocks' words stand on each page is added last (lectern.modules.ocr.place),
+  so it can't change a block or an id.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ from dataclasses import dataclass, field
 from lectern.documents.document import Block, Document, Doubt, PageInfo, Source
 from lectern.modules.ocr.clean import PAGE_NUMBER, CleanBlock, CleanedPage
 from lectern.modules.ocr.doubts import EDGE, ocr_doubts
+from lectern.modules.ocr.place import place_pages
+from lectern.modules.ocr.spotting import PageLayout
 
 DIGITS = re.compile(r"\d+")
 NO_MERGE = re.compile(r"\b(?:don'?t|do not|never)\s+merge\b|не\s+об['’]?єдну", re.I)
@@ -48,6 +52,8 @@ class PageInput:
     cleaned: CleanedPage | None = None
     failed: str | None = None  # why cleanup failed; the page gets a placeholder
     unsure: list[str] = field(default_factory=list)  # words the OCR model wasn't sure of
+    layout: PageLayout | None = None  # what is where on it, when it was read with its places
+    dpi: float | None = None
 
 
 def assemble(title: str, source: str, pages: list[PageInput], *, version: int = 1) -> Document:
@@ -71,18 +77,21 @@ def assemble(title: str, source: str, pages: list[PageInput], *, version: int = 
             size=p.size,
             note=p.note,
             failed=p.failed,
+            dpi=p.dpi,
             blocks=[b.id for b in per_page[p.n]]
             + [b.id for q in order if q < p.n for b in per_page[q] if p.n in (b.pages or [])],
         )
         for p in pages
     ]
-    return Document(
+    document = Document(
         title=title,
         version=version,
         source=Source(artifact=source, pages=len(pages)),
         pages=infos,
         blocks=[b for n in order for b in per_page[n]],
     )
+    place_pages(document, {p.n: p.layout for p in pages if p.layout is not None})
+    return document
 
 
 class _Counter:

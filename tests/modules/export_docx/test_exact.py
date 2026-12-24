@@ -250,13 +250,17 @@ def test_the_folder_is_given_when_read_and_never_written(tmp_path):
 
 
 def test_the_check_finds_a_line_that_moved_and_one_that_is_missing():
-    word = layout_check.Line
-    got = [word("Pay", 100, 120, 100), word("now", 130, 150, 100), word("Total", 100, 130, 300)]
-    page = layout_check.score(1, [word("Pay now", 100, 150, 100), word("Total", 100, 130, 272),
-                                  word("Gone", 1, 9, 1)], got)  # fmt: skip
+    line = layout_check.Line
+
+    def printed(text: str, x: float, y: float) -> list[layout_check.Line]:
+        return [line(letter, x + 10 * i, x + 10 * i + 10, y) for i, letter in enumerate(text)]
+
+    got = printed("Paynow", 100, 100) + printed("Total", 100, 300)
+    wanted = [line("Pay now", 100, 160, 100), line("Total", 100, 150, 272), line("Gone", 1, 9, 1)]
+    page = layout_check.score(1, wanted, got)
     assert page.near == 1
-    assert [text for _, text in page.off] == ["Gone", "Total", "Pay now"]
-    assert page.off[1][0] == pytest.approx(9.88, abs=0.01)
+    assert page.off[0] == (999.0, "Gone") and page.off[2] == (0.0, "Pay now")
+    assert page.off[1] == (pytest.approx(9.88, abs=0.01), "Total")
 
 
 @pytest.mark.sandbox
