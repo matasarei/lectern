@@ -545,7 +545,8 @@ export interface OcrSession {
   source_artifact_id: number;
   chat_id: number | null; // the chat that started it (ocr.start); none from the Files tab
   // The Document the session published (document.md is the artifact), once assembled.
-  document: { version: number; artifact_id: number; open_doubts: number } | null;
+  // has_layout: read with its pages' layout, so Word can have an exact copy.
+  document: { version: number; artifact_id: number; open_doubts: number; has_layout?: boolean } | null;
   updated_at: string;
   pages: OcrPage[];
 }

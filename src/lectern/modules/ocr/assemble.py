@@ -9,20 +9,26 @@
   to ("don't merge");
 - doubts get their ids, `d<page>.<n>` like the blocks' (so a page cleaned again never
   renumbers another page's doubts): cleanup's own, then unsure OCR words still in the text,
-  then a word one letter off the same word in lines repeated through the document.
+  then a word one letter off the same word in lines repeated through the document;
+- where the finished blocks' words stand on each page is added last (lectern.modules.ocr.place),
+  so it can't change a block or an id.
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from lectern.documents.document import Block, Document, Doubt, PageInfo, Source
 from lectern.modules.ocr.clean import PAGE_NUMBER, CleanBlock, CleanedPage
 from lectern.modules.ocr.doubts import EDGE, ocr_doubts
+from lectern.modules.ocr.place import place_pages
+from lectern.modules.ocr.spotting import PageLayout
+from lectern.modules.ocr.style import retext
 
 DIGITS = re.compile(r"\d+")
+PAGE_N_OF_TOTAL = re.compile(r"^([^\W\d_]*[а-яіїєґ][^\W\d_]*\.?\s*)(\d+)$", re.I)
 NO_MERGE = re.compile(r"\b(?:don'?t|do not|never)\s+merge\b|не\s+об['’]?єдну", re.I)
 SENTENCE_END = re.compile(r"[.!?:;…»\"')\]]\s*$")
 LEFT_MARK = re.compile(r"⟨([^⟨⟩]+)\?⟩")  # an unsure-word mark cleanup should have removed
@@ -48,9 +54,12 @@ class PageInput:
     cleaned: CleanedPage | None = None
     failed: str | None = None  # why cleanup failed; the page gets a placeholder
     unsure: list[str] = field(default_factory=list)  # words the OCR model wasn't sure of
+    layout: PageLayout | None = None  # what is where on it, when it was read with its places
+    dpi: float | None = None
 
 
 def assemble(title: str, source: str, pages: list[PageInput], *, version: int = 1) -> Document:
+    pages = _page_n_of_total(pages)
     counters = {p.n: _Counter(p.n) for p in pages}
     per_page: dict[int, list[Block]] = {}
     for page in pages:
@@ -71,18 +80,52 @@ def assemble(title: str, source: str, pages: list[PageInput], *, version: int = 
             size=p.size,
             note=p.note,
             failed=p.failed,
+            dpi=p.dpi,
             blocks=[b.id for b in per_page[p.n]]
             + [b.id for q in order if q < p.n for b in per_page[q] if p.n in (b.pages or [])],
         )
         for p in pages
     ]
-    return Document(
+    document = Document(
         title=title,
         version=version,
         source=Source(artifact=source, pages=len(pages)),
         pages=infos,
         blocks=[b for n in order for b in per_page[n]],
     )
+    place_pages(document, {p.n: p.layout for p in pages if p.layout is not None})
+    return document
+
+
+def _page_n_of_total(pages: list[PageInput]) -> list[PageInput]:
+    """Ukrainian "стор. 1 з 3" is read as "стор. 133": "з" looks like a 3. On one page that may be
+    page 133; when the pages in turn say 133, 233, 333 and there are 3 of them, it can't be."""
+
+    def meant(page: PageInput, text: str) -> str | None:
+        found = PAGE_N_OF_TOTAL.match(text.strip())
+        if found is None or found[2] != f"{page.n}3{len(pages)}":
+            return None
+        return f"{found[1]}{page.n} з {len(pages)}"
+
+    def fixed(page: PageInput) -> PageInput | None:
+        layout = page.layout.model_copy(deep=True) if page.layout else None
+        cleaned = page.cleaned.model_copy(deep=True) if page.cleaned else None
+        changed = False
+        for line in layout.lines if layout else []:
+            if text := meant(page, line.text):
+                others = {x.style.size for x in layout.lines if x is not line and x.style}
+                retext(line, text, sorted(others))
+                changed = True
+        asked = {doubt.block for doubt in cleaned.doubts} if cleaned else set()
+        for i, block in enumerate(cleaned.blocks if cleaned else []):
+            if i not in asked and (text := meant(page, block.text)):
+                block.text, changed = text, True
+        return replace(page, layout=layout, cleaned=cleaned) if changed else None
+
+    if len(pages) < 2:
+        return pages
+    done = {page.n: new for page in pages if (new := fixed(page)) is not None}
+    return [done.get(page.n, page) for page in pages] if len(done) > 1 else pages
 
 
 class _Counter:

@@ -32,6 +32,7 @@ class ExportRequest(BaseModel):
     format: str
     open_doubts: Literal["comment", "inline"] | None = None
     notes: Literal["omit", "comment"] = "omit"
+    layout: Literal["exact", "flow"] | None = None  # None: an exact copy where there can be one
     accept_loss: bool = False  # the person saw what the format loses and said go on
 
 
@@ -73,7 +74,9 @@ async def export(
         doc = await run_in_threadpool(load_for_export, project.root, row.path)
     except (ValueError, files.BadName) as exc:
         raise HTTPException(400, str(exc)) from None
-    opts = resolved_options(ExportOptions(open_doubts=body.open_doubts, notes=body.notes), exporter)
+    opts = resolved_options(
+        ExportOptions(open_doubts=body.open_doubts, notes=body.notes, layout=body.layout), exporter
+    )
     missing = lost(doc, opts, exporter)
     if missing and not body.accept_loss:
         return JSONResponse(

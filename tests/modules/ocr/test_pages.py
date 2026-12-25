@@ -133,3 +133,66 @@ def test_an_oversized_pdf_page_is_rendered_smaller_not_at_any_size(tmp_path: Pat
     assert page.width * page.height <= 1_000_000 * 1.01
     with Image.open(page.path) as image:
         assert round(image.info["dpi"][0]) == 5  # 1,000 px across 200 inches
+
+
+@pytest.mark.parametrize(
+    ("size", "stored", "dpi"),
+    [
+        ((2480, 3508), 300, 300),  # what the scan says
+        ((1748, 2480), 300, 300),  # an A5
+        ((1500, 2122), 300, 181.5),  # a converter's: no sheet is 127 × 180 mm
+        ((900, 2000), 200, 200),  # a receipt
+        ((1240, 1754), 72, 150),  # 72 is a program's guess: it has A4's shape
+        ((1700, 2200), None, 200),  # Letter's
+        ((2200, 1700), None, 200),  # and on its side
+        ((1000, 1000), None, 300),  # no sheet's
+        ((1000, 1000), 96, 300),
+    ],
+)
+def test_an_images_resolution_is_its_own_or_the_sheets_it_has_the_shape_of(
+    tmp_path: Path, size: tuple[int, int], stored: int | None, dpi: float
+):
+    source = tmp_path / "scan.png"
+    Image.new("L", size, 255).save(source, **({"dpi": (stored, stored)} if stored else {}))
+    (page,) = rasterise(source, tmp_path / "pages")
+    assert pages.page_dpi(page.path) == pytest.approx(dpi, abs=0.5)
+
+
+def test_a_page_saved_before_its_resolution_was_kept_gets_the_same_guess(tmp_path: Path):
+    Image.new("L", (1240, 1754), 255).save(tmp_path / "p001.png")
+    assert pages.page_dpi(tmp_path / "p001.png") == pytest.approx(150, abs=0.5)
+
+
+def test_a_fax_with_unlike_resolutions_is_guessed(tmp_path: Path):
+    Image.new("L", (1000, 1000), 255).save(tmp_path / "p001.png", dpi=(204, 98))
+    assert pages.page_dpi(tmp_path / "p001.png") == 300
+
+
+@pytest.mark.parametrize(
+    ("page", "paper"),
+    [
+        ((540, 763.9), (210, 297)),  # a picture of an A4 page, 100 pixels to the inch
+        ((814.3, 1152), (210, 297)),  # and one with more pixels
+        ((432, 559.4), (216, 279)),  # one of a Letter page
+        ((763.9, 540), (297, 210)),  # on its side
+        ((595, 842), (210, 297)),
+        ((420, 595), (148, 210)),  # an A5
+        ((842, 1191), (297, 420)),  # an A3 drawing
+        ((1684, 2384), (594, 841)),  # an A1 poster
+        ((226.8, 850.4), (80, 300)),  # a receipt
+        ((720, 540), (254, 190.5)),  # a slide
+    ],
+)
+def test_a_pdfs_page_is_the_paper_it_is_shaped_like_unless_it_is_a_real_size(
+    tmp_path: Path, page: tuple[float, float], paper: tuple[float, float]
+):
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument.new()
+    pdf.new_page(*page)
+    pdf.save(tmp_path / "page.pdf")
+    pdf.close()
+    (made,) = rasterise(tmp_path / "page.pdf", tmp_path / "pages")
+    dpi = pages.page_dpi(made.path)
+    size = made.width / dpi * 25.4, made.height / dpi * 25.4
+    assert size == pytest.approx(paper, rel=0.02)

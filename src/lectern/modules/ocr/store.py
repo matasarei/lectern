@@ -16,6 +16,7 @@ import threading
 import weakref
 from dataclasses import asdict
 from pathlib import Path
+from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -24,9 +25,11 @@ from lectern.documents.document import Document, covers_block, render_markdown
 from lectern.modules.ocr.assemble import PageInput, assemble
 from lectern.modules.ocr.clean import CleanedPage
 from lectern.modules.ocr.doubts import unsure_words
-from lectern.modules.ocr.pages import IMAGE_SUFFIXES, PageImage, page_file
+from lectern.modules.ocr.pages import IMAGE_SUFFIXES, PageImage, page_dpi, page_file
+from lectern.modules.ocr.place import cut_pictures
 from lectern.modules.ocr.recognise import PageText
 from lectern.modules.ocr.review import Decision, apply_decisions, doubt_page, match_decisions
+from lectern.modules.ocr.spotting import PageLayout
 from lectern.modules.ocr.text import looped
 from lectern.projects import files, search
 from lectern.projects.tables import (
@@ -245,6 +248,10 @@ def assembly_inputs(root: Path, db: sessionmaker[Session], ocr: OcrSessionRow) -
             cleaned = CleanedPage.model_validate_json(clean_file.read_text(encoding="utf-8"))
         else:
             failed = page.clean_error or "the page wasn't cleaned"
+        places = folder / f"{page.key}.{page.model_id}.layout.json"
+        layout = None
+        if page.status == "done" and places.is_file():
+            layout = PageLayout.model_validate_json(places.read_text(encoding="utf-8"))
         inputs.append(
             PageInput(
                 n=page.number,
@@ -254,6 +261,8 @@ def assembly_inputs(root: Path, db: sessionmaker[Session], ocr: OcrSessionRow) -
                 cleaned=cleaned,
                 failed=failed,
                 unsure=unsure_words(page_tokens(root, ocr, page)),
+                layout=layout,
+                dpi=page_dpi(folder / page_file(page.number)) if layout else None,
             )
         )
     return inputs
@@ -300,25 +309,35 @@ def load_document(root: Path, ocr: OcrSessionRow) -> Document | None:
 
 def open_doubt_count(root: Path, ocr: OcrSessionRow) -> int:
     """How many of the Document's questions are open."""
-    return document_counts(root, ocr)[0]
+    return document_counts(root, ocr).open_doubts
 
 
-def document_counts(root: Path, ocr: OcrSessionRow) -> tuple[int, int]:
-    """The Document's open questions and its image regions (figures). The session is read on
+class DocumentCounts(NamedTuple):
+    open_doubts: int = 0
+    figures: int = 0  # its image regions
+    has_layout: bool = False  # Word can have an exact copy of its pages
+
+
+def document_counts(root: Path, ocr: OcrSessionRow) -> DocumentCounts:
+    """What is shown of the Document without reading it whole. The session is read on
     every event the tab gets, and Overview on every visit, so the counts are kept until
     document.json changes."""
     path = files.inside(root, ocr.folder) / DOCUMENT_JSON
     try:
         stat = path.stat()
     except FileNotFoundError:
-        return 0, 0
+        return DocumentCounts()
     return _document_counts(str(path), stat.st_mtime_ns, stat.st_size)
 
 
 @functools.lru_cache(maxsize=64)
-def _document_counts(path: str, _mtime_ns: int, _size: int) -> tuple[int, int]:
+def _document_counts(path: str, _mtime_ns: int, _size: int) -> DocumentCounts:
     document = Document.from_json(Path(path).read_text(encoding="utf-8"))
-    return len(document.open_doubts()), sum(b.type == "figure" for b in document.blocks)
+    return DocumentCounts(
+        len(document.open_doubts()),
+        sum(b.type == "figure" for b in document.blocks),
+        document.has_layout(),
+    )
 
 
 # --- review: the person's decisions on the Document's doubts (M3b) --------------------------
@@ -382,6 +401,7 @@ def redo_document(
             assembly_inputs(root, db, ocr),
             version=ocr.document_version + 1,
         )
+        cut_pictures(files.inside(root, ocr.folder), document)
         document, unplaced = apply_decisions(document, decisions(db, session_id))
         return publish_document(root, db, session_id, owner_id, document), unplaced
 

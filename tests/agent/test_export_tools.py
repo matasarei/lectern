@@ -12,7 +12,7 @@ from lectern.modules import load_modules, module_exporters
 from lectern.projects.files import Origin
 from lectern.projects.tables import ArtifactRow
 
-from ..documents.fixtures import lease
+from ..documents.fixtures import lease, placed_lease
 from .conftest import add_file
 
 LETTER = "# Відповідь\n\n| Місяць | Сума |\n|---|---|\n| березень | 250,00 |\n"
@@ -213,3 +213,18 @@ def test_another_owners_ocr_session_is_not_named(ctx):
     with pytest.raises(ToolError) as refused:
         _call(run, ctx, name="theirs.jpg", format="docx")
     assert '"theirs/"' not in str(refused.value) and "reads it" not in str(refused.value)
+
+
+def test_a_scan_becomes_an_exact_copy_unless_running_text_is_asked_for(ctx):
+    _, run = _tools()
+    _session_document(ctx)
+    path = ctx.project.root / "Lease 1998" / "document.json"
+    path.write_text(placed_lease().to_json(), encoding="utf-8")
+
+    exact = _call(run, ctx, name="Lease 1998/", format="docx")
+    flow = _call(run, ctx, name="Lease 1998/", format="docx", layout="flow")
+    odt = _call(run, ctx, name="Lease 1998/", format="odt")
+
+    assert "An exact copy of the pages" in exact.text and "layout=flow" in exact.text
+    assert "Running text" in flow.text
+    assert "exact copy" not in odt.text and "Running text" not in odt.text

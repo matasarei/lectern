@@ -7,7 +7,7 @@ exporter's output (docs/ocr.md, "Exports"). It declares what it can represent
   an inline mark (⟦1? → 10 · 15 · 18⟧) otherwise. It is never written as one of its
   candidates: a guess is not a fact;
 - an answered question is its value;
-- a figure is "[Image 1: stamp, page 3]" until images are cut out of scans;
+- a figure is "[Image 1: stamp, page 3]"; only an exact copy (`layout`) has the picture;
 - page notes are left out unless asked for; then they are comments, or quoted paragraphs.
 """
 
@@ -31,7 +31,7 @@ from lectern.projects.text import (
     read_document,
 )
 
-CAPABILITIES = ("tables", "comments", "figures")
+CAPABILITIES = ("tables", "comments", "figures", "layout")
 DOCUMENT_JSON = "document.json"
 DOCUMENT_MD = "document.md"
 
@@ -41,6 +41,9 @@ class ExportOptions(BaseModel):
 
     open_doubts: Literal["comment", "inline"] | None = None  # None: comment where possible
     notes: Literal["omit", "comment"] = "omit"
+    # "exact": every page as it was printed; "flow": running text. None: exact where the
+    # format can and the document was read with its layout.
+    layout: Literal["exact", "flow"] | None = None
 
 
 @runtime_checkable
@@ -71,6 +74,10 @@ def lost(doc: Document, opts: ExportOptions, exporter: Exporter) -> list[str]:
             missing.append("comments: the open questions become inline marks")
         if opts.notes == "comment" and any(p.note.strip() for p in doc.pages):
             missing.append("comments: the page notes become paragraphs")
+    if opts.layout == "exact" and "layout" not in exporter.capabilities:
+        missing.append("places on a page: the text flows instead")
+    elif opts.layout == "exact" and not doc.has_layout():
+        missing.append("places on its pages, as it was read without them: the text flows instead")
     return missing
 
 
@@ -176,7 +183,9 @@ def load_for_export(root: Path, path: str) -> Document:
     target = files.inside(root, path)
     name = Path(path)
     if name.name == DOCUMENT_MD and (target.parent / DOCUMENT_JSON).is_file():
-        return Document.from_json((target.parent / DOCUMENT_JSON).read_text(encoding="utf-8"))
+        doc = Document.from_json((target.parent / DOCUMENT_JSON).read_text(encoding="utf-8"))
+        doc.root = target.parent
+        return doc
     suffix = name.suffix.lower()
     if suffix in (".md", ".markdown", ".txt") and target.is_file():
         text = target.read_text(encoding="utf-8", errors="replace")

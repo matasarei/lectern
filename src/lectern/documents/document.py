@@ -6,13 +6,16 @@ with their candidate readings. `document.md` is made from it for the chat to rea
 starts with an anchor the chat can cite (`{#b3.2 p=3}`), tables stay tables, and open doubts
 are marked inline (`⟦1? | open | 10 · 15 · 18⟧`) so a guess is never read as fact.
 
-Positions on the page (`bbox`) are always null until a layout model finds them; a figure is
-kept only when the text names it, and shows as a placeholder.
+Where things stand on a page is kept apart from the blocks, in `PageInfo.placed`: the page as
+it was printed, for a Word file that looks like the scan. Blocks can't say that, as they leave
+running headers out and join what a page break cut in two. A page read without its layout has
+none. A block's own `bbox` is always null.
 """
 
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 SCHEMA = "lectern.document/1"
 BlockType = Literal["heading", "paragraph", "table", "list", "signature", "stamp", "figure"]
 DOUBT_MARK = re.compile(r"\{(d\d+(?:\.\d+)?)\}")  # where a doubt sits: {d3.1}
+DOUBT_PAGE = re.compile(r"^d(\d+)\.")
 
 
 class Doubt(BaseModel):
@@ -39,12 +43,58 @@ class Block(BaseModel):
     type: BlockType
     page: int
     pages: list[int] | None = None  # every page it spans, when it continues onto the next
-    bbox: list[int] | None = None  # no layout model yet: always null
+    bbox: list[int] | None = None  # always null: a page's places are PageInfo.placed
     level: int | None = None  # headings: 1-3
     text: str = ""  # {d1} marks a doubt
     rows: list[list[str]] | None = None  # tables; the first row is the header
     label: str | None = None  # figures and stamps: "stamp", "signature", "photo"
     doubts: list[Doubt] = Field(default_factory=list)
+
+
+Box = tuple[float, float, float, float]  # left, top, right, bottom, in the page image's pixels
+
+
+class Style(BaseModel):
+    """How a printed line is set. The font is the nearest of two everyone has."""
+
+    font: Literal["sans", "serif"] = "sans"
+    size: float = 11.0  # points
+    bold: bool = False
+    italic: bool = False
+    color: str | None = None  # "1F4E79"; None is black
+    spacing: float = 0.0  # points between letters, so that the line is as wide as printed
+
+
+class PlacedLine(BaseModel):
+    text: str  # {d1} marks a doubt, which is kept in its block
+    bbox: Box
+    baseline: float | None = None
+    style: Style = Field(default_factory=Style)
+    block: str | None = None  # the block it is part of; None for a running header
+
+
+class PlacedCell(BaseModel):
+    row: int
+    col: int
+    row_span: int = 1
+    col_span: int = 1
+    lines: list[PlacedLine] = Field(default_factory=list)
+    fill: str | None = None
+    borders: str = ""  # the ruled sides, of "tlbr"
+
+
+class Placed(BaseModel):
+    """A block of text, a table or a picture where it stands on its page."""
+
+    kind: Literal["text", "table", "picture"]
+    bbox: Box
+    lines: list[PlacedLine] = Field(default_factory=list)
+    fill: str | None = None
+    cells: list[PlacedCell] = Field(default_factory=list)
+    columns: list[float] = Field(default_factory=list)  # a table's edges: one more than it has
+    rows: list[float] = Field(default_factory=list)
+    image: str | None = None  # a picture's file, relative to the document's folder
+    alt: str = ""  # what a picture says or is
 
 
 class PageInfo(BaseModel):
@@ -54,6 +104,8 @@ class PageInfo(BaseModel):
     note: str = ""
     blocks: list[str] = Field(default_factory=list)
     failed: str | None = None  # why the page couldn't be cleaned
+    dpi: float | None = None  # the image's, which gives the page its size on paper
+    placed: list[Placed] | None = None  # None: the page was read without its layout
 
 
 class Source(BaseModel):
@@ -70,16 +122,29 @@ class Document(BaseModel):
     source: Source
     pages: list[PageInfo] = Field(default_factory=list)
     blocks: list[Block] = Field(default_factory=list)
+    # The document's folder, for an exporter to open its pictures. Never in the file.
+    root: Path | None = Field(default=None, exclude=True)
 
     def to_json(self) -> str:
         return self.model_dump_json(by_alias=True, indent=1)
 
     @classmethod
     def from_json(cls, text: str) -> Document:
-        return cls.model_validate_json(text)
+        doc = cls.model_validate_json(text)
+        doc.root = None  # the reader's to say, whatever a file holds
+        return doc
+
+    def has_layout(self) -> bool:
+        return any(page.placed is not None for page in self.pages)
 
     def open_doubts(self) -> list[Doubt]:
         return [d for b in self.blocks for d in b.doubts if d.status == "open"]
+
+
+def doubt_page(doubt: Doubt) -> int | None:
+    """The page a doubt came from: its id says so (d3.1), whatever block it ended up in."""
+    match = DOUBT_PAGE.match(doubt.id)
+    return int(match.group(1)) if match else None
 
 
 def covers_block(block: Block, doubt_id: str) -> bool:

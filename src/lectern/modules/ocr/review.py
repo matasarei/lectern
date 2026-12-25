@@ -10,13 +10,11 @@ never moved to some other doubt.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
-from lectern.documents.document import Document, Doubt, covers_block
+from lectern.documents.document import Document, Doubt, covers_block, doubt_page
 
 RESOLVED_BY = "person"
-DOUBT_PAGE = re.compile(r"^d(\d+)\.")
 
 
 @dataclass(frozen=True)
@@ -27,12 +25,6 @@ class Decision:
     value: str  # the reading chosen; "" when the block was removed
     action: str  # "accept" | "edit" | "keep" | "remove"
     id: int | None = None  # its row in ocr_decisions
-
-
-def doubt_page(doubt: Doubt) -> int | None:
-    """The page a doubt came from: its id says so (d3.1), whatever block it ended up in."""
-    match = DOUBT_PAGE.match(doubt.id)
-    return int(match.group(1)) if match else None
 
 
 def match_decisions(

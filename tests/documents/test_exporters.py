@@ -14,12 +14,12 @@ from dataclasses import dataclass, field
 import pytest
 from markdown_it import MarkdownIt
 
-from lectern.documents.document import Doubt
+from lectern.documents.document import Document, Doubt
 from lectern.documents.export import Exporter, ExportOptions, resolved_options
 from lectern.documents.from_text import parse_markdown
 from lectern.modules import load_modules, module_exporters
 
-from .fixtures import lease
+from .fixtures import lease, placed_lease
 
 
 @dataclass
@@ -107,10 +107,10 @@ def _formats() -> list[str]:
     return [e.format for e in _exporters()]
 
 
-def _export(fmt: str, **opts: str) -> tuple[Exporter, Read]:
+def _export(fmt: str, doc: Document | None = None, **opts: str) -> tuple[Exporter, Read]:
     (exporter,) = [e for e in _exporters() if e.format == fmt]
     options = resolved_options(ExportOptions(**opts), exporter)
-    data = exporter.export(lease(), options)
+    data = exporter.export(doc or lease(), options)
     assert isinstance(data, bytes) and data
     return exporter, READERS[fmt](data)
 
@@ -213,3 +213,29 @@ def test_a_markdown_export_read_back_keeps_a_paragraphs_lines():
     data = exporter.export(doc, resolved_options(ExportOptions(), exporter))
     back = [b.text for b in parse_markdown("x", data.decode()).blocks if "Orendar" in b.text]
     assert back == ["Orendar: Ivan Petrenko\nvul. Khreshchatyk 1\nKyiv 01001"]
+
+
+# --- a document read with its pages' layout -----------------------------------------------------
+
+
+@pytest.mark.parametrize("fmt", ["md", "odt"])
+def test_a_format_without_places_prints_the_same_with_them(fmt):
+    assert _export(fmt, placed_lease())[1] == _export(fmt)[1]
+
+
+def test_running_text_in_word_is_the_same_with_places_and_without():
+    assert _export("docx", placed_lease(), layout="flow")[1] == _export("docx")[1]
+
+
+def test_an_exact_copy_has_each_pages_own_part_of_the_table_answers_and_comments():
+    _, read = _export("docx", placed_lease(), notes="comment")
+    assert read.tables == [
+        [["Період", "Сума, грн"], ["березень 1998", "250,00"]],
+        [["квітень 1998", "250,00"], ["Разом", "750,00"]],
+    ]
+    assert read.body.count("Договір оренди № 7") == 2  # the running header, on both pages
+    assert "2?0,00" not in read.body and "{d" not in read.body
+    assert "[Image: stamp]" in read.body  # its file isn't here
+    (note,) = [c for c in read.comments if "landlord" in c]
+    (question,) = [c for c in read.comments if c != note]
+    assert "10 · 15 · 18" in question and "1?" in read.body

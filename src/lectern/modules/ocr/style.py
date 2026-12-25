@@ -1,0 +1,633 @@
+"""How a scanned page is set, measured on its image: each line's font, size, weight, slant and
+colour, and each table's column and row edges, ruled lines and shading. No model: the OCR
+model gives a line's words and place, and this looks at its ink.
+
+A line is written again in each candidate font at the size that gives the width it has on the
+page, and laid over the scan: the font whose letters cover it best is the line's. One line says
+little about a font (a short number fits several), so the family is the page's, by the votes of
+its lines. A page in some other font matches none of them well; there the weight is told by how
+thick the strokes are. The candidates are Arial and Times New Roman, which every Word has, or
+Liberation's, which are the same widths. A computer with neither gives the size from the line's
+height.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections import Counter
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from statistics import median
+from typing import TYPE_CHECKING, Literal
+
+from lectern.documents.document import Style
+from lectern.documents.fonts import InstalledFonts, installed
+from lectern.modules.ocr.layout import Box
+
+if TYPE_CHECKING:
+    import numpy as np
+
+    from lectern.modules.ocr.spotting import PageLayout, PagePart, SpottedLine
+
+log = logging.getLogger(__name__)
+
+Family = Literal["sans", "serif"]
+Face = tuple[Family, bool, bool]  # family, bold, italic
+FACES: dict[Face, tuple[str, ...]] = {  # PostScript names, the first installed is used
+    ("sans", False, False): ("ArialMT", "LiberationSans"),
+    ("sans", True, False): ("Arial-BoldMT", "LiberationSans-Bold"),
+    ("sans", False, True): ("Arial-ItalicMT", "LiberationSans-Italic"),
+    ("serif", False, False): ("TimesNewRomanPSMT", "LiberationSerif"),
+    ("serif", True, False): ("TimesNewRomanPS-BoldMT", "LiberationSerif-Bold"),
+    ("serif", False, True): ("TimesNewRomanPS-ItalicMT", "LiberationSerif-Italic"),
+}
+DRAWN = 100  # the size, in pixels, a font's widths are taken at
+# With no font to draw a line in: its ink's height as a share of its size, from a capital's top
+# to the baseline, and what these letters hang under it.
+TALL = 0.72
+HANGING = 0.21
+HANGS = re.compile(r"[gjpqyQцщруфЦЩ,;()\[\]{}|$/]")
+SAME_SIZE = 0.06  # sizes this near each other are one size, read off two ways
+# Measured on pages whose bold lines are known (an invoice in Arial, one in another sans, a lease
+# without any): in a font we have, a bold line's match is this much better in bold...
+BOLDER = 0.055
+KNOWN_FONT = 0.7  # ...which a page is in when its lines match this well (their median)
+# ...and its strokes are at least this far from the regular font's towards the bold one's.
+THICKER = 0.3
+SLANTED = 0.1  # italic has to match this much better
+SOLID = 0.1  # in a font we don't have, a bold line's ink is this far towards the bold font's too
+BLANK = re.compile(r"_{2,}")  # a blank to fill in, which OCR reads at any length
+SHORT = 3  # letters: too few to tell a weight or a size by the width
+# Pixels of a line's height too faint to be seen as ink on a scan: the round top and foot of an
+# "O", which stand out a little from the other letters. Drawn large, a font shows them.
+THIN_EDGE = 0.5
+MOST_SPACING = 3.0  # points between letters; more is another font, not spacing
+SIZES = (4.0, 144.0)
+TINT = 8  # a background this far from the page's (of 255) is a fill
+EDGE = 3  # pixels: a block of text's fill is seen along its edges, its letters fill the rest
+RULE_DARKER = 25  # a ruled line is this much darker than what is on both its sides
+DARK = 60  # ink with every channel under this is black
+
+
+@dataclass
+class _Ink:
+    """A line's letters cut out of the page: how dark each pixel is, from 0 to 1."""
+
+    dark: np.ndarray
+    top: int  # on the page
+    left: int
+    colour: str | None
+    amount: float  # of ink, in black pixels: blur spreads it but doesn't change it
+
+
+def measured(page: Path, layout: dict, dpi: float) -> dict:
+    """`layout` (a PageLayout as it is saved) with how its lines and tables look. A page that
+    can't be measured keeps its places: the sizes are then told from its lines' heights."""
+    from lectern.modules.ocr.spotting import PageLayout
+
+    places = PageLayout.model_validate(layout)
+    try:
+        measure(page, places, dpi)
+    except (OSError, ValueError) as exc:
+        log.warning("A page's fonts couldn't be measured: %s", exc)
+        return layout
+    return places.model_dump(mode="json")
+
+
+def measure(
+    page: Path, layout: PageLayout, dpi: float, fonts: InstalledFonts | None = None
+) -> None:
+    """Fill in what `layout` says of how its lines and tables look."""
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(page) as image:
+        pixels = np.asarray(image.convert("RGB"))
+    paths = _font_files(fonts or installed())
+    try:
+        _measure(pixels, layout, dpi, paths)
+    finally:
+        _drawn.cache_clear()  # pictures of this page's words: megabytes, and of no use to others
+
+
+def _measure(
+    pixels: np.ndarray, layout: PageLayout, dpi: float, paths: dict[Face, tuple[str, int]]
+) -> None:
+    paper = _median_colour(pixels[:: max(1, len(pixels) // 200), ::7])
+    _measure_lines(pixels, layout, dpi, paths)
+    for part in layout.parts:
+        if part.kind == "table":
+            _measure_table(pixels, layout, part, paper)
+        elif part.kind == "text":
+            part.fill = _fill(pixels, part.box, paper, edge=EDGE)
+
+
+def _font_files(fonts: InstalledFonts) -> dict[Face, tuple[str, int]]:
+    found = {}
+    for face, names in FACES.items():
+        hit = next((f for name in names if (f := fonts.find(name)) is not None), None)
+        if hit is not None:
+            found[face] = (str(hit.path), hit.index)
+    return found
+
+
+@lru_cache(maxsize=256)
+def _font(path: str, index: int, size: float):  # noqa: ANN202
+    from PIL import ImageFont
+
+    return ImageFont.truetype(path, size, index=index)
+
+
+# --- lines -----------------------------------------------------------------------------------
+
+
+@dataclass
+class _Fit:
+    """A line written in one font at the width it has on the page."""
+
+    match: float  # how much of the line's ink the letters cover, from 0 to 1
+    by_width: float  # the size, in points, that gives its width
+    by_height: float  # and the one that gives its height
+    strokes: float  # how thick the font's strokes are, as a share of its letters' height
+    scanned: float  # and the scan's
+    amount: float  # the font's ink, in black pixels, at the line's size
+    inked: float  # and the scan's
+
+
+def _measure_lines(
+    pixels: np.ndarray, layout: PageLayout, dpi: float, paths: dict[Face, tuple[str, int]]
+) -> None:
+    inks: dict[int, _Ink] = {}
+    fits: dict[int, dict[Face, _Fit]] = {}
+    for n, line in enumerate(layout.lines):
+        ink = _ink(pixels, line.box)
+        if ink is None:
+            line.style = plain_style(line, dpi)
+            continue
+        inks[n] = ink
+        line.text = _with_blanks(line.text, ink, paths)
+        fits[n] = {
+            face: fit
+            for face, path in paths.items()
+            if (fit := _fit(ink, line.text, *path, dpi)) is not None
+        }
+        if fits[n]:
+            line.match = round(max(fit.match for fit in fits[n].values()), 3)
+    family = _family(layout, fits)
+    faces = _faces(layout, fits, family)
+    sizes = {n: _size(inks[n], fits[n].get(faces[n]), layout.lines[n], dpi) for n in inks}
+    common = _common_sizes(sizes, layout)
+    for n, ink in inks.items():
+        line = layout.lines[n]
+        size = min(common, key=lambda s: abs(s - sizes[n]))
+        # A letter or two is measured by the pixel: less has to agree for it to be a usual size.
+        near = SAME_SIZE * (2 if len(line.text) < SHORT else 1)
+        size = size if abs(size / sizes[n] - 1) <= near else round(sizes[n] * 2) / 2
+        _, bold, italic = faces[n]
+        line.style = Style(font=family, size=size, bold=bold, italic=italic, color=ink.colour)
+        line.baseline = float(ink.top + ink.dark.shape[0])
+        if faces[n] in fits[n]:
+            _set_width(line, ink, paths[faces[n]], dpi)
+
+
+def _ink(pixels: np.ndarray, box: Box) -> _Ink | None:
+    """The letters inside a box: what stands out from the colour most of it has, light on dark
+    as well as dark on light."""
+    import numpy as np
+
+    height, width = pixels.shape[:2]
+    x0, y0 = max(0, int(box[0]) - 4), max(0, int(box[1]) - 3)
+    x1, y1 = min(width, int(box[2]) + 5), min(height, int(box[3]) + 4)
+    part = pixels[y0:y1, x0:x1]
+    if part.size == 0:
+        return None
+    ground = np.median(part.reshape(-1, 3), axis=0)
+    away = np.abs(part.astype(np.float32) - ground).max(axis=2)
+    strongest = float(away.max())
+    if strongest < 40:
+        return None
+    dark = np.where(away > 0.25 * strongest, away / strongest, 0)
+    # A ruled line the box takes in (an underline, a table's border) isn't its letters.
+    rows, columns = (dark > 0.4).mean(axis=1), (dark > 0.4).mean(axis=0)
+    dark[rows > 0.9, :] = 0
+    if part.shape[1] > 2 * part.shape[0]:
+        dark[:, columns > 0.95] = 0
+    seen = dark > 0.4
+    rows, columns = np.flatnonzero(seen.any(axis=1)), np.flatnonzero(seen.any(axis=0))
+    if len(rows) < 2 or len(columns) < 2:
+        return None
+    letters = part[away > 0.8 * strongest]
+    colour = [int(c) for c in np.median(letters, axis=0)]
+    black = max(colour) < DARK or (max(colour) - min(colour) < 20 and max(colour) < 2 * DARK)
+    return _Ink(
+        dark[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1],
+        y0 + int(rows[0]),
+        x0 + int(columns[0]),
+        None if black else "".join(f"{c:02X}" for c in colour),
+        float(np.where(away > 0.1 * strongest, away / strongest, 0).sum()),
+    )
+
+
+@lru_cache(maxsize=4096)
+def _drawn(text: str, path: str, index: int, size: float) -> np.ndarray | None:
+    """The text as this font draws it, cut to its ink."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    font = _font(path, index, size)
+    left, top, right, bottom = font.getbbox(text)
+    if right <= left or bottom <= top:
+        return None
+    image = Image.new("L", (int(right - left) + 4, int(bottom - top) + 4))
+    ImageDraw.Draw(image).text((2 - left, 2 - top), text, font=font, fill=255)
+    ink = np.asarray(image, dtype=np.float32) / 255
+    rows, columns = np.flatnonzero(ink.max(axis=1) > 0.4), np.flatnonzero(ink.max(axis=0) > 0.4)
+    if not len(rows) or not len(columns):
+        return None
+    return ink[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+
+
+def _spaced(text: str, path: str, index: int, size: float, width: int) -> np.ndarray | None:
+    """The text with as much space between its letters as makes it this wide, cut to its ink."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    font = _font(path, index, size)
+    left, top, right, bottom = font.getbbox(text)
+    if right <= left or bottom <= top:
+        return None
+    # As they stand in the word, so that a "Y" keeps its place against an "A".
+    starts = [font.getlength(text[: n + 1]) - font.getlength(text[n]) for n in range(len(text))]
+    gap = (width - (right - left)) / (len(text) - 1)
+    image = Image.new("L", (width + 8, int(bottom - top) + 4))
+    draw = ImageDraw.Draw(image)
+    for n, letter in enumerate(text):
+        draw.text((2 - left + starts[n] + n * gap, 2 - top), letter, font=font, fill=255)
+    ink = np.asarray(image, dtype=np.float32) / 255
+    rows, columns = np.flatnonzero(ink.max(axis=1) > 0.4), np.flatnonzero(ink.max(axis=0) > 0.4)
+    if not len(rows) or not len(columns):
+        return None
+    return ink[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+
+
+def _fit(ink: _Ink, text: str, path: str, index: int, dpi: float) -> _Fit | None:
+    import numpy as np
+    from PIL import Image
+
+    height, width = ink.dark.shape
+    plain = _drawn(text, path, index, DRAWN)
+    if plain is None:
+        return None
+    pixels = width / plain.shape[1] * DRAWN
+    tall = (height + THIN_EDGE) / plain.shape[0] * DRAWN
+    if len(text) >= SHORT and tall < pixels * (1 - SAME_SIZE):  # its letters are spaced out
+        drawn = _spaced(text, path, index, round(max(tall, 4.0), 1), width)
+    else:
+        drawn = _drawn(text, path, index, round(min(max(pixels, 4.0), 600.0), 1))
+    if drawn is None:
+        return None
+    strokes = _strokes(drawn)
+    level = Image.fromarray(drawn).resize((width, drawn.shape[0]), Image.Resampling.BILINEAR)
+    rows = max(height, drawn.shape[0])
+    a, b = np.zeros((rows, width)), np.zeros((rows, width))
+    a[:height], b[: drawn.shape[0]] = ink.dark, np.asarray(level)
+    return _Fit(
+        match=float((a * b).sum() / max(1e-6, np.sqrt((a * a).sum() * (b * b).sum()))),
+        by_width=pixels * 72 / dpi,
+        by_height=tall * 72 / dpi,
+        strokes=strokes,
+        scanned=_strokes(ink.dark),
+        amount=float(plain.sum()) * (min(pixels, tall) / DRAWN) ** 2,
+        inked=ink.amount,
+    )
+
+
+def _with_blanks(text: str, ink: _Ink, paths: dict[Face, tuple[str, int]]) -> str:
+    """The line's text with its blanks to fill in as long as they are on the page. One that is
+    signed or filled in isn't found, and the text is left as it was read."""
+    import numpy as np
+
+    blanks = list(BLANK.finditer(text))
+    path = paths.get(("sans", False, False))
+    if not blanks or path is None:
+        return text
+    seen = ink.dark > 0.4
+    height = seen.shape[0]
+    first, last = seen.argmax(axis=0), height - 1 - seen[::-1].argmax(axis=0)
+    thin = seen.any(axis=0) & (last - first < 0.15 * height) & (first > 0.5 * height)
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], thin, [0]))))
+    runs = [(a, b) for a, b in zip(edges[::2], edges[1::2], strict=True) if b - a >= height]
+    if len(runs) != len(blanks):
+        return text
+    font = _font(*path, DRAWN)
+    before, after = text[: blanks[0].start()], text[blanks[-1].end() :]
+    if before.strip():
+        em = runs[0][0] / (font.getlength(before) - font.getbbox(before)[0])
+    elif after.strip():
+        em = (seen.shape[1] - runs[-1][1]) / font.getbbox(after)[2]
+    else:
+        return text
+    lengths = iter(max(2, round((b - a) / em / font.getlength("_"))) for a, b in runs)
+    return BLANK.sub(lambda _: "_" * next(lengths), text)
+
+
+def retext(
+    line: SpottedLine, text: str, sizes: list[float], fonts: InstalledFonts | None = None
+) -> None:
+    """Give a measured line another text over the same width, in the page's size (one of `sizes`)
+    that suits it."""
+    style, old, line.text = line.style, line.text, text
+    path = None
+    if style is not None:
+        path = _font_files(fonts or installed()).get((style.font, style.bold, style.italic))
+    if style is None or path is None:
+        return
+    was, now = _drawn(old, *path, DRAWN), _drawn(text, *path, DRAWN)
+    if was is None or now is None:
+        return
+    width = was.shape[1] / DRAWN * style.size + style.spacing * (len(old) - 1)
+    size = width / now.shape[1] * DRAWN
+    near = min(sizes, key=lambda s: abs(s - size), default=size)
+    style.size = near if abs(near / size - 1) <= 2 * SAME_SIZE else round(size * 2) / 2
+    spare = (width - now.shape[1] / DRAWN * style.size) / (len(text) - 1)
+    style.spacing = round(min(max(spare, -MOST_SPACING), MOST_SPACING), 2)
+
+
+def _strokes(ink: np.ndarray) -> float:
+    """How thick a line's strokes are, as a share of its height: twice its ink over the length
+    of its outline."""
+    import numpy as np
+
+    outline = np.abs(np.diff(ink, axis=0)).sum() + np.abs(np.diff(ink, axis=1)).sum()
+    return float(2 * ink.sum() / max(outline, 1.0) / ink.shape[0])
+
+
+def _family(layout: PageLayout, fits: dict[int, dict[Face, _Fit]]) -> Family:
+    """The page's family: its lines' votes, each by how many letters it has."""
+    sans = 0.0
+    for n, by_face in fits.items():
+        best = {"sans": 0.0, "serif": 0.0}
+        for (family, _, _), fit in by_face.items():
+            best[family] = max(best[family], fit.match)
+        sans += min(60, len(layout.lines[n].text)) * (best["sans"] - best["serif"])
+    return "sans" if sans >= 0 else "serif"
+
+
+def _faces(
+    layout: PageLayout, fits: dict[int, dict[Face, _Fit]], family: Family
+) -> dict[int, Face]:
+    """Each line's weight and slant in the page's family. A line too short to tell, or as near bold
+    as not, is as the rest of its paragraph or table row."""
+    regular, bold, italic = (family, False, False), (family, True, False), (family, False, True)
+    matches = [line.match for line in layout.lines if line.match is not None]
+    known = bool(matches) and median(matches) >= KNOWN_FONT
+    faces: dict[int, Face] = {}
+    short: set[int] = set()
+    unsure: set[int] = set()
+    for n, fit in fits.items():
+        faces[n] = regular
+        if regular not in fit or len(layout.lines[n].text) < SHORT:
+            short.add(n)
+            continue
+        weight = _boldness(fit[regular], fit[bold], known) if bold in fit else -1.0
+        if known and abs(weight) < BOLDER:
+            unsure.add(n)
+        if weight > 0:
+            faces[n] = bold
+        elif known and italic in fit and fit[italic].match > fit[regular].match + SLANTED:
+            faces[n] = italic
+    texts = [part.lines for part in layout.parts if part.kind != "table"]
+    columns = [column for lines in texts for column in _edge_columns(layout, lines)]
+    for groups, untold in (
+        (texts, short),
+        (columns, unsure),
+        (_table_rows(layout), short | unsure),
+    ):
+        for group in groups:
+            here = [n for n in group if n in faces]
+            told = [faces[n] for n in here if n not in untold]
+            if not told and len(here) > 2:
+                told = [faces[n] for n in here]  # none is sure: what most of them look like
+            for n in here:
+                if told and n in untold:
+                    faces[n] = Counter(told).most_common(1)[0][0]
+    return faces
+
+
+def _edge_columns(layout: PageLayout, numbers: list[int]) -> list[list[int]]:
+    """A paragraph's lines by the edge they stand at, left or right: labels and their values, side
+    by side in one, are set differently."""
+    columns: list[list[int]] = []
+    for n in numbers:
+        box = layout.lines[n].box
+        near = (box[3] - box[1]) / 2
+        for column in columns:
+            other = layout.lines[column[0]].box
+            if abs(box[0] - other[0]) <= near or abs(box[2] - other[2]) <= near:
+                column.append(n)
+                break
+        else:
+            columns.append([n])
+    return columns
+
+
+def _boldness(regular: _Fit, bold: _Fit, known: bool) -> float:
+    """Over 0 for a bold line, and the further from 0 the surer."""
+    step = bold.strokes - regular.strokes
+    thicker = (regular.scanned - regular.strokes) / step if step > 0 else 0.0
+    if not known:
+        more = bold.amount - regular.amount
+        solid = (regular.inked - regular.amount) / more if more > 0 else 0.0
+        return min(thicker - THICKER, solid - SOLID)
+    if thicker <= THICKER:
+        return thicker - THICKER
+    # A small scan's strokes are a pixel or two, so their thickness only helps to decide.
+    return bold.match - regular.match + (thicker - 0.6) / 10 - BOLDER
+
+
+def _table_rows(layout: PageLayout) -> list[list[int]]:
+    rows: list[list[int]] = []
+    for part in layout.parts:
+        if part.kind == "table":
+            for r in sorted({cell.row for cell in part.cells}):
+                rows.append([n for cell in part.cells if cell.row == r for n in cell.lines])
+    return rows
+
+
+def plain_style(line: SpottedLine, dpi: float) -> Style:
+    """What the height of a line alone says."""
+    size = _by_height(line.box[3] - line.box[1], line.text, dpi)
+    return Style(size=min(max(round(size * 2) / 2, SIZES[0]), SIZES[1]))
+
+
+def _by_height(height: float, text: str, dpi: float) -> float:
+    return height * 72 / dpi / (TALL + (HANGING if HANGS.search(text) else 0.0))
+
+
+def _size(ink: _Ink, fit: _Fit | None, line: SpottedLine, dpi: float) -> float:
+    """Points. By the line's width, which is long and so read off finely. By its height when that
+    says smaller: the letters are spaced out. (Taller than its width says is a line that is a
+    little askew.)"""
+    if fit is None:
+        size = _by_height(ink.dark.shape[0] + THIN_EDGE, line.text, dpi)
+    elif len(line.text) < SHORT or fit.by_height < fit.by_width * (1 - SAME_SIZE):
+        size = fit.by_height
+    else:
+        size = fit.by_width
+    return min(max(size, SIZES[0]), SIZES[1])
+
+
+def _common_sizes(sizes: dict[int, float], layout: PageLayout) -> list[float]:
+    """The sizes the page is set in, to half a point: near ones are gathered around the one with
+    the most letters."""
+    weight: Counter[float] = Counter()
+    for n, size in sizes.items():
+        weight[round(size * 2) / 2] += len(layout.lines[n].text)
+    common: list[float] = []
+    for size, _ in weight.most_common():
+        if all(abs(size / c - 1) > SAME_SIZE for c in common):
+            common.append(size)
+    return common
+
+
+def _set_width(line: SpottedLine, ink: _Ink, path: tuple[str, int], dpi: float) -> None:
+    """The space between letters that makes the line, at its size, as wide as it is printed; and
+    its baseline, the ink's foot less what hangs under it (a "p", a comma)."""
+    style = line.style
+    drawn = _drawn(line.text, *path, DRAWN)
+    if style is None or drawn is None:
+        return
+    if len(line.text) >= SHORT:
+        natural = drawn.shape[1] / DRAWN * style.size
+        spare = (ink.dark.shape[1] * 72 / dpi - natural) / (len(line.text) - 1)
+        style.spacing = round(min(max(spare, -MOST_SPACING), MOST_SPACING), 2)
+    hanging = max(0.0, _font(*path, DRAWN).getbbox(line.text, anchor="ls")[3]) / DRAWN
+    line.baseline = ink.top + ink.dark.shape[0] - hanging * style.size * dpi / 72
+
+
+# --- colours and tables --------------------------------------------------------------------------
+
+
+def _median_colour(pixels: np.ndarray) -> tuple[int, int, int]:
+    import numpy as np
+
+    red, green, blue = np.median(pixels.reshape(-1, 3), axis=0)
+    return int(red), int(green), int(blue)
+
+
+def _fill(
+    pixels: np.ndarray, box: Box, paper: tuple[int, int, int], edge: int | None = None
+) -> str | None:
+    """The colour behind a box's text, or None when it's the page's."""
+    import numpy as np
+
+    x0, y0, x1, y1 = (int(v) for v in box)
+    part = pixels[max(0, y0) : y1, max(0, x0) : x1]
+    if part.size == 0:
+        return None
+    if edge is not None and min(part.shape[:2]) > 2 * edge:
+        sides = part[:edge], part[-edge:], part[:, :edge], part[:, -edge:]
+        part = np.concatenate([side.reshape(-1, 3) for side in sides])
+    colour = _median_colour(part)
+    if max(abs(a - b) for a, b in zip(colour, paper, strict=True)) <= TINT:
+        return None
+    return "".join(f"{c:02X}" for c in colour)
+
+
+def _measure_table(
+    pixels: np.ndarray, layout: PageLayout, part: PagePart, paper: tuple[int, int, int]
+) -> None:
+    grey = pixels.mean(axis=2)
+    part.columns = _edges(grey, layout, part, axis=0)
+    part.rows = _edges(grey, layout, part, axis=1)
+    reach = max(4.0, (part.rows[-1] - part.rows[0]) / (len(part.rows) - 1) * 0.12)
+    for cell in part.cells:
+        x0, x1 = part.columns[cell.col], part.columns[cell.col + cell.col_span]
+        y0, y1 = part.rows[cell.row], part.rows[cell.row + cell.row_span]
+        inset = min(reach, (x1 - x0) / 4, (y1 - y0) / 4)
+        cell.fill = _fill(pixels, (x0 + inset, y0 + inset, x1 - inset, y1 - inset), paper)
+        sides = {
+            "t": _rule(grey, y0, reach, (x0 + inset, x1 - inset), axis=1),
+            "l": _rule(grey, x0, reach, (y0 + inset, y1 - inset), axis=0),
+            "b": _rule(grey, y1, reach, (x0 + inset, x1 - inset), axis=1),
+            "r": _rule(grey, x1, reach, (y0 + inset, y1 - inset), axis=0),
+        }
+        cell.borders = "".join(side for side, found in sides.items() if found is not None)
+
+
+def _edges(grey: np.ndarray, layout: PageLayout, part: PagePart, axis: int) -> list[float]:
+    """A table's column (axis 0) or row (axis 1) edges, one more than it has. Between two
+    columns the edge is a ruled line in the gap their text leaves, else the gap's middle."""
+    spans = [
+        (c.col, c.col_span, c.lines) if axis == 0 else (c.row, c.row_span, c.lines)
+        for c in part.cells
+    ]
+    count = max(start + span for start, span, _ in spans)
+    low: list[list[float]] = [[] for _ in range(count)]  # where each one's text starts
+    high: list[list[float]] = [[] for _ in range(count)]
+    for start, span, numbers in spans:
+        for n in numbers:
+            box = layout.lines[n].box
+            low[start].append(box[axis])
+            high[start + span - 1].append(box[axis + 2])
+    along = (part.box[1 - axis], part.box[3 - axis])
+    first, last = float(part.box[axis]), float(part.box[axis + 2])
+    margin = max(4.0, (last - first) * 0.02)
+    edges: list[float | None] = [_rule(grey, first, margin, along, axis) or first]
+    for i in range(1, count):
+        before = [v for values in high[:i] for v in values]
+        after = [v for values in low[i:] for v in values]
+        if not high[i - 1] or not low[i] or not before or not after:
+            edges.append(None)  # an empty column: its edge is set by its neighbours'
+            continue
+        left, right = median(high[i - 1]), median(low[i])
+        if max(before) <= min(after):
+            left, right = max(before), min(after)
+        middle, half = (left + right) / 2, abs(right - left) / 2
+        edges.append(_rule(grey, middle, half + 2, along, axis) or middle)
+    edges.append(_rule(grey, last, margin, along, axis) or last)
+    return _increasing(edges)
+
+
+def _increasing(edges: list[float | None]) -> list[float]:
+    """The edges in order, those not found or out of order set evenly between their neighbours."""
+    known: list[tuple[int, float]] = [(0, float(edges[0] or 0.0))]
+    end = float(edges[-1] or 0.0)
+    for i, edge in enumerate(edges[1:-1], start=1):
+        if edge is not None and known[-1][1] + 1 < edge < end - 1:
+            known.append((i, edge))
+    known.append((len(edges) - 1, end))
+    out = [known[0][1]]
+    for (i, a), (j, b) in zip(known, known[1:], strict=False):
+        out += [a + (b - a) * k / (j - i) for k in range(1, j - i + 1)]
+    return out
+
+
+def _rule(
+    grey: np.ndarray, near: float, reach: float, along: tuple[float, float], axis: int
+) -> float | None:
+    """Where a line is ruled along an edge, within `reach` of it: darker than what is on both
+    its sides, most of the way. The step from one shade to another isn't a line."""
+    import numpy as np
+
+    size = grey.shape[1 - axis]
+    # Room on both sides of the search, to see what the line stands out from.
+    thick = max(3, round(grey.shape[1] / 300))
+    a, b = max(0, int(near - reach) - thick), min(size, int(near + reach) + thick + 1)
+    lo, hi = max(0, int(along[0])), int(along[1])
+    strip = grey[lo:hi, a:b] if axis == 0 else grey[a:b, lo:hi].T
+    if strip.shape[0] < 4 or strip.shape[1] < 2 * thick + 1:
+        return None
+    profile = np.median(strip, axis=0)
+    middle = profile[thick:-thick]
+    sides = np.minimum(profile[: -2 * thick], profile[2 * thick :])
+    drop = sides - middle
+    best = int(np.argmax(drop))
+    if drop[best] < RULE_DARKER:
+        return None
+    # The line's own middle, over the pixels as dark as its darkest.
+    same = np.flatnonzero(drop >= 0.7 * drop[best])
+    same = same[np.abs(same - best) <= thick]
+    return float(a + thick + same.mean())

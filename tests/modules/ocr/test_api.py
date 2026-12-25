@@ -263,6 +263,8 @@ def test_a_finished_session_reports_and_serves_its_document(api):
     assert done["document"]["version"] == 1 and done["document"]["open_doubts"] == 0
     document = client.get(f"{url}/document", headers=headers).json()
     assert document["schema"] == "lectern.document/1" and len(document["pages"]) == 3
+    assert done["document"]["has_layout"] is False  # read without its pages' layout
+    assert "placed" not in document["pages"][0]  # for exporters: the page has no use for it
     items = client.get(f"/api/projects/{project.id}/items", headers=headers).json()
     names = {a["id"]: a["name"] for a in items["artifacts"]}
     assert names[done["document"]["artifact_id"]] == "lease-scan/document.md"
@@ -386,7 +388,7 @@ def test_a_doubt_is_accepted_edited_and_reopened_each_a_new_version(api):
                           headers=headers)  # fmt: skip
     assert accepted.status_code == 200
     assert accepted.json() == {"version": 2, "artifact_id": accepted.json()["artifact_id"],
-                               "open_doubts": 2}  # fmt: skip
+                               "open_doubts": 2, "has_layout": False}  # fmt: skip
     edited = client.put(f"{url}/doubts/d1.1", json={"value": "18", "action": "edit"},
                         headers=headers).json()  # fmt: skip
     assert edited["version"] == 3

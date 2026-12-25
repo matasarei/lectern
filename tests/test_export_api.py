@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import zipfile
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,7 +14,7 @@ from lectern.projects import files
 from lectern.projects.files import Origin
 
 from .agent.fake_model import FakeHandle, make_runtime
-from .documents.fixtures import lease
+from .documents.fixtures import lease, placed_lease
 
 BASE = "http://127.0.0.1:8765"
 LOCAL = User(id=1, name="local")
@@ -49,7 +51,7 @@ def test_the_formats_are_listed_with_what_they_keep(api):
     formats = client.get("/api/exporters", headers=headers).json()
     assert [f["format"] for f in formats] == ["docx", "md", "odt"]
     docx = next(f for f in formats if f["format"] == "docx")
-    assert docx["capabilities"] == ["tables", "comments"]
+    assert docx["capabilities"] == ["tables", "comments", "layout"]
 
 
 def test_a_sessions_document_exports_to_a_new_file_pointing_at_it(api):
@@ -116,3 +118,23 @@ def test_someone_elses_file_or_project_isnt_found(api):
 
     assert in_their_project.status_code == 404
     assert missing.status_code == 404
+
+
+def test_an_exact_copy_is_the_default_where_there_can_be_one_and_flow_can_be_asked_for(api):
+    client, headers, app, pid = api
+    source = _session_document(app, pid)
+    root = app.state.projects.get(LOCAL, pid).root
+    url = f"/api/projects/{pid}/export"
+    asked = {"artifact_id": source, "format": "docx"}
+
+    without = client.post(url, json={**asked, "layout": "exact"}, headers=headers)
+    assert without.status_code == 409 and "read without them" in without.json()["detail"]
+
+    (root / "Lease 1998" / "document.json").write_text(placed_lease().to_json(), encoding="utf-8")
+    framed = []
+    for layout in (None, "exact", "flow"):
+        made = client.post(url, json={**asked, "layout": layout}, headers=headers)
+        with zipfile.ZipFile(root / made.json()["name"]) as docx:
+            framed.append(b"w:framePr" in docx.read("word/document.xml"))
+    assert framed == [True, True, False]
+    assert client.post(url, json={**asked, "layout": "x"}, headers=headers).status_code == 422
