@@ -28,6 +28,11 @@ from lectern.runtime.supervisor import (
 
 GIB = 1024**3
 CPU_RESERVE = 4 * GIB  # RAM kept for the OS and the app when models run on the CPU
+# What llama-server may keep of earlier conversations in RAM, so that going back to one doesn't
+# read it all again: this share of the PC's RAM, and never more than llama-server's own default,
+# which on a 16 GB PC is half of it (docs/models.md#fitting-a-model).
+PROMPT_CACHE_SHARE = 16
+PROMPT_CACHE_MAX = 8 * GIB
 
 
 def budget_for(hw: HardwareInfo) -> tuple[int, str]:
@@ -150,12 +155,20 @@ def _shape(path: Path) -> planner.ModelShape:
     return planner.read_shape(path)
 
 
-def _runner_args(entry: catalog.CatalogEntry) -> tuple[str, ...]:
-    """What a model's own runner needs beyond the usual. A line's place on the page, and a
-    table's cells, come as special tokens, which llama-server leaves out of a reply unless
-    it's told to keep them."""
-    spots = entry.format == "gguf" and entry.ocr is not None and entry.ocr.spotting is not None
-    return ("--special",) if spots else ()
+def prompt_cache_mib(ram_total: int) -> int:
+    """llama-server's limit on the conversations it keeps in RAM, in MiB."""
+    return min(ram_total // PROMPT_CACHE_SHARE, PROMPT_CACHE_MAX) // 1024**2
+
+
+def _runner_args(entry: catalog.CatalogEntry, ram_total: int) -> tuple[str, ...]:
+    """What a model's own runner needs beyond the usual: for llama-server, the limit on the
+    conversations it keeps. And a line's place on the page, and a table's cells, come as special
+    tokens, which it leaves out of a reply unless it's told to keep them."""
+    if entry.format != "gguf":
+        return ()
+    args = ("--cache-ram", str(prompt_cache_mib(ram_total)))
+    spots = entry.ocr is not None and entry.ocr.spotting is not None
+    return (*args, "--special") if spots else args
 
 
 def build_runtime(
@@ -243,7 +256,7 @@ def build_runtime(
             tier_ctx=entry.ctx.get(tier) or entry.ctx.get(Tier.MINIMUM) or planner.MIN_CTX,
             mmproj=downloads.file_path(entry, mmproj) if mmproj else None,
             format=entry.format,
-            extra_args=_runner_args(entry),
+            extra_args=_runner_args(entry, hw.ram_total),
         )
 
     def runner_for(choice: ModelChoice) -> Runner:

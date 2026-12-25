@@ -12,7 +12,7 @@ from lectern.hardware.probe import GIB, Gpu, HardwareInfo
 from lectern.runners import mlx
 from lectern.runtime import planner, wiring
 from lectern.runtime.supervisor import NotAvailable
-from lectern.runtime.wiring import CPU_RESERVE, budget_for, build_runtime
+from lectern.runtime.wiring import CPU_RESERVE, budget_for, build_runtime, prompt_cache_mib
 
 MIB = 1024**2
 
@@ -118,9 +118,29 @@ def test_a_key_that_names_nothing_usable_says_why(resolve, key, message):
 
 def test_only_a_model_that_gives_places_has_special_tokens_in_its_replies(resolve):
     # Without --special, llama-server leaves a line's place out of the reply.
-    assert resolve("ocr").extra_args == ("--special",)
-    assert resolve("ocr.hand").extra_args == ()
-    assert resolve("main").extra_args == ()
+    assert "--special" in resolve("ocr").extra_args
+    assert "--special" not in resolve("ocr.hand").extra_args
+    assert "--special" not in resolve("main").extra_args
+
+
+@pytest.mark.parametrize("key", ["main", "code", "ocr", "ocr.hand"])
+def test_every_llama_server_is_held_to_a_share_of_the_ram(resolve, key):
+    # On its own it keeps up to 8 GiB of earlier conversations: half of this PC's 16.
+    args = resolve(key).extra_args
+    assert args[args.index("--cache-ram") + 1] == "1024"
+
+
+@pytest.mark.parametrize(
+    ("ram_gib", "mib"),
+    [(8, 512), (16, 1024), (32, 2048), (128, 8192), (512, 8192)],  # never over its default
+)
+def test_the_prompt_cache_grows_with_the_ram_up_to_the_default(ram_gib, mib):
+    assert prompt_cache_mib(ram_gib * GIB) == mib
+
+
+def test_an_mlx_model_gets_no_llama_server_arguments():
+    build = next(m for m in catalog.load().models if m.format == "mlx")
+    assert wiring._runner_args(build, 16 * GIB) == ()
 
 
 def test_a_chosen_model_must_be_downloaded(resolve, monkeypatch):
