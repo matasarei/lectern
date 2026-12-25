@@ -24,8 +24,10 @@ import yaml
 
 from lectern.catalog import catalog
 from lectern.catalog.catalog import CatalogEntry
+from lectern.modules.ocr.layout import LayoutFinder
 from lectern.modules.ocr.pages import IMAGE_SUFFIXES, rasterise
-from lectern.modules.ocr.recognise import RecogniseFailed, recognise
+from lectern.modules.ocr.recognise import RecogniseFailed
+from lectern.modules.ocr.spotting import read_page
 from lectern.modules.ocr.text import looped, normalise
 from lectern.runners.base import RunnerError
 from lectern.runtime.supervisor import ModelRuntime, NotAvailable
@@ -206,9 +208,11 @@ async def run_models(
     pages: list[Page],
     models: list[tuple[str, CatalogEntry]],
     echo: Callable[[str], None] = print,
+    layout: LayoutFinder | None = None,
 ) -> list[ModelRun]:
     """Every page through each model in turn: one lease per model, the way OCR runs in
-    phases. A model that can't be loaded is skipped; a page that fails is counted."""
+    phases. A model that can't be loaded is skipped; a page that fails is counted. `layout`
+    finds the tables, for a model that reads pages with their places, as in a session."""
     runs = []
     for key, entry in models:
         run = ModelRun(key, entry.id, entry.title)
@@ -222,18 +226,14 @@ async def run_models(
                 out.mkdir(parents=True, exist_ok=True)
                 for page in pages:
                     try:
-                        text = await recognise(
-                            lease.client,
-                            page.path,
-                            prompt=entry.ocr.prompt,
-                            max_side=entry.ocr.max_side,
-                        )
+                        regions = await layout.find(page.path) if layout is not None else None
+                        text = await read_page(lease.client, page.path, entry.ocr, regions)
                     except RecogniseFailed as exc:
                         run.failed[page.number] = str(exc)
                         echo(f"  {page.key}: failed: {exc}")
                         continue
                     (out / f"{page.key}.md").write_text(text.text + "\n", encoding="utf-8")
-                    detail = asdict(text) | {"text": None}
+                    detail = asdict(text) | {"text": None, "layout": None}
                     (out / f"{page.key}.json").write_text(
                         json.dumps(detail, ensure_ascii=False), encoding="utf-8"
                     )

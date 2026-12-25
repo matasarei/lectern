@@ -19,6 +19,11 @@ A voice (`format: piper`, the `voice` role) reads the chat's replies aloud
 (lectern.modules.voice). It is a language's own too: a Piper voice file and its config, run on the
 CPU by piper-tts. A language's voice is the one an admin picked, else the one marked `default` in
 its `voice:` block, which must be permissively licensed like any default.
+
+The layout model (`format: onnx`, the `layout` role) finds the tables, pictures and blocks of text
+on a scanned page (lectern.modules.ocr.layout). It runs on the CPU, beside the OCR model rather
+than in place of anything, and there is one: nobody chooses it, so it has no defaults and must be
+permissively licensed.
 """
 
 from __future__ import annotations
@@ -34,11 +39,12 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from lectern.catalog.languages import LANGUAGE_NAMES
 from lectern.hardware.tiers import Tier
 
-Role = Literal["main", "ocr", "ocr.hand", "code", "image", "translate", "voice"]
+Role = Literal["main", "ocr", "ocr.hand", "code", "image", "translate", "voice", "layout"]
 OCR_ROLES = frozenset({"ocr", "ocr.hand"})
 IMAGE_ROLE = "image"
 TRANSLATE_ROLE = "translate"
 VOICE_ROLE = "voice"
+LAYOUT_ROLE = "layout"
 PROMPT_FIELDS = ("{target}", "{text}")  # and `{source}` where the model's prompt names it
 
 
@@ -95,10 +101,22 @@ class ModelFiles(BaseModel):
 class OcrSettings(BaseModel):
     """How an OCR model is asked to read a page: its own prompt, and the longest side (px)
     of the page image it gets. Page images are 300 dpi, far more than a vision model's
-    context holds, so each model gets a copy scaled to what it can take."""
+    context holds, so each model gets a copy scaled to what it can take.
+
+    `spotting` is the prompt that makes the model give each line with its place on the page,
+    and `table` the one that reads a table cut out of it: a model with both reads pages with
+    their layout (modules/ocr/spotting.py), and `prompt` is what it falls back to."""
 
     prompt: str = Field(min_length=1)
     max_side: int = Field(ge=448, le=4096)
+    spotting: str | None = Field(None, min_length=1)
+    table: str | None = Field(None, min_length=1)
+
+    @model_validator(mode="after")
+    def _both_or_neither(self) -> OcrSettings:
+        if (self.spotting is None) != (self.table is None):
+            raise ValueError("`spotting` and `table` go together: a page's tables are read apart")
+        return self
 
 
 class ImageSize(BaseModel):
@@ -185,7 +203,7 @@ class CatalogEntry(BaseModel):
     title: str
     quant: str
     roles: list[Role]
-    format: Literal["gguf", "mlx", "sd", "piper"]
+    format: Literal["gguf", "mlx", "sd", "piper", "onnx"]
     repo: str
     revision: str = Field(pattern=r"^[0-9a-f]{40}$")
     licence: str
@@ -225,12 +243,13 @@ class CatalogEntry(BaseModel):
         return hashlib.sha256("|".join([self.revision, *own]).encode()).hexdigest()[:40]
 
     def suits(self, tier: Tier) -> bool:
-        """Listed for that tier: a context for it, or an image size. A voice runs on the CPU,
-        so every tier can have it."""
+        """Listed for that tier: a context for it, or an image size. A voice and the layout
+        model run on the CPU, so every tier can have them."""
         return (
             tier in self.ctx
             or (self.image is not None and tier in self.image.sizes)
             or self.voice is not None
+            or LAYOUT_ROLE in self.roles
         )
 
     @model_validator(mode="after")
@@ -306,6 +325,21 @@ class CatalogEntry(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _the_layout_model_is_one_onnx_file(self) -> CatalogEntry:
+        finds_layout = LAYOUT_ROLE in self.roles
+        if finds_layout != (self.format == "onnx"):
+            raise ValueError(f"{self.id}: the layout role and `format: onnx` go together")
+        if not finds_layout:
+            return self
+        if self.roles != [LAYOUT_ROLE] or self.defaults:
+            raise ValueError(f"{self.id}: a layout model has the layout role only, and no defaults")
+        if not self.permissive:
+            raise ValueError(f"{self.id}: a restricted-licence model can't be the layout model")
+        if len(self.files.all()) != 1:
+            raise ValueError(f"{self.id}: a layout model is one .onnx file")
+        return self
+
+    @model_validator(mode="after")
     def _an_mlx_build_stands_in_for_a_model(self) -> CatalogEntry:
         if self.format != "mlx":
             if self.replaces is not None:
@@ -339,6 +373,13 @@ class Catalog(BaseModel):
                     if key in seen:
                         raise ValueError(f"two defaults for {key}: {seen[key]} and {entry.id}")
                     seen[key] = entry.id
+        return self
+
+    @model_validator(mode="after")
+    def _one_layout_model(self) -> Catalog:
+        ids = [m.id for m in self.models if LAYOUT_ROLE in m.roles]
+        if len(ids) > 1:
+            raise ValueError(f"two layout models: {', '.join(ids)}")
         return self
 
     @model_validator(mode="after")
@@ -384,6 +425,10 @@ class Catalog(BaseModel):
         """The models a role can be given, in catalog order. An MLX build isn't one: it
         comes with its model."""
         return [m for m in self.models if role in m.roles and m.replaces is None]
+
+    def layout_model(self) -> CatalogEntry | None:
+        """The model that finds what is where on a scanned page."""
+        return next((m for m in self.models if LAYOUT_ROLE in m.roles), None)
 
     def voices_for(self, language: str) -> list[CatalogEntry]:
         """The voices that speak a language, in catalog order."""

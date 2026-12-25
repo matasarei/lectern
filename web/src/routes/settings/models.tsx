@@ -34,7 +34,7 @@ import { UPDATE_POLL_MS } from "./polling";
 
 // The rows of "Models by role": the roles, and cleanup of scanned pages after the chat,
 // whose models it shares.
-const CHOICES: ChoiceRole[] = ["main", "clean", "ocr", "ocr.hand", "code", "image"];
+const CHOICES: ChoiceRole[] = ["main", "clean", "ocr", "layout", "ocr.hand", "code", "image"];
 const ROLE_COLOURS: Record<Role, string> = {
   main: "bg-accent",
   ocr: "bg-amber-600",
@@ -43,6 +43,7 @@ const ROLE_COLOURS: Record<Role, string> = {
   image: "bg-rose-600",
   translate: "bg-emerald-600",
   voice: "bg-sky-600",
+  layout: "bg-lime-600",
 };
 
 /** The role a loaded model serves. The runtime also loads a model by name
@@ -396,6 +397,9 @@ function RoleRow({
           <span className="block text-muted">{t("modelsPage.tooBigWhy")}</span>
         )}
         {role === "clean" && <span className="block text-muted">{t("modelsPage.cleanWhat")}</span>}
+        {role === "layout" && (
+          <span className="block text-muted">{t("modelsPage.layoutWhat")}</span>
+        )}
         {sharesTheChats && (
           <span className="block text-muted">{t("modelsPage.cleanShares")}</span>
         )}

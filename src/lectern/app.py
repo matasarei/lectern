@@ -44,6 +44,7 @@ from lectern.modules import (
 )
 from lectern.modules.image.generate import Images
 from lectern.modules.ocr.jobs import OcrJobs
+from lectern.modules.ocr.layout import LayoutFinder
 from lectern.modules.sandbox.container import Sandbox
 from lectern.modules.translate.languages import added_languages
 from lectern.projects.store import ProjectStore
@@ -141,7 +142,9 @@ def create_app(
     modules = load_modules()
     app.state.tool_env = EnvProbe()
     app.state.exporters = module_exporters(modules)  # export.run and the Export buttons
-    app.state.ocr_jobs = OcrJobs(app.state.runtime, app.state.projects)
+    app.state.ocr_jobs = OcrJobs(
+        app.state.runtime, app.state.projects, LayoutFinder(app.state.downloads)
+    )
     app.state.images = Images(
         runtime=app.state.runtime,
         downloads=app.state.downloads,

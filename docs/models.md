@@ -1,7 +1,7 @@
 # Models and memory
 
 Lectern runs every model on the machine it's installed on, each in a runner process of its
-own (a voice is the exception, [below](#voices)), and decides which ones stay in memory. On a small GPU, swapping models is the normal way
+own (a voice and the layout model are the exceptions, [below](#voices)), and decides which ones stay in memory. On a small GPU, swapping models is the normal way
 it works. The code is in `src/lectern/hardware/`, `catalog/`, `runtime/`, `runners/` and
 `downloads/`.
 
@@ -18,13 +18,14 @@ A module asks for a **role**, not a model:
 | `image` | makes pictures for the chat's [`image.generate`](agent.md#making-pictures) |
 | `translate` | translates to and from the languages added on the Languages page ([below](#languages)) |
 | `voice` | reads the chat's replies aloud, a voice per language ([below](#voices)) |
+| `layout` | finds tables and pictures on scanned pages ([below](#the-layout-model)) |
 
 Cleaning up OCR pages has a choice of its own, `clean`: the chat's model unless another is
 picked. When the chat runs on MLX, cleanup uses the minimum tier's GGUF chat model, since it
 needs llama-server's JSON-schema output.
 
 An admin picks a model for each role on the **Models & memory** page, except `translate` and
-`voice`, whose models are picked per language. Any model the catalog
+`voice`, whose models are picked per language, and `layout`, which has one model. Any model the catalog
 lists for that role can be chosen; one meant for a bigger tier is marked as more than this
 computer is meant for. A change applies from the next reply.
 
@@ -55,7 +56,7 @@ context per tier and which tiers it is the default for. Defaults:
 | Role | Below minimum / Minimum | Recommended | Comfortable |
 |---|---|---|---|
 | `main` | Qwen3.5-4B Q4_K_M (2.7 GB) | Qwen3.5-9B Q4_K_M (5.7 GB) | Qwen3.5-35B-A3B Q4_K_M (22 GB) |
-| `ocr` | PaddleOCR-VL-1.6 F16 (1.8 GB) | same | same, 8k context |
+| `ocr` | PaddleOCR-VL-1.6 F16 (1.8 GB), 8k context | same | same |
 | `ocr.hand` | Qwen3-VL-4B Q4_K_M (3.0 GB) | Qwen3-VL-8B Q4_K_M (5.8 GB) | same, 8k context |
 | `code` | Qwen2.5-Coder-1.5B Q4_K_M (1.1 GB) | Qwen2.5-Coder-7B (4.7 GB) | Qwen2.5-Coder-14B (9.0 GB) |
 | `image` | FLUX.2 klein 4B Q4_0 (5.2 GB) | FLUX.2 klein 4B Q8_0 (7.0 GB) | same |
@@ -107,6 +108,15 @@ Hy-MT2 1.8B and 7B (Apache-2.0, 33 languages from Arabic to Ukrainian), and Sala
 comfortable ones. Changing a language's model keeps the one it had translating until the new
 one is on disk; removing a language leaves its model on disk, for Models & memory to remove.
 Translation models run on llama-server, MLX or not.
+
+## The layout model
+
+PP-DocLayoutV4 (Apache-2.0, 137 MB, one `.onnx` file) says what is where on a scanned page, for
+the OCR model to read it part by part ([OCR](ocr.md#reading-a-page-with-its-layout)). Like a
+voice it runs **inside the Lectern process**, on the CPU through onnxruntime with two threads, and
+isn't counted in the GPU budget. It is downloaded with PaddleOCR-VL, from Models & memory or from
+the card that starts an OCR session, and has its own row on the page. Without it pages are read
+as text only.
 
 ## Voices
 
@@ -187,10 +197,12 @@ certain to come back, and a crashed runner is started again on the next request.
   SHA-256) runs everywhere. The build is chosen from the machine: CUDA 13 when the driver and
   card support it, else CUDA 12, else Vulkan when a Vulkan loader is present, else CPU; Metal
   on a Mac. It is started with `--jinja`; OCR uses its log-probabilities and cleanup its
-  JSON-schema output.
+  JSON-schema output. An OCR model that gives places also gets `--special`: they come as special
+  tokens, which llama-server otherwise leaves out of a reply.
 - **mlx_lm.server** runs the chat model on Apple Silicon (see below).
 - **sd-cli** (stable-diffusion.cpp) makes pictures: see [Image models](#image-models).
-- A Piper voice has no runner: it is read in the Lectern process (see [Voices](#voices)).
+- A Piper voice and the layout model have no runner: they run in the Lectern process (see
+  [Voices](#voices) and [The layout model](#the-layout-model)).
 
 ### MLX
 

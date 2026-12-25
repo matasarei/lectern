@@ -11,6 +11,7 @@ ran away at its end is cleaned without the loop.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from collections import Counter
@@ -218,7 +219,7 @@ async def clean_page(
     for attempt in range(2):
         reply = await _ask(client, messages, room)
         try:
-            page = _tidy_fixes(CleanedPage.model_validate_json(reply.text))
+            page = _tidy_fixes(_unescaped(CleanedPage.model_validate_json(reply.text), raw))
             listed = page.fixes  # the model's own; the checks below add theirs
             page = keep_this_page(_place_doubts(page), raw, before + "\n" + after)
             page = restore_missing_lines(restore_lookalikes(page, raw), raw)
@@ -593,6 +594,36 @@ def restore_lookalikes(page: CleanedPage, raw: str) -> CleanedPage:
     return CleanedPage(blocks=blocks, doubts=doubts, fixes=page.fixes)
 
 
+TABLE_TAG = re.compile(r"</?(?:table|tr|thead|tbody|t[dh])\b[^<>]*>")
+
+
+def _as_read(line: str) -> str:
+    """A line of the reading without a table's HTML: a row's cells with a bar between them. The
+    tags, and the numbers in them (colspan="3"), are no words of the page; and a space alone
+    would make one number of "1998" and "250,00"."""
+    if not TABLE_TAG.search(line):
+        return line
+    cells = (" ".join(html.unescape(cell).split()) for cell in TABLE_TAG.split(line))
+    return " | ".join(cell for cell in cells if cell)
+
+
+def _unescaped(page: CleanedPage, raw: str) -> CleanedPage:
+    """The reply with "&amp;" as "&", where the reading had a table in HTML: a small model
+    copies a cell as it is written there."""
+    if not TABLE_TAG.search(raw):
+        return page
+
+    def plain(value: object) -> object:
+        if isinstance(value, str):
+            # Only what spotting.table_html escapes: "&copy=4" in an address isn't a "©".
+            return value.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        if isinstance(value, list):
+            return [plain(v) for v in value]
+        return {k: plain(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+    return CleanedPage.model_validate(plain(page.model_dump()))
+
+
 def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
     """Put back a line of the page that the model left out: fewer than ON_PAGE of its words (of
     3 letters or more) are in the blocks, or it's a short line holding a value the blocks have
@@ -613,8 +644,10 @@ def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
     insert_at, missing = 0, []
     # Values the blocks have fewer of than the page. One corrected away isn't short of anything;
     # one the correction kept is in the blocks already.
+    # Each line, and whether it could be the page's own number: a table's row never is.
+    lines = [(_as_read(line), PAGE_NUMBER.match(line) is not None) for line in raw.splitlines()]
     values_short = Counter(
-        v for line in raw.splitlines() if not PAGE_NUMBER.match(line) for v in VALUE.findall(line)
+        v for line, page_number in lines if not page_number for v in VALUE.findall(line)
     )
     for block in blocks:
         values_short.subtract(_block_values(block))
@@ -636,7 +669,7 @@ def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
             insert_at += 1
             missing.clear()
 
-    for line in raw.splitlines():
+    for line, page_number in lines:
         words = _words(line.replace("⟨", "").replace("?⟩", ""))
         values = VALUE.findall(line)
         if not words and not values:
@@ -648,7 +681,7 @@ def restore_missing_lines(page: CleanedPage, raw: str) -> CleanedPage:
         if (words_gone or value_gone) and not any(
             SequenceMatcher(None, line.strip(), w.strip()).ratio() >= NEARLY_SAME for w in written
         ):
-            if not PAGE_NUMBER.match(line):
+            if not page_number:
                 missing.append(line.strip())
                 values_short.subtract(values)
             continue

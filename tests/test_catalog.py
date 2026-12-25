@@ -606,3 +606,68 @@ def test_the_shipped_image_models_have_a_prompt_guide_and_say_what_they_take():
         assert entry.image.prompt_guide, entry.id
     assert shipped.get("flux2-klein-4b").image.references > 0
     assert shipped.get("z-image-turbo").image.references == 0
+
+
+# --- the layout model, and reading with places --------------------------------------------------
+
+
+def _layout_entry(**changes):
+    entry = {
+        "id": "test-layout",
+        "title": "Test layout",
+        "quant": "F32",
+        "roles": ["layout"],
+        "format": "onnx",
+        "repo": "someone/layout",
+        "revision": _REV,
+        "licence": "Apache-2.0",
+        "permissive": True,
+        "files": {"model": [{"path": "inference.onnx", "size": 10, "sha256": _SHA}]},
+    }
+    entry.update(changes)
+    return entry
+
+
+def _only(entry):
+    """The shipped catalog with `entry` in place of its layout model."""
+    raw = _raw()
+    raw["models"] = [m for m in raw["models"] if m["roles"] != ["layout"]] + [entry]
+    return catalog.Catalog.model_validate(raw)
+
+
+def test_the_layout_model_suits_every_tier():
+    assert _only(_layout_entry()).layout_model().id == "test-layout"
+    shipped = catalog.load().layout_model()
+    assert shipped.permissive and all(shipped.suits(tier) for tier in Tier)
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"format": "gguf"}, "go together"),
+        ({"roles": ["main"]}, "go together"),
+        ({"roles": ["layout", "main"]}, "layout role only"),
+        ({"defaults": {"layout": ["minimum"]}}, "no defaults"),
+        ({"permissive": False}, "restricted"),
+        (
+            {"files": {"model": [{"path": p, "size": 1, "sha256": _SHA} for p in ("a", "b")]}},
+            "one .onnx file",
+        ),
+    ],
+)
+def test_a_layout_model_that_is_not_whole_is_refused(changes, why):
+    with pytest.raises(ValidationError, match=why):
+        _only(_layout_entry(**changes))
+
+
+def test_two_layout_models_are_refused():
+    with pytest.raises(ValidationError, match="two layout models"):
+        _with(_layout_entry())
+
+
+def test_a_spotting_prompt_needs_a_table_prompt():
+    raw = _raw()
+    paddle = next(m for m in raw["models"] if m["id"] == "paddleocr-vl-1.6")
+    del paddle["ocr"]["table"]
+    with pytest.raises(ValidationError, match="go together"):
+        catalog.Catalog.model_validate(raw)

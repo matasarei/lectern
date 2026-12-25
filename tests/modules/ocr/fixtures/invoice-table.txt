@@ -1,0 +1,1 @@
+<fcel>QTY<fcel>DESCRIPTION<fcel>UNIT PRICE<fcel>AMOUNT<nl><fcel>1<fcel>Front and rear brake cables<fcel>100.00<fcel>100.00<nl><fcel>2<fcel>New set of pedal arms<fcel>15.00<fcel>30.00<nl><fcel>3<fcel>Labor 3hrs<fcel>5.00<fcel>15.00<nl><fcel>Subtotal<lcel><lcel><fcel>145.00<nl><fcel>Sales Tax 6.25%<lcel><lcel><fcel>9.06<nl><fcel>TOTAL<lcel><lcel><fcel>$154.06<nl>

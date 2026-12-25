@@ -219,6 +219,26 @@ describe("Models & memory", () => {
     expect(screen.getByTestId("status-ocr.hand").textContent).toBe("Not downloaded");
   });
 
+  it("lists the layout model with its download and nothing to choose", async () => {
+    const list = RESPONSES["/api/models"] as {
+      defaults: object; chosen: object; models: unknown[];
+    };
+    const { defaults, chosen, models } = list;
+    Object.assign(list, {
+      defaults: { ...defaults, layout: "layout-v4" },
+      chosen: { ...chosen, layout: "layout-v4" },
+      models: [...models, model("layout-v4", "Layout V4", ["layout"], "none")],
+    });
+    try {
+      renderPage();
+      expect(await screen.findByRole("button", { name: "Download Layout V4" })).toBeTruthy();
+      expect(screen.getByText(/Finds tables and pictures/)).toBeTruthy();
+      expect(screen.queryByRole("combobox", { name: "Model for layout" })).toBeNull();
+    } finally {
+      Object.assign(list, { defaults, chosen, models });
+    }
+  });
+
   it("downloads a role's model that isn't on disk, and only those", async () => {
     renderPage();
 

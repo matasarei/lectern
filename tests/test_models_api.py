@@ -471,3 +471,45 @@ def test_voices_are_listed_as_models_but_are_no_role_to_choose(api):
     refused = _choose(client, headers, "voice", "piper-ru-ru-denis")
     assert refused.status_code == 404
     assert set(_stored(app).values()) == {None}
+
+
+# --- the OCR layout model ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def started(api, monkeypatch) -> list[str]:
+    """The downloads asked for, none of them begun."""
+    manager = api[2].state.downloads
+    asked: list[str] = []
+
+    def start(entry):  # noqa: ANN001, ANN202
+        asked.append(entry.id)
+        return manager.state(entry)
+
+    monkeypatch.setattr(manager, "start", start)
+    return asked
+
+
+def test_the_layout_model_is_listed_with_nothing_to_choose(api):
+    client, headers, _ = api
+    body = client.get("/api/models", headers=headers).json()
+    assert body["chosen"]["layout"] == body["defaults"]["layout"] == "pp-doclayout-v4"
+    assert body["choices"]["layout"] == ["pp-doclayout-v4"]
+
+
+def test_downloading_the_ocr_model_brings_the_layout_model(api, started):
+    client, headers, app = api
+    url = "/api/models/paddleocr-vl-1.6/download"
+
+    assert client.post(url, headers=headers).json()["model_id"] == "paddleocr-vl-1.6"
+    assert started == ["paddleocr-vl-1.6", "pp-doclayout-v4"]
+
+    _downloaded(app, "pp-doclayout-v4")
+    client.post(url, headers=headers)
+    assert started[2:] == ["paddleocr-vl-1.6"]
+
+
+def test_a_model_that_gives_no_places_comes_alone(api, started):
+    client, headers, _ = api
+    client.post("/api/models/qwen3-vl-4b/download", headers=headers)
+    assert started == ["qwen3-vl-4b"]

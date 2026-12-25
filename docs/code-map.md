@@ -58,14 +58,16 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/documents/export.py` | 219 | Exporter protocol, loss calculation, and doubt/figure formatting | `Exporter`, `ExportOptions`, `lost`, `resolved_options`, `segments` |
 | `src/lectern/documents/from_text.py` | 123 | Converts Markdown, plain text, PDF text layer, or DOCX into a `Document` | `parse_markdown`, `parse_text`, `parse_pages` |
 | `src/lectern/modules/__init__.py` | 146 | Entry-point loader (`lectern.modules`) and per-turn tool registry assembly | `Module`, `ToolEnv`, `load_modules`, `tool_registry`, `EnvProbe` |
-| `src/lectern/modules/ocr/jobs.py` | 685 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
+| `src/lectern/modules/ocr/jobs.py` | 696 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
 | `src/lectern/modules/ocr/clean.py` | 800 | LLM page cleanup, JSON schema validation, hallucination/drop guards | `clean_page`, `page_message`, `keep_this_page`, `restore_missing_lines`, `upright_tables` |
 | `src/lectern/modules/ocr/assemble.py` | 376 | Multi-page assembly (drops running headers/footers, merges split blocks/tables) | `assemble`, `PageInput` |
-| `src/lectern/modules/ocr/store.py` | 520 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
+| `src/lectern/modules/ocr/store.py` | 526 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
 | `src/lectern/modules/ocr/api.py` | 454 | `/api/projects/{id}/ocr/*` routes | `new_ocr`, `get_ocr`, `answer_doubt`, `answer_others`, `rerun_page`, `clean_page_again` |
-| `src/lectern/modules/ocr/tools.py` | 276 | `ocr.start` and `ocr.note` chat tools | `StartParams`, `NoteParams` |
+| `src/lectern/modules/ocr/tools.py` | 299 | `ocr.start` and `ocr.note` chat tools | `StartParams`, `NoteParams` |
 | `src/lectern/modules/ocr/pages.py` | 151 | PDF 300-dpi rasterisation (pypdfium2) and image normalisation (Pillow) | `rasterise`, `page_count`, `page_file` |
-| `src/lectern/modules/ocr/recognise.py` | 119 | Calls vision runner on a page PNG and collects token logprobs | `recognise`, `model_input`, `PageText` |
+| `src/lectern/modules/ocr/recognise.py` | 128 | Calls vision runner on a page PNG and collects token logprobs | `recognise`, `model_input`, `PageText` |
+| `src/lectern/modules/ocr/layout.py` | 161 | PP-DocLayoutV4 on the CPU, in process: a page's tables, pictures and text blocks | `LayoutFinder`, `Region`, `regions_from` |
+| `src/lectern/modules/ocr/spotting.py` | 447 | Reads a page with its lines' places and its tables' cells; composes its text | `read_page`, `parse_lines`, `parse_table`, `arrange`, `PageLayout` |
 | `src/lectern/modules/ocr/doubts.py` | 69 | Flags low-logprob OCR words (`< -3.0`) as unsure | `unsure_words`, `mark_unsure`, `ocr_doubts` |
 | `src/lectern/modules/ocr/review.py` | 104 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks | `Decision`, `match_decisions`, `apply_decisions` |
 | `src/lectern/modules/ocr/text.py` | 75 | Detects and trims trailing repetition loops in OCR readings | `normalise`, `looped`, `cut_trailing_loop` |

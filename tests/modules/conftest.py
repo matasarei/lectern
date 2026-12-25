@@ -13,15 +13,25 @@ from lectern.projects import files
 
 
 class FakeDownloads:
-    def __init__(self, downloaded: bool = True, fail: bool = False, end: str | None = None):
+    """`layout`: the OCR layout model is on disk, whatever else isn't. It comes with the OCR
+    model; a test about that says it's missing."""
+
+    def __init__(
+        self,
+        downloaded: bool = True,
+        fail: bool = False,
+        end: str | None = None,
+        layout: bool = True,
+    ):
         self.downloaded = downloaded
+        self.layout = layout
         self.fail = fail
         self.end = end or ("failed" if fail else "done")
         self.events = EventHub()
         self.started: list[str] = []
 
     def is_downloaded(self, entry) -> bool:  # noqa: ANN001
-        return self.downloaded
+        return self.layout if entry.format == "onnx" else self.downloaded
 
     def start(self, entry) -> DownloadState:  # noqa: ANN001
         self.started.append(entry.id)

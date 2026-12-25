@@ -160,6 +160,7 @@
     "mlxBuild": "MLX build",
     "runsOnBuild": "runs on its MLX build · {{quant}}",
     "cleanWhat": "Cleans up scanned pages.",
+    "layoutWhat": "Finds tables and pictures on scanned pages. Runs on the CPU.",
     "cleanShares": "The chat's own model: nothing more is loaded for it.",
     "chosen": "used for this role",
     "modelFor": "Model for {{role}}",
