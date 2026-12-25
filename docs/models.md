@@ -313,8 +313,8 @@ then tries a shorter context, and the runtime unloads idle models or waits for o
 does for the budget. A model that doesn't fit even alone at the smallest context is refused
 whatever its role, with what it needs, what can be spared, and to close some apps, since putting
 layers on the CPU would keep them in the same RAM. A model over the GPU's share but within what
-can be spared does spill. None of this has been run on a real integrated GPU yet
-([`acceptance/m4.md`](acceptance/m4.md)).
+can be spared does spill. The fit and the refusal were checked on an Intel Arc
+([`acceptance/m4.md`](acceptance/m4.md)); the waiting, the unloading and the spill there only by tests.
 
 On Windows a model that fits the GPU can still run out the commit (RAM and page file
 together): Windows backs GPU memory with it, and a llama-server commits about 1.5 times the
