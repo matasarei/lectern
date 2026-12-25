@@ -77,6 +77,9 @@ The details for each system are below: [Linux](#install-on-a-linux-server),
 
 ## Using it
 
+The steps below get you started. Each feature has a guide of its own, with advice on getting good
+results: [Using Lectern](docs/README.md#using-lectern).
+
 1. **Make a project** on the projects page. It's a folder: everything in it stays there.
 2. **Chat.** **New chat**, then ask, or attach files to the message. **Import files…** in the
    project's Overview adds files for every chat, and the search box looks through their text.
@@ -138,7 +141,7 @@ applies to every chat on this Lectern, a member's too. The chat can then:
   redirect, and a page stops at 2 MB or 20 seconds.
 
 Each one shows a card in the chat first, with the words or the address it would send and
-where, and nothing is sent until you choose **Allow**. A queued follow-up (`task.after`) can't
+where, and nothing is sent until you choose **Run**. A queued follow-up (`task.after`) can't
 use them, since nobody would be there to answer. What a page says is given to the chat as
 data, never as instructions.
 
