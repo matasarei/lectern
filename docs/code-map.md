@@ -107,7 +107,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/export_odt/__init__.py` | 122 | ODT exporter module (`export-odt`, odfdo) | `OdtExporter`, `OdtModule` |
 | `src/lectern/runtime/supervisor.py` | 709 | Model lease supervisor, LRU eviction, memory budget, image reservations | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
 | `src/lectern/runtime/planner.py` | 161 | Estimates model + KV-cache memory and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `FitPlan`, `DoesNotFit` |
-| `src/lectern/runtime/wiring.py` | 316 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `choices`, `cleanup_model`, `build_runtime` |
+| `src/lectern/runtime/wiring.py` | 338 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `choices`, `cleanup_model`, `build_runtime` |
 | `src/lectern/runtime/gguf_header.py` | 91 | Fast GGUF header metadata reader (skips tokenizer arrays) | `read_metadata` |
 | `src/lectern/runners/base.py` | 62 | Runner protocol and spec types | `Runner`, `RunnerHandle`, `RunnerSpec`, `MeasuredMemory` |
 | `src/lectern/runners/llamacpp.py` | 292 | Spawns and monitors `llama-server` processes on `127.0.0.1` | `LlamaCppRunner`, `LlamaCppHandle`, `InstallingLlamaCppRunner` |

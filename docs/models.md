@@ -301,6 +301,14 @@ the GPU, plus a vision model's projector, whose weights llama-server logs as a f
 as a buffer. Buffers in system RAM (`CPU`, `CUDA_Host`, `Vulkan_Host`) aren't counted, on an
 integrated GPU either: about 0.2 GB for PaddleOCR-VL.
 
+llama-server also keeps earlier conversations in RAM, so that going back to one doesn't read it
+all again. Each may hold a sixteenth of the PC's RAM in them (`--cache-ram`, `prompt_cache_mib` in
+`runtime/wiring.py`): 1 GiB of 16, 2 of 32, and at most 8, which is llama-server's own default
+whatever the PC has. The oldest go first, and unloading the model lets go of them all. This RAM
+isn't counted in the budget. With the 9B on an 8 GB card, a chat of 6,400 tokens takes about
+0.45 GiB; going back to one that was let go costs about 5 s, and 0.2 s to one that was kept
+([acceptance](acceptance/m4.md)).
+
 On an 8 GB card the OCR reader (1.7 GiB once loaded) and the 9B chat model (estimated at 6.1 GiB)
 are over the budget together, so going from one to the other is a swap, whichever was loaded
 first. The reader does fit beside the 7B coding model.
