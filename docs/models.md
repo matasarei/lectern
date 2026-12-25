@@ -291,7 +291,14 @@ Next to a model already loaded only the first two are tried: the context is neve
 to share the GPU, the runtime swaps instead. If even 4k doesn't fit on its own, llama.cpp
 puts layers in RAM (`--fit`), unless that would bring a chat below about 8 tokens a second;
 then the chat model is refused with a message to choose a smaller one. Once loaded, the
-model's real size is read from the runner's log and counted against the budget.
+model's real size is read from the runner's log and counted against the budget: the buffers on
+the GPU, plus a vision model's projector, whose weights llama-server logs as a file size and not
+as a buffer. Buffers in system RAM (`CPU`, `CUDA_Host`, `Vulkan_Host`) aren't counted, on an
+integrated GPU either: about 0.2 GB for PaddleOCR-VL.
+
+On an 8 GB card the OCR reader (1.7 GiB once loaded) and the 9B chat model (estimated at 6.1 GiB)
+are over the budget together, so going from one to the other is a swap, whichever was loaded
+first. The reader does fit beside the 7B coding model.
 
 ## Leases and swapping
 
@@ -322,10 +329,11 @@ planner's estimate (measured: PaddleOCR-VL 3.25 GB of an estimated 2.06, the 9B 
 So before a model loads beside others, the runtime reads the commit left
 (`GlobalMemoryStatusEx`); when the model would leave less than 2 GB, an idle model is unloaded
 first, least recently used first, counted as a swap, and the log says why. With everything
-loaded in use it loads anyway, as before. On an 8 GB card that is the OCR reader, unloaded
-when cleanup's model loads on a PC already short of commit. On such a PC a chat during the
-reading also swaps the reader and the chat model, which stay loaded side by side elsewhere; the
-two-minute wait above keeps that to a swap there and back per chat, not per message.
+loaded in use it loads anyway, as before. That can be the OCR reader, unloaded when cleanup's
+model loads on a PC already short of commit, though both fit the GPU. On such a PC, as on a GPU
+too small for both, a chat during the reading also swaps the reader and the chat model, which
+stay loaded side by side elsewhere; the two-minute wait above keeps that to a swap there and back
+per chat, not per message.
 
 A picture holds room without a runner (`reserve` in `runtime/supervisor.py`). It waits in the
 same queue as a lease, by the same rules:

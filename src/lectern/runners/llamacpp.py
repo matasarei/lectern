@@ -5,8 +5,8 @@ line would be visible to other users in `ps`. Other websites and local programs 
 localhost port, so the key is what keeps them out.
 
 The log runs at verbosity 4, which adds the memory lines this runner reads back: llama.cpp's
-own projection ("projected to use N MiB of device memory") and the real buffer sizes per
-device. At the default level they aren't printed.
+own projection ("projected to use N MiB of device memory"), the real buffer sizes per device
+and a projector's size. At the default level they aren't printed.
 """
 
 from __future__ import annotations
@@ -38,6 +38,11 @@ _BUFFER = re.compile(
     r"\s(?P<device>[A-Za-z]+\d*)(?:_Mapped)?\s+(?:model|KV|RS|compute|output) buffer size =\s+"
     r"(?P<mib>[\d.]+) MiB"
 )
+# A projector (--mmproj), as b11236's clip.cpp and server-context.cpp log it: the device it is
+# loaded on, the size of its weights, and what the projection above leaves out for it.
+_PROJECTOR_DEVICE = re.compile(r"CLIP using (?P<device>\S+) backend")
+_PROJECTOR_WEIGHTS = re.compile(r"load_hparams: model size:\s+(?P<mib>[\d.]+) MiB")
+_PROJECTOR_PROJECTED = re.compile(r"memory usage of mmproj is (?P<mib>[\d.]+) MiB")
 
 
 def free_port() -> int:
@@ -66,19 +71,42 @@ def build_args(spec: RunnerSpec, *, port: int, key_file: Path, slot_dir: Path) -
     return [*args, *spec.extra_args]
 
 
+def _on_device(name: str) -> bool:
+    return not name.upper().startswith("CPU")
+
+
+def _projector_weights_mib(log: str) -> float:
+    """What a projector's weights hold on the device, when no buffer line says so: b11236 logs
+    a buffer for its compute only. 0 without a projector, or with one on the CPU."""
+    device = _PROJECTOR_DEVICE.search(log)
+    if device is None or not _on_device(device["device"]):
+        return 0.0
+    # The projector loads after the model: a weights buffer logged from here on is its own.
+    if any(" model buffer size" in m[0] for m in _BUFFER.finditer(log, device.end())):
+        return 0.0
+    # Logged once for each of vision and audio, each time the whole file: the first is enough.
+    weights = _PROJECTOR_WEIGHTS.search(log, device.end())
+    return float(weights["mib"]) if weights else 0.0
+
+
 def parse_memory(log: str) -> MeasuredMemory:
-    """Device memory from the startup log: the sum of every non-CPU buffer, and the fit
-    projection. Either can be missing (older builds, CPU-only runs)."""
+    """Device memory from the startup log: the sum of every device buffer, a projector's weights
+    included, and the fit projection. Either can be missing (older builds, CPU-only runs).
+
+    The CPU's buffers and the host ones (CUDA_Host, Vulkan_Host) are system RAM, not the
+    device's, so they are left out. On a GPU that shares that RAM too: they are small (0.2 GB
+    for PaddleOCR-VL), and the log doesn't say which kind of GPU it is."""
+    buffers = [float(m["mib"]) for m in _BUFFER.finditer(log) if _on_device(m["device"])]
+    device_mib = sum(buffers) + _projector_weights_mib(log)
+
     projected = _PROJECTED.search(log)
-    device_mib = 0.0
-    found = False
-    for match in _BUFFER.finditer(log):
-        if not match["device"].upper().startswith("CPU"):
-            device_mib += float(match["mib"])
-            found = True
+    projected_mib = float(projected[1]) if projected else 0.0
+    projector = _PROJECTOR_PROJECTED.search(log)
+    if projector is not None:
+        projected_mib += float(projector["mib"])
     return MeasuredMemory(
-        device_bytes=int(device_mib * MIB) if found else None,
-        projected_bytes=int(projected[1]) * MIB if projected else None,
+        device_bytes=int(device_mib * MIB) if buffers else None,
+        projected_bytes=int(projected_mib * MIB) if projected else None,
     )
 
 

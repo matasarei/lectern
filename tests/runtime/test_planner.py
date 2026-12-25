@@ -225,3 +225,22 @@ def test_sharing_may_cost_q8_kv_but_never_context():
     shared = _plan(budget=alone_q8 + GIB, resident=GIB)
     assert (shared.coresident, shared.ctx, shared.kv_type) == (True, 16384, "q8_0")
     assert alone_f16 > alone_q8
+
+
+def test_the_reader_and_the_9b_dont_share_an_8gb_card():
+    """With its projector counted, PaddleOCR-VL holds 1.7 GiB of an RTX 4060, not 0.9: too
+    much for the estimate of Qwen3.5 9B beside it."""
+
+    def beside(resident: int) -> bool:
+        return plan(
+            weights=5_680_522_464,
+            shape=QWEN35_4B,  # the 9B's KV cache is the same size
+            tier=Tier.RECOMMENDED,
+            tier_ctx=16384,
+            budget=8188 * MIB - int(0.6 * GIB),
+            resident=resident,
+            unified=False,
+        ).coresident
+
+    assert beside(897 * MIB)  # the reader without its projector's weights
+    assert not beside(1738 * MIB)

@@ -110,7 +110,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/runtime/wiring.py` | 316 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `choices`, `cleanup_model`, `build_runtime` |
 | `src/lectern/runtime/gguf_header.py` | 91 | Fast GGUF header metadata reader (skips tokenizer arrays) | `read_metadata` |
 | `src/lectern/runners/base.py` | 62 | Runner protocol and spec types | `Runner`, `RunnerHandle`, `RunnerSpec`, `MeasuredMemory` |
-| `src/lectern/runners/llamacpp.py` | 264 | Spawns and monitors `llama-server` processes on `127.0.0.1` | `LlamaCppRunner`, `LlamaCppHandle`, `InstallingLlamaCppRunner` |
+| `src/lectern/runners/llamacpp.py` | 292 | Spawns and monitors `llama-server` processes on `127.0.0.1` | `LlamaCppRunner`, `LlamaCppHandle`, `InstallingLlamaCppRunner` |
 | `src/lectern/runners/binaries.py` | 306 | Pinned `llama.cpp` release assets, variant selection, SHA-256 installer | `LlamaCppInstaller`, `select_variant`, `LLAMA_CPP_BUILD` |
 | `src/lectern/runners/mlx.py` | 167 | Spawns `mlx_text_server` for Apple Silicon chat models | `MlxRunner`, `mlx_supported`, `mlx_available` |
 | `src/lectern/runners/mlx_text_server.py` | 95 | Auth-guarded wrapper around `mlx_lm.server` | `guard`, `main` |
