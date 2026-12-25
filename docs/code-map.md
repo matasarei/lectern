@@ -84,7 +84,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/pdf_edit/embed.py` | 214 | Embeds an installed font in the fonts PDFium draws filled values in but doesn't embed (pypdf) | `embed_fonts`, `Embedded`, `FALLBACK_SANS` |
 | `src/lectern/modules/pdf_edit/fonts.py` | 85 | Subsets an installed TrueType font for a PDF edit | `subset_for`, `NotEmbeddable` |
 | `src/lectern/modules/pdf_edit/tools.py` | 186 | `pdf.edit` and `pdf.fill` chat tools | `pdf_tools`, `EditParams`, `FillParams` |
-| `src/lectern/modules/image/generate.py` | 467 | Runs `sd-cli` per image (reference pictures with `-r`), tracks step progress, strips PNG metadata | `generate`, `Reference`, `size_settings`, `memory_flags`, `need_bytes` |
+| `src/lectern/modules/image/generate.py` | 469 | Runs `sd-cli` per image (reference pictures with `-r`), tracks step progress, strips PNG metadata | `generate`, `Reference`, `size_settings`, `memory_flags`, `need_bytes` |
 | `src/lectern/modules/image/references.py` | 117 | Finds reference pictures among the person's files, checks them by content, rewrites them as scaled PNGs | `find`, `load`, `Found` |
 | `src/lectern/modules/image/prompt_gate.py` | 182 | Rewrites the chat's prompt by the image model's guide before the card (vision model with references) | `rewrite`, `clean`, `Shown`, `Gated` |
 | `src/lectern/modules/image/tools.py` | 418 | `image.generate` chat tool: `prepare` (references, the gate), card with prompt, pictures and shape | `GenerateParams`, `Prepared`, `shape_size`, `wait_text` |

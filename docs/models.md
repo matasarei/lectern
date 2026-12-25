@@ -238,12 +238,17 @@ Every tier gets the same pipeline; a bigger GPU gets the 8-bit build and larger 
 |---|---|---|---|
 | Below minimum | 512² | 768² | on the CPU |
 | Minimum | 768² | 1024² | weights wait in RAM and come to the GPU part by part; the VAE decodes in tiles |
-| Recommended | 1024² | about 1.5 MP | weights wait in RAM and come to the GPU part by part |
+| Recommended | 1024² | about 1.5 MP | weights are read from disk to the GPU part by part |
 | Comfortable | 1024² | about 2 MP | everything on the GPU |
 
-These are starting values until measured on 4 GB and 8 GB machines
-([acceptance](acceptance/image.md)). The room a picture needs is estimated as:
-- the largest piece when the weights wait in RAM, or all three pieces when they don't;
+The recommended tier's were measured on an 8 GB card in a 16 GB PC; the minimum tier's are
+starting values until measured on a 4 GB one ([acceptance](acceptance/image.md)). On the
+recommended tier the weights don't wait in RAM: the 8-bit build is 7 GB, and that left the PC
+with almost none free.
+
+The room a picture needs is estimated as:
+- the largest piece when the weights come to the GPU part by part, or all three pieces when
+  they stay there;
 - plus 1 GiB per megapixel, the reference pictures' megapixels included, and 300 MiB.
 
 On the minimum and recommended tiers `sd-cli` is told the same figure (`--max-vram`).
