@@ -27,15 +27,14 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
 from lectern.documents.document import Placed, PlacedCell, PlacedLine, Style
+from lectern.documents.standard import FONT_NAMES, USUAL, sheet_of_size
 from lectern.projects import files
 
-WORD_FONTS = {"sans": "Arial", "serif": "Times New Roman"}
 # How far below the baseline a line of these fonts reaches, as a share of the font's size.
 DESCENT = 0.215
 LINE = 1.15  # a single line's height, as a share of the font's size
 MOST_TWIPS = 31680  # Word's largest page side, 22 inches
-A4, LETTER = (595.3, 841.9), (612.0, 792.0)  # points
-SAME_PAPER = 0.02  # how far off one of them a page's sides may be
+SAME_PAPER = 0.02  # how far off A4 or Letter a page's sides may be
 SLACK = 6.0  # points a frame is wider than its text, so a line never wraps
 LEAST_LINE = 0.95  # of the font's size: in a line set lower than this OnlyOffice cuts letters' tops
 SAME_EDGE = 3.0  # points two lines' edges may differ and still be aligned
@@ -128,11 +127,11 @@ def add_section(
 def _paper(width: float, height: float) -> tuple[float, float]:
     """A4 or Letter exactly for a page that is it but for a few millimetres, as a scan often is:
     what is on it stays where it is."""
-    for short, long in (A4, LETTER):
-        for w, h in ((short, long), (long, short)):
-            if abs(width / w - 1) <= SAME_PAPER and abs(height / h - 1) <= SAME_PAPER:
-                return w, h
-    return width, height
+    sheet = sheet_of_size((width / 72, height / 72), USUAL, SAME_PAPER)
+    if sheet is None:
+        return width, height
+    short, long = sheet[0] * 72, sheet[1] * 72
+    return (short, long) if width < height else (long, short)
 
 
 def _tight(paragraph: Paragraph, line: float) -> None:
@@ -255,9 +254,9 @@ def _lines(paragraph: Paragraph, lines: list[PlacedLine], write: WriteText) -> N
 
 def _set(run: Run, style: Style) -> None:
     font = run.font
-    font.name = WORD_FONTS[style.font]
+    font.name = FONT_NAMES[style.font]
     fonts = run._r.get_or_add_rPr().find(qn("w:rFonts"))
-    fonts.set(qn("w:cs"), WORD_FONTS[style.font])  # Word's font for scripts it calls complex
+    fonts.set(qn("w:cs"), FONT_NAMES[style.font])  # Word's font for scripts it calls complex
     font.size = Pt(round(style.size * 2) / 2)  # Word's sizes are half points
     font.bold, font.italic = style.bold or None, style.italic or None
     if style.color:

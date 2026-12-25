@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from lectern.documents.standard import LARGE_SHEETS, SHEETS, sheet_of_shape, sheet_of_size
 from lectern.projects.text import PDF_PAGE_MIN_CHARS, PDFIUM_LOCK
 
 DPI = 300
@@ -21,10 +22,6 @@ MAX_PIXELS = 50_000_000
 # An image's own resolution is believed between these. 72 and 96 are what programs write when
 # they don't know, and would make a page of a phone's photo a metre wide.
 SCAN_DPI = (100, 1200)
-A4, LETTER = (8.27, 11.69), (8.5, 11.0)  # in inches
-SHEETS = (A4, LETTER, (11.69, 16.54), (5.83, 8.27), (4.13, 5.83), (6.93, 9.84))  # A3, A5, A6, B5
-# A2, A1, A0, ANSI C and E: a PDF says so of a drawing or a poster.
-LARGE_SHEETS = ((16.54, 23.39), (23.39, 33.11), (33.11, 46.81), (17.0, 22.0), (34.0, 44.0))
 SAME_SHAPE = 0.02  # how far off a sheet's proportions an image of it may be
 SAME_SIZE = 0.04  # and how far off its size
 SAME_PDF_SIZE = 0.02  # a PDF's own sizes are exacter
@@ -73,15 +70,12 @@ def _image_dpi(size: tuple[int, int], stored: tuple[float, float] | None) -> flo
     dpi = _square(stored)
     if dpi is not None and not SCAN_DPI[0] <= dpi <= SCAN_DPI[1]:
         dpi = None
-    for width, height in (A4, LETTER):
-        if abs(long / short / (height / width) - 1) <= SAME_SHAPE:
-            if dpi is not None and any(
-                abs(short / dpi / w - 1) <= SAME_SIZE and abs(long / dpi / h - 1) <= SAME_SIZE
-                for w, h in SHEETS
-            ):
-                return dpi
-            return round(long / height, 1)
-    return dpi if dpi is not None else float(DPI)
+    sheet = sheet_of_shape(size, SAME_SHAPE)
+    if sheet is None:
+        return dpi if dpi is not None else float(DPI)
+    if dpi is not None and sheet_of_size((short / dpi, long / dpi), SHEETS, SAME_SIZE):
+        return dpi
+    return round(long / sheet[1], 1)
 
 
 def _pdf_dpi(size: tuple[int, int], dpi: float) -> float:
@@ -89,15 +83,10 @@ def _pdf_dpi(size: tuple[int, int], dpi: float) -> float:
     pictures has pages as large as their pixels happen to make them: one shaped like A4 or Letter
     that is no real sheet's size is taken for A4 or Letter. Any other keeps the PDF's size."""
     short, long = sorted(size)
-    if any(
-        abs(short / dpi / w - 1) <= SAME_PDF_SIZE and abs(long / dpi / h - 1) <= SAME_PDF_SIZE
-        for w, h in SHEETS + LARGE_SHEETS
-    ):
+    if sheet_of_size((short / dpi, long / dpi), SHEETS + LARGE_SHEETS, SAME_PDF_SIZE):
         return dpi
-    for width, height in (A4, LETTER):
-        if abs(long / short / (height / width) - 1) <= SAME_SHAPE:
-            return round(long / height, 1)
-    return dpi
+    sheet = sheet_of_shape(size, SAME_SHAPE)
+    return dpi if sheet is None else round(long / sheet[1], 1)
 
 
 def rasterise(source: Path, out_dir: Path) -> list[PageImage]:
