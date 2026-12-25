@@ -6,8 +6,8 @@ with its card, the Image toggle, reference pictures and the prompt gate (see
 [The chat](../agent.md#making-pictures)). This file
 has three parts:
 - **Part 1:** false triggers. These are measured, below.
-- **Part 2:** time and memory per picture on the 4 GB and 8 GB PCs and on a Mac. Not run yet:
-  the tier sizes, the memory estimate and the first-guess waits in the code are starting
+- **Part 2:** time and memory per picture. Run on the 8 GB PC, not yet on the 4 GB one or a
+  small Mac: the minimum tier's sizes, memory and first-guess wait in the code are starting
   values until it is.
 - **Part 3:** reference pictures and the prompt gate.
 
@@ -86,16 +86,15 @@ With that description, each message asked twice:
 
 ## Part 2: time and memory per picture
 
-**Not run yet.** It needs the 4 GB and 8 GB PCs. The production host `archive` isn't used for
-it: nothing there is stopped or replaced.
+**Run on the 8 GB PC only** (below). The 4 GB PC is still to do. The production host `archive`
+isn't used for it: nothing there is stopped or replaced.
 
-Until then:
-- No real `sd-cli` has made a picture: every test runs a fake one. The `gpu` test
-  `tests/modules/image/test_generate.py::test_a_real_sd_cli_makes_a_picture` runs a real one
-  when `LECTERN_TEST_SD_CLI` (an `sd-cli`) and `LECTERN_TEST_IMAGE_MODELS` (a models folder with
-  `flux2-klein-4b/` in it) are set.
-- The card, its Stop and the Image toggle are checked by page tests only, not in a browser on
-  a real server.
+- Every test runs a fake `sd-cli`, but for the `gpu` test
+  `tests/modules/image/test_generate.py::test_a_real_sd_cli_makes_a_picture`, which runs a real
+  one when `LECTERN_TEST_SD_CLI` (an `sd-cli`) and `LECTERN_TEST_IMAGE_MODELS` (a models folder
+  with `flux2-klein-4b/` in it) are set.
+- The card, its Stop and the Image toggle are checked by page tests, and over the API on a real
+  server (below), not in a browser on one.
 
 ### How to run it
 
@@ -127,6 +126,48 @@ What it should settle in `src/lectern/modules/image/generate.py` and the catalog
   beside the chat's model.
 - Whether a GTX 1050 Ti (Pascal) runs the Vulkan build.
 - Whether the Linux builds (made on Ubuntu 26.04) start on the installed Linux.
+
+### Results: RTX 4060 Laptop (8 GB), Core Ultra 7 155H, 16 GB, Windows 11
+
+Run on 2026-12-25 at `7662c84`, on mains power: NVIDIA driver 610.62, stable-diffusion.cpp
+`master-1053-5a1ba5d` `windows-cuda12`, FLUX.2 klein 4B Q8_0 (7.0 GB in three files), a scratch
+`LECTERN_HOME`. Sizes are in GiB.
+
+**Weights waiting in RAM (`--offload-to-cpu`) used up the PC's memory.** Through the chat, the
+first picture was at its steps with 0.1 of RAM free and 0.5 of commit left, and was stopped
+there by the test's own guard. `sd-cli` alone, with Lectern's arguments, at 1024 x 1024 and with
+no other model loaded:
+
+| Weights | RAM free, before and lowest | Commit left, before and lowest | Time |
+|---|---|---|---|
+| in RAM: `--offload-to-cpu` | 6.8, 0.4 | 10.4, 0.5 | stopped by the guard after 7 s, before a step |
+| in RAM: with `--mmap` too | 6.5, 0.2 | 10.3, 4.1 | 18.0 s |
+| on disk: `--params-backend disk` | 7.0, 5.5 | 10.4, 4.3 | 13.0 s |
+
+`--mmap` and the disk gave the same picture, byte for byte. **Fixed:** the recommended tier reads
+its weights from disk.
+
+**Through the chat with the weights on disk** (the Image toggle's request and the card's answer,
+sent to the API), one picture each:
+
+| Shape | Size | Held | Peak VRAM, `sd-cli` alone | Load + a step + decode | Card approved to the chat's reply | The card's wait |
+|---|---|---|---|---|---|---|
+| Square | 1024 x 1024 | 5.35 | 5.37 | 2.9 + 1.63 + 2.1 s | 25.4 s | 20 s (the first guess) |
+| Portrait | 880 x 1168 | 5.33 | 5.35 | 2.8 + 1.64 + 2.0 s | 25.0 s | 11 s |
+| Landscape | 1168 x 880 | 5.33 | 5.35 | 2.7 + 1.65 + 2.0 s | 24.4 s | 11 s |
+| Large | 1248 x 1248 | 5.86 | 5.81 | 2.7 + 2.61 + 2.8 s | 30.5 s | 16 s |
+
+- **The chat's model** was unloaded for each picture and loaded again for the reply; the card
+  came 6 to 7 s after the message, the prompt written by the 9B.
+- **The sizes are right for 8 GB.** The peak, 0.23 of the desktop's included, stays at what is
+  held, which `sd-cli` is told to keep to (`--max-vram`), so it doesn't measure
+  `COMPUTE_PER_MEGAPIXEL` and `OVERHEAD` by itself.
+- **The first guess of 20 s is near** the 14 s or so a square one takes. After it the card says
+  about 3 s too little: the first step is slower than the last, whose time is the one kept.
+
+**Not run here:** a picture with the weights not yet in Windows's file cache (after a restart);
+reference pictures; the weights on disk on Linux, on a Mac or on another card; the 4 GB PC, where
+the weights still wait in RAM.
 
 ## Part 3: reference pictures and the prompt gate
 
