@@ -76,6 +76,13 @@ class PlacedLine(BaseModel):
     block: str | None = None  # the block it is part of; None for a running header
 
 
+class Rule(BaseModel):
+    """How a table's ruled line looks; as it is here, a plain thin one."""
+
+    width: float = 0.5  # points
+    color: str = "808080"
+
+
 class PlacedCell(BaseModel):
     row: int
     col: int
@@ -84,6 +91,7 @@ class PlacedCell(BaseModel):
     lines: list[PlacedLine] = Field(default_factory=list)
     fill: str | None = None
     borders: str = ""  # the ruled sides, of "tlbr"
+    rules: dict[str, Rule] = Field(default_factory=dict)  # those that are coloured or thick
 
 
 class Placed(BaseModel):
@@ -98,6 +106,7 @@ class Placed(BaseModel):
     rows: list[float] = Field(default_factory=list)
     image: str | None = None  # a picture's file, relative to the document's folder
     alt: str = ""  # what a picture says or is
+    behind: bool = False  # a picture the page's text is printed on
 
 
 class PageInfo(BaseModel):

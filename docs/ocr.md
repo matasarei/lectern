@@ -356,9 +356,14 @@ blocks, only its own words).
 - Lines break where they broke on the page, so a longer edit makes a line longer and doesn't
   reflow the paragraph. *Editable text* is for rewriting.
 - Fonts are Arial or Times New Roman, whichever is nearer.
-- Ruled lines and drawings outside tables, and a page's background, aren't copied unless the
-  layout model finds a picture there. A handwritten signature that the OCR model gives no line for
-  and the layout model no region is missing.
+- What is on the page and in none of the lines, tables and pictures found there (`ocr/leftovers.py`)
+  is copied as a picture: a signature nobody recognised, a coloured line, words that weren't read.
+  Specks under 3 mm, strips along the scan's edge and the paper's own tint aren't, and neither is
+  something so pale that it is hard to tell from them.
+- What has words or pictures standing on it, a coloured band say, is behind them, with the words that
+  are written as text painted out of it (`ocr/repaint.py`). On a photograph that can leave a patch.
+- A table's coloured and thick lines keep their colour and width; the others are thin and grey.
+- A page read before leftovers were looked for has none until it is read again.
 - A page read without its layout (by another OCR model, say) is running text on a page of its size.
   Of a paragraph or table that goes on from or to a printed page, it has only its own part
   (`export_docx/joined.py`).

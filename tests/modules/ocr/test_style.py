@@ -187,6 +187,19 @@ def test_a_ruled_tables_edges_are_its_lines(tmp_path, fonts):
     assert {cell.borders for cell in table.cells} == {"tlbr"}
 
 
+def test_a_tables_thick_and_coloured_lines_keep_their_look(tmp_path, fonts):
+    page = Page(fonts)
+    page.draw.rectangle((100, 152, 900, 167), fill="#DFC3E4")  # 16 pixels are 5.75 pt
+    page.draw.line((100, 220, 900, 220), fill="black", width=3)
+    (table,) = page.measured(tmp_path, _table(page)).parts
+    head, rent = table.cells[0], table.cells[2]
+    assert (head.borders, rent.borders) == ("b", "tb")
+    assert head.rules["b"].color == "DFC3E4"
+    assert head.rules["b"].width == pytest.approx(5.75, abs=0.5)
+    assert set(rent.rules) == {"t"}  # a thin black line is a plain one
+    assert table.rows[1] == pytest.approx(160, abs=3)
+
+
 def test_a_table_without_lines_is_divided_between_its_texts(tmp_path, fonts):
     page = Page(fonts)
     layout = page.measured(tmp_path, _table(page))

@@ -30,6 +30,8 @@ from lectern.documents.document import (
 )
 from lectern.modules.ocr.doubts import EDGE
 from lectern.modules.ocr.layout import Box
+from lectern.modules.ocr.leftovers import inside, is_background
+from lectern.modules.ocr.repaint import without
 from lectern.modules.ocr.spotting import (
     PageLayout,
     PagePart,
@@ -47,8 +49,6 @@ NOT_PRINT = 0.2  # lines matching a font worse than this are drawn, not printed
 SIGNED = 0.45  # and worse than this, when cleanup called the words a signature or a stamp
 TALL = 1.5  # times the page's usual line: a signature is larger than the print around it
 UPRIGHT = 1.5  # a line of words this many times taller than wide is written up the page
-BACKGROUND = 0.4  # a picture over this much of the page is what the page is printed on...
-BACKGROUND_LINES = 4  # ...when at least this many lines of text are on it
 AROUND = 0.05  # of its height, around a signature that is cut out
 MARGIN = 0.15  # of a picture's side: as much of it is given up where print stands on its edge
 HYPHENS = ("-", "\u00ad")
@@ -117,13 +117,24 @@ def cut_pictures(folder: Path, document: Document) -> None:
             dpi = page.dpi or 300
             for item in pictures:
                 x0, y0, x1, y1 = (round(v) for v in item.bbox)
+                box = (x0, y0, max(x1, x0 + 1), max(y1, y0 + 1))
                 target = out / Path(item.image).name
                 target.unlink(missing_ok=True)
-                image.crop((x0, y0, max(x1, x0 + 1), max(y1, y0 + 1))).save(target, dpi=(dpi, dpi))
+                cut = without(image, box, _written(page)) if item.behind else image.crop(box)
+                cut.save(target, dpi=(dpi, dpi))
                 wanted.add(target.name)
     for old in out.glob("p[0-9][0-9][0-9]*-[0-9]*.png"):
         if old.name not in wanted:
             old.unlink()
+
+
+def _written(page: PageInfo) -> list[Box]:
+    """Where the page's words are written as text, and would be seen twice on a picture of them."""
+    return [
+        box
+        for item in page.placed or []
+        for box in ([item.bbox] if item.kind == "table" else [line.bbox for line in item.lines])
+    ]
 
 
 # --- one page ----------------------------------------------------------------------------------
@@ -160,7 +171,7 @@ def _place_page(
         if cells:
             placed.append(Placed(kind="table", bbox=part.box, cells=cells, columns=part.columns,
                                  rows=part.rows))  # fmt: skip
-        elif part.kind == "picture" and not _is_background(part, of_part, layout.size):
+        elif part.kind == "picture" and not is_background(part, len(of_part), layout.size):
             placed.append(_picture(part.box, of_part, layout.size, part.label))
         else:
             written = [line for line in of_part if id(line) not in drawn]
@@ -178,6 +189,17 @@ def _place_page(
     print_boxes = [line.bbox for item in placed if item.kind == "text" for line in item.lines]
     for item in pictures:
         item.bbox = _off_the_print(item.bbox, print_boxes)
+    left = [_picture(box, [], layout.size, "") for box in layout.leftovers]
+    print_boxes += [item.bbox for item in placed if item.kind != "text"]
+    for item in left:
+        item.behind = any(_overlap(item.bbox, box) for box in print_boxes)
+    # What is behind the text comes first, as it was printed first; its colour is in its picture.
+    behind = [item for item in left if item.behind]
+    for item in placed:
+        if any(inside(item.bbox, picture.bbox) for picture in behind):
+            item.fill = None
+    placed = behind + placed + [item for item in left if not item.behind]
+    pictures = [item for item in placed if item.kind == "picture"]
     for k, item in enumerate(pictures, start=1):
         item.image = f"{IMAGES_DIR}/p{page.n:03d}-{k}.png"
     for item in pictures:  # what a picture says isn't printed: its questions are still to place
@@ -190,18 +212,16 @@ def _raw(blocks: list[Block], doubt_id: str) -> str:
     return next((d.raw for b in blocks for d in b.doubts if d.id == doubt_id), "")
 
 
-def _is_background(part: PagePart, lines: list[PlacedLine], size: tuple[int, int]) -> bool:
-    x0, y0, x1, y1 = part.box
-    share = (x1 - x0) * (y1 - y0) / (size[0] * size[1])
-    return share > BACKGROUND and len(lines) >= BACKGROUND_LINES
-
-
 def _picture(box: Box, lines: list[PlacedLine], size: tuple[int, int], label: str) -> Placed:
     inside = (max(0.0, box[0]), max(0.0, box[1]), min(float(size[0]), box[2]),
               min(float(size[1]), box[3]))  # fmt: skip
     alt = " ".join(line.text for line in lines) or label or "picture"
     # The name is given once the page's pictures are known.
     return Placed(kind="picture", bbox=inside, alt=alt)
+
+
+def _overlap(a: Box, b: Box) -> bool:
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
 def _off_the_print(picture: Box, lines: list[Box]) -> Box:
@@ -291,7 +311,8 @@ def _cell(
         y0, y1 = part.rows[cell.row], part.rows[cell.row + cell.row_span]
         own = _made_up(cell.text, (x0, y0, x1, y1), size, dpi)
     return PlacedCell(row=cell.row, col=cell.col, row_span=cell.row_span, col_span=cell.col_span,
-                      lines=own, fill=cell.fill, borders=cell.borders)  # fmt: skip
+                      lines=own, fill=cell.fill, borders=cell.borders,
+                      rules=cell.rules)  # fmt: skip
 
 
 def _one_line(row: list[PlacedLine]) -> PlacedLine:

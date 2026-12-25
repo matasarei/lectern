@@ -23,6 +23,7 @@ from lectern.documents.document import (
     Placed,
     PlacedCell,
     PlacedLine,
+    Rule,
     Source,
     Style,
 )
@@ -161,6 +162,49 @@ def test_a_picture_is_there_at_its_size_with_what_it_is(tmp_path):
     (shape,) = _export(_invoice(tmp_path)).inline_shapes
     assert (round(shape.width.pt), round(shape.height.pt)) == (72, 36)
     assert shape._inline.docPr.get("descr") == "Signature"
+    assert [shape._inline.get(f"dist{side}") for side in "TBLR"] == ["0"] * 4
+
+
+def _on_a_band(tmp_path: Path) -> Document:
+    """The invoice with a lilac band behind its first text."""
+    doc = _invoice(tmp_path)
+    Image.new("RGB", (100, 100), "#DFC3E4").save(tmp_path / "band.png")
+    band = Placed(kind="picture", bbox=(0, 0, 2480, 900), image="band.png", behind=True)
+    doc.pages[0].placed.insert(0, band)
+    return doc
+
+
+def test_a_background_is_anchored_to_the_page_behind_the_text(tmp_path):
+    out = _export(_on_a_band(tmp_path))
+    (anchor,) = out.element.body.iter(qn("wp:anchor"))
+    assert anchor.get("behindDoc") == "1"
+    assert [e.tag.split("}")[1] for e in anchor] == [
+        "simplePos", "positionH", "positionV", "extent", "wrapNone", "docPr",
+        "cNvGraphicFramePr", "graphic"]  # fmt: skip
+    assert [e.text for e in anchor.iter(qn("wp:posOffset"))] == ["0", "0"]
+    assert int(anchor.find(qn("wp:extent")).get("cx")) == pytest.approx(210 * 36000, rel=0.001)
+    assert next(out.element.body.iter(qn("w:p"))) in list(anchor.iterancestors())
+    assert (
+        len(out.inline_shapes) == 1
+        and _frames(out).keys() == _frames(_export(_invoice(tmp_path))).keys()
+    )
+
+
+def test_a_background_that_is_gone_is_left_out(tmp_path):
+    doc = _on_a_band(tmp_path)
+    (tmp_path / "band.png").unlink()
+    out = _export(doc)
+    assert not list(out.element.body.iter(qn("wp:anchor")))
+    assert not any("[Image" in p.text for p in out.paragraphs)
+
+
+def test_a_coloured_line_of_a_table_keeps_its_colour_and_width(tmp_path):
+    doc = _invoice(tmp_path)
+    table = next(item for item in doc.pages[0].placed if item.kind == "table")
+    table.cells[0].rules = {"b": Rule(width=5.75, color="DFC3E4")}
+    borders = _export(doc).tables[0].cell(0, 0)._tc.tcPr.find(qn("w:tcBorders"))
+    looks = [(b.get(qn("w:sz")), b.get(qn("w:color"))) for b in borders]
+    assert looks == [("4", "808080")] * 2 + [("46", "DFC3E4")] + [("4", "808080")]
 
 
 @pytest.mark.parametrize("image", ["../secret.png", "/etc/hosts", "images/none.png", None])
@@ -418,10 +462,11 @@ def test_the_check_finds_a_line_that_moved_and_one_that_is_missing():
     not os.environ.get("LECTERN_TEST_LAYOUT_CHECK") or shutil.which("docker") is None,
     reason="set LECTERN_TEST_LAYOUT_CHECK=1 (Docker runs LibreOffice)",
 )
-def test_libreoffice_prints_every_line_where_it_was(tmp_path):
+@pytest.mark.parametrize("background", [False, True])
+def test_libreoffice_prints_every_line_where_it_was(tmp_path, background):
     folder = tmp_path / "invoice"
     folder.mkdir()
-    doc = _invoice(folder)
+    doc = _on_a_band(folder) if background else _invoice(folder)
     (folder / DOCUMENT_MD).write_text("x", encoding="utf-8")
     (folder / DOCUMENT_JSON).write_text(doc.to_json(), encoding="utf-8")
     _, (page,), printed = layout_check.check(folder, tmp_path)

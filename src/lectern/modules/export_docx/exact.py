@@ -2,7 +2,8 @@
 
 Text stands in frames (`w:framePr`), not text boxes: a frame's paragraphs belong to the
 document's body, so they can be selected, searched and commented on like any others. Tables
-float at their place (`w:tblpPr`) and pictures are inline in a frame of their own.
+float at their place (`w:tblpPr`) and pictures are inline in a frame of their own, but for what
+the text is printed on, which is anchored to the page behind it (`wp:anchor`).
 python-docx has no words for any of these, so the elements are written here.
 
 Positions on the page are pixels of its image; Word's are twips (1/20 pt) from the page's edge.
@@ -21,12 +22,13 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.image.exceptions import UnrecognizedImageError
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shape import InlineShape
 from docx.shared import Emu, Pt, RGBColor
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
-from lectern.documents.document import Placed, PlacedCell, PlacedLine, Style
+from lectern.documents.document import Placed, PlacedCell, PlacedLine, Rule, Style
 from lectern.documents.standard import FONT_NAMES, USUAL, sheet_of_size
 from lectern.projects import files
 
@@ -85,6 +87,11 @@ def add_page(
     line = min(1.0, height / 2 / (len(placed) + 1))
     anchor = None
     for item in placed:
+        if item.behind:
+            anchor = out.add_paragraph()
+            _tight(anchor, line)
+            _behind(anchor, item, scale, folder)
+            continue
         if item.kind == "table" and item.cells:
             _table(out, item, scale, write)
         elif item.kind == "picture":
@@ -107,6 +114,9 @@ def _smaller(item: Placed, shrink: float) -> Placed:
     for line in item.lines + [line for cell in item.cells for line in cell.lines]:
         line.style.size = max(1.0, line.style.size * shrink)
         line.style.spacing *= shrink
+    for cell in item.cells:
+        for rule in cell.rules.values():
+            rule.width *= shrink
     return item
 
 
@@ -281,6 +291,17 @@ def _picture(
     form.line_spacing = 1.0
     # LibreOffice cuts a picture off at the edge of a frame that is only just as wide.
     _frame(paragraph, x0, y0, x1 - x0 + 2 * SLACK, y1 - y0)
+    shape = _shape(paragraph, item, scale, folder)
+    if shape is None:  # said where it stood
+        write(paragraph, f"[Image: {item.alt or 'picture'}]")
+
+
+def _shape(
+    paragraph: Paragraph, item: Placed, scale: Scale, folder: Path | None
+) -> InlineShape | None:
+    """The item's picture in the paragraph, or None: not in the document's folder, gone, or no
+    picture."""
+    x0, y0, x1, y1 = (scale.pt(v) for v in item.bbox)
     try:
         if folder is None or item.image is None:
             raise files.BadName("no picture kept")
@@ -288,10 +309,43 @@ def _picture(
             str(files.inside(folder, item.image)), Emu(Pt(x1 - x0)), Emu(Pt(y1 - y0))
         )
     except (files.BadName, OSError, UnrecognizedImageError):
-        # Not in the document's folder, gone, or no picture: said where it stood.
-        write(paragraph, f"[Image: {item.alt or 'picture'}]")
-        return
+        return None
     shape._inline.docPr.set("descr", item.alt)
+    for side in ("distT", "distB", "distL", "distR"):
+        # Unsaid, it is 9 pt at the sides in LibreOffice, and the picture stands that much off.
+        shape._inline.set(side, "0")
+    return shape
+
+
+def _behind(paragraph: Paragraph, item: Placed, scale: Scale, folder: Path | None) -> None:
+    """The picture at its place on the page, under everything else on it. One that isn't there
+    is left out: the text it was behind is all written."""
+    shape = _shape(paragraph, item, scale, folder)
+    if shape is None:
+        return
+    inline = shape._inline
+    anchor = OxmlElement("wp:anchor")
+    for name, value in {"distT": 0, "distB": 0, "distL": 0, "distR": 0, "simplePos": 0,
+                        "relativeHeight": 0, "behindDoc": 1, "locked": 0, "layoutInCell": 1,
+                        "allowOverlap": 1}.items():  # fmt: skip
+        anchor.set(name, str(value))
+    simple = OxmlElement("wp:simplePos")
+    simple.set("x", "0")
+    simple.set("y", "0")
+    anchor.append(simple)
+    for name, at in (("wp:positionH", item.bbox[0]), ("wp:positionV", item.bbox[1])):
+        position, offset = OxmlElement(name), OxmlElement("wp:posOffset")
+        position.set("relativeFrom", "page")
+        offset.text = str(int(Pt(scale.pt(at))))
+        position.append(offset)
+        anchor.append(position)
+    inline.addprevious(anchor)
+    extent, *rest = list(inline)
+    anchor.append(extent)
+    anchor.append(OxmlElement("wp:wrapNone"))
+    for element in rest:  # its name, and the picture itself
+        anchor.append(element)
+    inline.getparent().remove(inline)
 
 
 def _table(out: DocxDocument, item: Placed, scale: Scale, write: WriteText) -> None:
@@ -363,8 +417,10 @@ def _sides(properties, cell: PlacedCell) -> None:  # noqa: ANN001 — a cell's w
         border = OxmlElement(f"w:{side}")
         border.set(qn("w:val"), "single" if key in cell.borders else "nil")
         if key in cell.borders:
-            border.set(qn("w:sz"), "4")
-            border.set(qn("w:color"), "808080")
+            rule = cell.rules.get(key, Rule())
+            # In eighths of a point, of which Word takes from 2 to 96.
+            border.set(qn("w:sz"), str(min(96, max(2, round(rule.width * 8)))))
+            border.set(qn("w:color"), rule.color)
         borders.append(border)
     properties.append(borders)
     if cell.fill:
