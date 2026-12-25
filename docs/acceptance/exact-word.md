@@ -54,18 +54,31 @@ do sample-12's pages seen again. Its pages were
 of four sizes, from 152 × 197 to 287 × 406 mm, as its PDF, made from web pictures, has them. That
 isn't what a work document looks like, so they are A4 now, and the one shaped like Letter is Letter.
 
+## What was missing, and is copied now
+
+Checked on 2026-12-25 on the same saved readings, with LibreOffice; every line is still within 3 mm.
+
+- The signature on the designed invoice, and two patterns on the test chart.
+- The coloured band down the side of a page, and its lilac lines: two on their own, and one in a
+  table that was thin and grey.
+- Pictures stood 9 pt (3 mm) too far right in LibreOffice, which the check, being of lines of text,
+  couldn't see.
+
+The lease and the small invoice have nothing left over, and gained nothing. Text on a gradient was
+checked on a drawn page only: none of the files has any.
+
 ## What isn't copied
 
 Seen on these pages:
 
-- a signature on one of the designed invoices, for which the OCR model gave no line and the layout
-  model no region;
-- coloured rules outside tables, and the coloured band down the side of a page;
+- a pale grey strip on the test chart, hardly darker than its paper;
 - handwriting fonts: *Invoice* and *Thank you!* are printed in Arial;
 - dark grey text comes out black.
 
 ## Not covered
 
 - Microsoft Word: no file has been opened in it.
+- Pictures behind the text in OnlyOffice: these files haven't been opened in it since.
+- Punch holes, and photographs as backgrounds.
 - Photographed pages, and scans more than a little askew: text is always set level.
 - A computer without Arial, Times New Roman or Liberation (a test covers the sizes only).
