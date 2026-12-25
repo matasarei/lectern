@@ -22,9 +22,10 @@ from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
 
-from lectern.documents.document import Style
+from lectern.documents.document import Rule, Style
 from lectern.documents.fonts import InstalledFonts, installed
 from lectern.documents.standard import FACES, Face, Family
+from lectern.modules.ocr import leftovers
 from lectern.modules.ocr.layout import Box
 
 if TYPE_CHECKING:
@@ -59,6 +60,8 @@ SIZES = (4.0, 144.0)
 TINT = 8  # a background this far from the page's (of 255) is a fill
 EDGE = 3  # pixels: a block of text's fill is seen along its edges, its letters fill the rest
 RULE_DARKER = 25  # a ruled line is this much darker than what is on both its sides
+THIN_RULE = 2.0  # points: a grey or black line thinner than this is plain; blur widens it
+COLOURED = 20  # a colour's channels differ by this much, a grey's don't
 DARK = 60  # ink with every channel under this is black
 
 
@@ -110,9 +113,10 @@ def _measure(
     _measure_lines(pixels, layout, dpi, paths)
     for part in layout.parts:
         if part.kind == "table":
-            _measure_table(pixels, layout, part, paper)
+            _measure_table(pixels, layout, part, paper, dpi)
         elif part.kind == "text":
             part.fill = _fill(pixels, part.box, paper, edge=EDGE)
+    layout.leftovers = leftovers.find(pixels, layout, dpi, paper)
 
 
 def _font_files(fonts: InstalledFonts) -> dict[Face, tuple[str, int]]:
@@ -211,7 +215,7 @@ def _ink(pixels: np.ndarray, box: Box) -> _Ink | None:
         return None
     letters = part[away > 0.8 * strongest]
     colour = [int(c) for c in np.median(letters, axis=0)]
-    black = max(colour) < DARK or (max(colour) - min(colour) < 20 and max(colour) < 2 * DARK)
+    black = max(colour) < DARK or (max(colour) - min(colour) < COLOURED and max(colour) < 2 * DARK)
     return _Ink(
         dark[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1],
         y0 + int(rows[0]),
@@ -528,7 +532,7 @@ def _fill(
 
 
 def _measure_table(
-    pixels: np.ndarray, layout: PageLayout, part: PagePart, paper: tuple[int, int, int]
+    pixels: np.ndarray, layout: PageLayout, part: PagePart, paper: tuple[int, int, int], dpi: float
 ) -> None:
     grey = pixels.mean(axis=2)
     part.columns = _edges(grey, layout, part, axis=0)
@@ -539,13 +543,18 @@ def _measure_table(
         y0, y1 = part.rows[cell.row], part.rows[cell.row + cell.row_span]
         inset = min(reach, (x1 - x0) / 4, (y1 - y0) / 4)
         cell.fill = _fill(pixels, (x0 + inset, y0 + inset, x1 - inset, y1 - inset), paper)
-        sides = {
-            "t": _rule(grey, y0, reach, (x0 + inset, x1 - inset), axis=1),
-            "l": _rule(grey, x0, reach, (y0 + inset, y1 - inset), axis=0),
-            "b": _rule(grey, y1, reach, (x0 + inset, x1 - inset), axis=1),
-            "r": _rule(grey, x1, reach, (y0 + inset, y1 - inset), axis=0),
-        }
-        cell.borders = "".join(side for side, found in sides.items() if found is not None)
+        across, down = (x0 + inset, x1 - inset), (y0 + inset, y1 - inset)
+        cell.borders, cell.rules = "", {}
+        for side, near, along, axis in (
+            ("t", y0, across, 1), ("l", x0, down, 0), ("b", y1, across, 1), ("r", x1, down, 0),
+        ):  # fmt: skip
+            ruled = _rule(grey, near, reach, along, axis)
+            if ruled is None:
+                continue
+            cell.borders += side
+            look = _look(pixels, ruled, along, axis, dpi)
+            if look is not None:
+                cell.rules[side] = look
 
 
 def _edges(grey: np.ndarray, layout: PageLayout, part: PagePart, axis: int) -> list[float]:
@@ -566,7 +575,7 @@ def _edges(grey: np.ndarray, layout: PageLayout, part: PagePart, axis: int) -> l
     along = (part.box[1 - axis], part.box[3 - axis])
     first, last = float(part.box[axis]), float(part.box[axis + 2])
     margin = max(4.0, (last - first) * 0.02)
-    edges: list[float | None] = [_rule(grey, first, margin, along, axis) or first]
+    edges: list[float | None] = [_ruled_at(grey, first, margin, along, axis)]
     for i in range(1, count):
         before = [v for values in high[:i] for v in values]
         after = [v for values in low[i:] for v in values]
@@ -577,9 +586,16 @@ def _edges(grey: np.ndarray, layout: PageLayout, part: PagePart, axis: int) -> l
         if max(before) <= min(after):
             left, right = max(before), min(after)
         middle, half = (left + right) / 2, abs(right - left) / 2
-        edges.append(_rule(grey, middle, half + 2, along, axis) or middle)
-    edges.append(_rule(grey, last, margin, along, axis) or last)
+        edges.append(_ruled_at(grey, middle, half + 2, along, axis))
+    edges.append(_ruled_at(grey, last, margin, along, axis))
     return _increasing(edges)
+
+
+def _ruled_at(
+    grey: np.ndarray, near: float, reach: float, along: tuple[float, float], axis: int
+) -> float:
+    ruled = _rule(grey, near, reach, along, axis)
+    return near if ruled is None else ruled.at
 
 
 def _increasing(edges: list[float | None]) -> list[float]:
@@ -596,16 +612,33 @@ def _increasing(edges: list[float | None]) -> list[float]:
     return out
 
 
+@dataclass
+class _Ruled:
+    at: float  # its middle, on the page
+    thick: float  # pixels
+
+
 def _rule(
     grey: np.ndarray, near: float, reach: float, along: tuple[float, float], axis: int
-) -> float | None:
-    """Where a line is ruled along an edge, within `reach` of it: darker than what is on both
-    its sides, most of the way. The step from one shade to another isn't a line."""
+) -> _Ruled | None:
+    """The line ruled along an edge, within `reach` of it: darker than what is on both its
+    sides, most of the way. The step from one shade to another isn't a line."""
+    # A thick line is seen only against what is farther from its middle than its own edges.
+    hair = max(3, round(grey.shape[1] / 300))
+    for thick in (hair, 2 * hair, 3 * hair):
+        found = _rule_as_thick(grey, near, reach, along, axis, thick)
+        if found is not None:
+            return found
+    return None
+
+
+def _rule_as_thick(
+    grey: np.ndarray, near: float, reach: float, along: tuple[float, float], axis: int, thick: int
+) -> _Ruled | None:
     import numpy as np
 
     size = grey.shape[1 - axis]
     # Room on both sides of the search, to see what the line stands out from.
-    thick = max(3, round(grey.shape[1] / 300))
     a, b = max(0, int(near - reach) - thick), min(size, int(near + reach) + thick + 1)
     lo, hi = max(0, int(along[0])), int(along[1])
     strip = grey[lo:hi, a:b] if axis == 0 else grey[a:b, lo:hi].T
@@ -621,4 +654,23 @@ def _rule(
     # The line's own middle, over the pixels as dark as its darkest.
     same = np.flatnonzero(drop >= 0.7 * drop[best])
     same = same[np.abs(same - best) <= thick]
-    return float(a + thick + same.mean())
+    # Blur spreads a line's ink but doesn't change it: all of it, as dark as its darkest.
+    around = profile[best : best + 2 * thick + 1]
+    ink = np.clip(sides[best] - around, 0, None).sum() / drop[best]
+    return _Ruled(float(a + thick + same.mean()), float(ink))
+
+
+def _look(
+    pixels: np.ndarray, ruled: _Ruled, along: tuple[float, float], axis: int, dpi: float
+) -> Rule | None:
+    """How a ruled line looks, or None for a plain thin one."""
+    half = max(0, int(ruled.thick / 4))
+    at = round(ruled.at)
+    across = slice(max(0, at - half), at + half + 1)
+    lengthwise = slice(max(0, int(along[0])), int(along[1]))
+    part = pixels[lengthwise, across] if axis == 0 else pixels[across, lengthwise]
+    colour = _median_colour(part)
+    width = ruled.thick * 72 / dpi
+    if width < THIN_RULE and max(colour) - min(colour) < COLOURED:
+        return None
+    return Rule(width=round(width * 4) / 4 or 0.25, color="".join(f"{c:02X}" for c in colour))

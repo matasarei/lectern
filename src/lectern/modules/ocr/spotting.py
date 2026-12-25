@@ -29,7 +29,7 @@ import httpx2
 from pydantic import BaseModel, Field
 
 from lectern.catalog.catalog import OcrSettings
-from lectern.documents.document import Style
+from lectern.documents.document import Rule, Style
 from lectern.modules.ocr.layout import Box, Kind, Region
 from lectern.modules.ocr.recognise import (
     END,
@@ -72,6 +72,7 @@ class TableCell(BaseModel):
     lines: list[int] = Field(default_factory=list)  # the spotted lines it is, as in PagePart
     fill: str | None = None  # measured, as the ruled sides are
     borders: str = ""
+    rules: dict[str, Rule] = Field(default_factory=dict)
 
 
 class PagePart(BaseModel):
@@ -93,6 +94,7 @@ class PageLayout(BaseModel):
     size: tuple[int, int]
     lines: list[SpottedLine] = Field(default_factory=list)
     parts: list[PagePart] = Field(default_factory=list)
+    leftovers: list[Box] = Field(default_factory=list)  # ink that is in none of them
 
 
 async def read_page(

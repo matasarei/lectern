@@ -238,6 +238,28 @@ def test_text_on_a_picture_that_is_the_whole_page_stays_text():
     assert [i.kind for i in placed] == ["text"] and len(placed[0].lines) == 5
 
 
+def test_what_is_left_over_is_a_picture_and_behind_what_stands_on_it(tmp_path):
+    scan = Scan().text("Some printed text on the band", match=0.9).text("And under it", match=0.9)
+    scan.layout.parts[0].fill = scan.layout.parts[1].fill = "DDC5DF"
+    scan.layout.leftovers = [(0, 0, 900, 180), (1500, 2000, 1900, 2200)]
+    doc, placed = _one(scan, "Some printed text on the band", "And under it")
+    assert [(i.kind, i.behind, i.image, i.fill) for i in placed] == [
+        ("picture", True, "images/p001-1.png", None), ("text", False, None, None),
+        ("text", False, None, "DDC5DF"), ("picture", False, "images/p001-2.png", None),
+    ]  # fmt: skip
+
+    (tmp_path / "pages").mkdir()
+    page = Image.new("RGB", SIZE, "white")
+    page.paste((221, 197, 223), (0, 0, 900, 180))
+    x0, y0, x1, y1 = (round(v) for v in placed[1].lines[0].bbox)
+    page.paste("black", (x0, y0, x1, y1))
+    page.save(tmp_path / "pages" / "p001.png")
+    cut_pictures(tmp_path, doc)
+    with Image.open(tmp_path / "images" / "p001-1.png") as image:
+        assert image.size == (900, 180)
+        assert all(low > 190 for low, _ in image.getextrema())  # the words aren't in it
+
+
 def test_a_question_in_a_picture_is_not_printed_and_the_description_has_its_reading():
     scan = Scan().text("Some printed text")
     scan.part("picture", [scan._line("ACNE Ltd", 1500, 300)], (1400, 200, 1800, 600))
