@@ -931,6 +931,22 @@ describe("Pinned items, the summary and the context", () => {
     });
     expect(screen.getByTestId("compaction").textContent).toBe("Folded 12 older messages into the summary.");
   });
+
+  it("says a chat waits for its turn while other chats fill the model's context, until it goes", async () => {
+    renderChat();
+    await screen.findByText("Yes: lease.md.");
+    await events(
+      { type: "turn", status: "running", message_id: 5, text: "x", attachments: [] },
+      { type: "model", model_id: "qwen3.5-4b", ctx: 16384 },
+      { type: "queue", waiting: true },
+    );
+    expect(screen.getByRole("status").textContent).toBe("Waiting for its turn: other chats are using the model…");
+    await act(async () => {
+      push({ seq: 4, type: "queue", waiting: false });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(screen.getByRole("status").textContent).toBe("Working…");
+  });
 });
 
 

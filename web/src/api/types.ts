@@ -443,6 +443,8 @@ export type ChatEvent = { seq: number } & (
   | { type: "turn"; status: "running"; followup: string } // a follow-up's turn: no message
   | { type: "turn"; status: "done" | "error" | "stopped" }
   | { type: "model"; model_id: string; ctx: number }
+  /** A model call waits for room in the model's context, which the chats at once share. */
+  | { type: "queue"; waiting: boolean }
   | { type: "usage"; parts: Record<string, number>; budget: number }
   | { type: "context"; left_out: number; released: number; stubbed_files: string[] }
   | { type: "delta"; text: string }
