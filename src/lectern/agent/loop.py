@@ -10,13 +10,14 @@ is stored as messages, so a reload shows the same chat.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 import logging
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
 import httpx2
@@ -202,16 +203,35 @@ async def call_model(run: TurnRun, history: History) -> Reply:
                 }
             )
         run.emit({"type": "usage", "parts": built.parts, "budget": built.budget})
+        answer = answer_reserve(lease.plan.ctx)
         body = {
             "messages": built.messages,
             "tools": run.registry.schemas(),
             "stream": True,
             "stream_options": {"include_usage": True},
-            "max_tokens": answer_reserve(lease.plan.ctx),
+            "max_tokens": answer,
             "temperature": TEMPERATURE,
             "chat_template_kwargs": {"enable_thinking": False},
         }
-        return await _stream(run, lease.client, body)
+        async with _room(run, lease, sum(built.parts.values()) + answer):
+            return await _stream(run, lease.client, body)
+
+
+@contextlib.asynccontextmanager
+async def _room(run: TurnRun, lease, tokens: int) -> AsyncIterator[None]:  # noqa: ANN001
+    """Hold `tokens` of the model's context for one call: the chats at once share it (#222).
+    While the other chats' calls leave no room, this chat says it waits for its turn."""
+    waited = False
+
+    def on_wait() -> None:
+        nonlocal waited
+        waited = True
+        run.emit({"type": "queue", "waiting": True})
+
+    async with run.runtime.hold_context(lease, tokens, on_wait=on_wait):
+        if waited:
+            run.emit({"type": "queue", "waiting": False})
+        yield
 
 
 async def build_context(run: TurnRun, history: History, ctx: int, counter: Counter) -> Built:
@@ -257,7 +277,10 @@ async def maybe_compact(run: TurnRun) -> None:
                 return
             folded = [m for turn in turns[:folded_count] for m in turn]
             run.emit({"type": "compacting"})
-            summary = await compaction.write_summary(lease.client, history.state.summary, folded)
+            async with _room(run, lease, used + compaction.SUMMARY_TOKENS):
+                summary = await compaction.write_summary(
+                    lease.client, history.state.summary, folded
+                )
             summary_tokens = await counter.count(summary)  # while the runner is still ours
         await run_in_threadpool(
             state.save_summary, run.sessions, run.session_id, summary, folded[-1]["id"]
@@ -848,7 +871,9 @@ async def _write_arguments(run: TurnRun, history: History, tool: AgentTool, give
             "temperature": TEMPERATURE,
             "chat_template_kwargs": {"enable_thinking": False},
         }
-        response = await lease.client.post("/v1/chat/completions", json=body)
+        tokens = sum(built.parts.values()) + await _counter(run, lease).count(ask)
+        async with _room(run, lease, tokens + FORCED_ARGUMENTS_TOKENS):
+            response = await lease.client.post("/v1/chat/completions", json=body)
         response.raise_for_status()
     try:
         written = json.loads(response.json()["choices"][0]["message"]["content"])
