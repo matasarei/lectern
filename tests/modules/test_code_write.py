@@ -386,6 +386,27 @@ def test_a_script_run_before_it_was_written_runs_once_it_is(store):
     assert "penalty 62.5" in results[2]
 
 
+def test_the_run_lifted_is_of_the_script_saved_not_the_name_asked_for(store):
+    # A file is never replaced: the second "penalty" is saved as "penalty (2)", and the
+    # write says to run that.
+    status, requests = _code_turn(store, [
+        tool_reply("code_write", BRIEF, "call_1"),
+        reply(GOOD),
+        tool_reply("code_run", {"name": "penalty (2)"}, "call_2"),
+        tool_reply("code_write", BRIEF, "call_3"),
+        reply(GOOD),
+        tool_reply("code_run", {"name": "penalty (2)"}, "call_4"),
+        text_reply("The penalty is 62.50."),
+    ])  # fmt: skip
+
+    assert status == "done"
+    results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
+    assert results[1].startswith("Error: No script 'penalty (2)' in scripts/.")
+    assert results[2].startswith("Wrote scripts/penalty (2).py")
+    assert 'code.run(name="penalty (2)")' in results[2]
+    assert "penalty 62.5" in results[3]
+
+
 def test_a_failed_run_repeated_without_a_write_between_is_still_refused(store):
     status, requests = _code_turn(store, [
         tool_reply("code_run", {"name": "penalty"}, "call_1"),

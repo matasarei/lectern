@@ -704,12 +704,15 @@ async def ensure_coder(ctx: ToolContext) -> None:
         )
 
 
-def _runs_the_script(params: WriteParams, tool: str, arguments: str) -> bool:
-    """A failed code.run of the script just written: it can run now (issue #224, a run
-    before the write found no script, and the run after it was refused as a repeat)."""
+def _runs_the_script(result: ToolResult, tool: str, arguments: str) -> bool:
+    """A failed code.run of the script just saved: it can run now (issue #224, a run
+    before the write found no script, and the run after it was refused as a repeat). The
+    script saved, from the result's ref, not the name asked for: a file is never replaced,
+    so a second "penalty" is saved as "penalty (2)"."""
     if tool != CODE_RUN.name:
         return False
-    return script_stem(json.loads(arguments)["name"]).casefold() == params.name.casefold()
+    saved = {script_stem(ref["name"]).casefold() for ref in result.refs}
+    return script_stem(json.loads(arguments)["name"]).casefold() in saved
 
 
 CODE_WRITE = AgentTool(

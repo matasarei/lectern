@@ -495,31 +495,28 @@ async def run_tool(
     try:
         if inspect.iscoroutinefunction(tool.run):
             # Lifted inside the stoppable task: a call the person stopped didn't work.
-            work = _then_lift(tool.run(context, params), failed, tool, params)
+            work = _then_lift(tool.run(context, params), failed, tool)
             return await _run_stoppable(run, call["id"], tool, work)
         result = await run_in_threadpool(tool.run, context, params)
     except ToolError as exc:
         return _failure(failed, key, exc)
-    _lift(failed, tool, params)
+    _lift(failed, tool, result)
     return result
 
 
 async def _then_lift(
-    work: Awaitable[ToolResult],
-    failed: dict[tuple[str, str], str] | None,
-    tool: AgentTool,
-    params: BaseModel,
+    work: Awaitable[ToolResult], failed: dict[tuple[str, str], str] | None, tool: AgentTool
 ) -> ToolResult:
     result = await work
-    _lift(failed, tool, params)
+    _lift(failed, tool, result)
     return result
 
 
-def _lift(failed: dict[tuple[str, str], str] | None, tool: AgentTool, params: BaseModel) -> None:
+def _lift(failed: dict[tuple[str, str], str] | None, tool: AgentTool, result: ToolResult) -> None:
     """Forget this turn's failed calls that the call which just worked makes worth trying
     again (`AgentTool.retries`): a script written after a run found none can be run."""
     if failed and tool.retries is not None:
-        for key in [k for k in failed if tool.retries(params, *k)]:
+        for key in [k for k in failed if tool.retries(result, *k)]:
             del failed[key]
 
 
