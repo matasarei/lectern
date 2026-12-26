@@ -5,6 +5,7 @@ every one of them fails (#222)."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 
 import pytest
 
@@ -187,3 +188,32 @@ def test_requests_on_different_models_dont_share_a_context():
 
     asyncio.run(asyncio.wait_for(go(), 5))
     assert waited == []
+
+
+def test_an_mlx_model_holds_no_room():
+    # mlx_lm.server gives each request a cache of its own that grows as it goes: there is no
+    # context the requests share, so none of them waits for one.
+    runtime, _ = _runtime(6, {"main": 1})
+    resolve = runtime.resolve
+    runtime.resolve = lambda role: dataclasses.replace(resolve(role), format="mlx")
+    waited: list[str] = []
+    inside = 0
+    all_in = asyncio.Event()
+
+    async def call(name: str) -> None:
+        nonlocal inside
+        async with (
+            runtime.lease("main", Priority.CHAT) as lease,
+            runtime.hold_context(lease, 3000, on_wait=lambda: waited.append(name)),
+        ):
+            inside += 1
+            if inside == 3:
+                all_in.set()
+            await all_in.wait()
+
+    async def go() -> None:
+        await asyncio.gather(*(call(n) for n in "abc"))
+
+    asyncio.run(asyncio.wait_for(go(), 5))
+    assert waited == []
+    assert runtime.state()["residents"][0]["context"] == {"used": 0, "waiting": 0}

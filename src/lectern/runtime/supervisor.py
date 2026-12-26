@@ -80,6 +80,12 @@ class ModelChoice:
     format: str = "gguf"  # or "mlx"
     extra_args: tuple[str, ...] = ()  # for its runner, beyond the usual ones
 
+    @property
+    def shares_context(self) -> bool:
+        """Its requests share one context of the planned size: llama-server's slots draw on one
+        KV cache. mlx_lm.server gives each request a cache of its own, and is given no size."""
+        return self.format != "mlx"
+
 
 class NotAvailable(Exception):
     """The role's model can't be loaded (not downloaded, doesn't fit, no runner)."""
@@ -414,7 +420,8 @@ class ModelRuntime:
         One alone always goes, however large: it was built to fit the context on its own.
         `on_wait` is called once, when it has to wait. Stopped or failed, its room is free."""
         resident = lease.resident
-        if resident is None:  # a lease made outside `lease`: nothing to share with
+        # A lease made outside `lease`, or a runner whose requests share no context (MLX)
+        if resident is None or not resident.choice.shares_context:
             yield
             return
         ticket = next(self._tickets)

@@ -1,5 +1,5 @@
 """Chats at once on a real llama-server (#222): on b11236, with its default four slots on one
-unified KV cache, three chats of about 5,500 tokens on a 16k context all failed with "Context
+unified KV cache, three chats of about 5,400 tokens on a 16k context all failed with "Context
 size has been exceeded". Each now waits for room in the context, and every one replies.
 
 Needs LECTERN_TEST_LLAMA_SERVER (the llama-server binary) and LECTERN_TEST_GGUF (a chat
@@ -30,7 +30,8 @@ GIB = 1024**3
 
 # About 1,800 tokens. On 16k it goes in whole: each chat's call holds some 4,500 tokens of
 # prompt and 1,536 of answer, so two fit and the others wait. On 8k it goes as a stub the model
-# reads with document_read: calls of 2,200 to 3,100 tokens and 1,536 of answer, one at a time.
+# reads with document_read: the first calls of both chats (2,250 tokens and 1,536 of answer
+# each) fit together, and a later one of 2,500 to 3,100 tokens waits for the other chat's.
 LEASE = "".join(
     f"Clause {n}. The tenant pays {400 + n} euros by the {n % 28 + 1}th of month {n % 12 + 1}, "
     f"and the landlord repairs item {n} within {n % 9 + 2} days.\n"
