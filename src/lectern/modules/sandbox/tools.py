@@ -57,10 +57,14 @@ def _live(ctx: ToolContext) -> list[ArtifactRow]:
         return [r for r in files.live(session) if r.owner_id == ctx.user.id]
 
 
+def script_stem(name: str) -> str:
+    """A script's name as code.run takes it, without the folder and the .py."""
+    return name.removeprefix(f"{SCRIPTS}/").removesuffix(".py")
+
+
 def find_script(ctx: ToolContext, name: str) -> ArtifactRow:
     """A script in scripts/, by its name with or without the folder and the .py."""
-    stem = name.removeprefix(f"{SCRIPTS}/").removesuffix(".py")
-    wanted = f"{SCRIPTS}/{stem}.py".casefold()
+    wanted = f"{SCRIPTS}/{script_stem(name)}.py".casefold()
     for row in _live(ctx):
         if row.path.casefold() == wanted:
             return row
@@ -700,6 +704,14 @@ async def ensure_coder(ctx: ToolContext) -> None:
         )
 
 
+def _runs_the_script(params: WriteParams, tool: str, arguments: str) -> bool:
+    """A failed code.run of the script just written: it can run now (issue #224, a run
+    before the write found no script, and the run after it was refused as a repeat)."""
+    if tool != CODE_RUN.name:
+        return False
+    return script_stem(json.loads(arguments)["name"]).casefold() == params.name.casefold()
+
+
 CODE_WRITE = AgentTool(
     name="code.write",
     description=(
@@ -710,4 +722,5 @@ CODE_WRITE = AgentTool(
     params=WriteParams,
     run=_code_write,
     max_tokens=600,
+    retries=_runs_the_script,
 )

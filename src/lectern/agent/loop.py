@@ -494,10 +494,33 @@ async def run_tool(
                 return ToolResult(f"Error: {exc}")
     try:
         if inspect.iscoroutinefunction(tool.run):
-            return await _run_stoppable(run, call["id"], tool, tool.run(context, params))
-        return await run_in_threadpool(tool.run, context, params)
+            # Lifted inside the stoppable task: a call the person stopped didn't work.
+            work = _then_lift(tool.run(context, params), failed, tool, params)
+            return await _run_stoppable(run, call["id"], tool, work)
+        result = await run_in_threadpool(tool.run, context, params)
     except ToolError as exc:
         return _failure(failed, key, exc)
+    _lift(failed, tool, params)
+    return result
+
+
+async def _then_lift(
+    work: Awaitable[ToolResult],
+    failed: dict[tuple[str, str], str] | None,
+    tool: AgentTool,
+    params: BaseModel,
+) -> ToolResult:
+    result = await work
+    _lift(failed, tool, params)
+    return result
+
+
+def _lift(failed: dict[tuple[str, str], str] | None, tool: AgentTool, params: BaseModel) -> None:
+    """Forget this turn's failed calls that the call which just worked makes worth trying
+    again (`AgentTool.retries`): a script written after a run found none can be run."""
+    if failed and tool.retries is not None:
+        for key in [k for k in failed if tool.retries(params, *k)]:
+            del failed[key]
 
 
 def _with_card_values(

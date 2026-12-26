@@ -351,6 +351,84 @@ def test_in_a_turn_the_model_gets_the_error_and_the_turn_goes_on(store):
     )
 
 
+def _code_turn(store, replies):  # noqa: ANN001, ANN202
+    """A turn with code.run and code.write: the chat model's and the coder's replies, in the
+    order they're asked for. Returns the turn's status and the model's requests."""
+    handle = FakeHandle(replies)
+    manager = TurnManager(
+        make_runtime(handle), store, Registry([*CORE_TOOLS, CODE_RUN, CODE_WRITE]),
+        downloads=FakeDownloads(),
+        sandbox=FakeSandbox(behave=lambda c, i, o: RunResult(0, "penalty 62.5\n", "", 0.3)),
+    )  # fmt: skip
+    project = store.create(LOCAL_USER, "Turn")
+
+    async def scenario():
+        await manager.send(project, LOCAL_USER, 1, "What's the penalty?", [])
+        return await manager.wait((project.id, 1))
+
+    return asyncio.run(scenario()), handle.requests
+
+
+def test_a_script_run_before_it_was_written_runs_once_it_is(store):
+    # Issue #224: code.run first, then code.write, then code.run was refused as a repeat.
+    status, requests = _code_turn(store, [
+        tool_reply("code_run", {"name": "penalty"}, "call_1"),
+        tool_reply("code_write", BRIEF, "call_2"),
+        reply(GOOD),
+        tool_reply("code_run", {"name": "penalty"}, "call_3"),
+        text_reply("The penalty is 62.50."),
+    ])  # fmt: skip
+
+    assert status == "done"
+    results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
+    assert results[0].startswith("Error: No script 'penalty' in scripts/.")
+    assert results[1].startswith("Wrote scripts/penalty.py")
+    assert "penalty 62.5" in results[2]
+
+
+def test_a_failed_run_repeated_without_a_write_between_is_still_refused(store):
+    status, requests = _code_turn(store, [
+        tool_reply("code_run", {"name": "penalty"}, "call_1"),
+        tool_reply("code_run", {"name": "penalty"}, "call_2"),
+        text_reply("There's no such script."),
+    ])  # fmt: skip
+
+    assert status == "done"
+    assert requests[-1]["messages"][-1]["content"].startswith(
+        "Error: code.run already failed with these arguments in this answer: No script"
+    )
+
+
+def test_writing_another_script_doesnt_lift_a_failed_run(store):
+    status, requests = _code_turn(store, [
+        tool_reply("code_run", {"name": "penalty"}, "call_1"),
+        tool_reply("code_write", {**BRIEF, "name": "interest"}, "call_2"),
+        reply(GOOD),
+        tool_reply("code_run", {"name": "penalty"}, "call_3"),
+        text_reply("There's no such script."),
+    ])  # fmt: skip
+
+    assert status == "done"
+    assert requests[-1]["messages"][-1]["content"].startswith(
+        "Error: code.run already failed with these arguments in this answer"
+    )
+
+
+def test_a_write_that_fails_doesnt_lift_a_failed_run(store):
+    status, requests = _code_turn(store, [
+        tool_reply("code_run", {"name": "penalty"}, "call_1"),
+        tool_reply("code_write", BRIEF, "call_2"),
+        *[reply("no code here")] * 4,
+        tool_reply("code_run", {"name": "penalty"}, "call_3"),
+        text_reply("Not computed."),
+    ])  # fmt: skip
+
+    assert status == "done"
+    results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
+    assert results[1].startswith("Error: Couldn't write a working script")
+    assert results[2].startswith("Error: code.run already failed with these arguments")
+
+
 def test_a_download_stopped_midway_ends_the_wait(make_ctx):
     downloads = FakeDownloads(downloaded=False, end="paused")
     ctx, handle = ctx_for(make_ctx, [GOOD], downloads=downloads, answers=[True])

@@ -122,6 +122,11 @@ class AgentTool:
     # and the tool runs with (image.generate rewrites its prompt for the image model here).
     # A ToolError ends the call, as from `run`.
     prepare: Callable[[ToolContext, Any], Awaitable[Any]] | None = None
+    # What a call that worked makes worth trying again: given its parameters and a call that
+    # failed earlier in the turn (that tool's name, its parameters as JSON), whether the loop
+    # may run that call again instead of refusing it as a repeat. code.write: a run of the
+    # script it just wrote (issue #224).
+    retries: Callable[[Any, str, str], bool] | None = None
 
     @property
     def wire_name(self) -> str:
