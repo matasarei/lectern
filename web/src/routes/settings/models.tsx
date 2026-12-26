@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, ApiError, apiPost } from "../../api/client";
+import { BackLink } from "../../back-link";
 import { useIsAdmin } from "../../api/session";
 import type {
   CatalogModel,
@@ -114,9 +115,7 @@ export function ModelsPage() {
           <Link to="/settings/languages" className="btn-secondary py-1">
             {t("languagesPage.title")}
           </Link>
-          <Link to="/projects" className="link-back">
-            {t("project.back")}
-          </Link>
+          <BackLink to="/projects">{t("project.back")}</BackLink>
         </span>
       </header>
       <AppearanceCard />
@@ -151,7 +150,7 @@ export function ModelsPage() {
       <Card title={t("modelsPage.roles")}>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wider text-muted">
+            <thead className="text-xs text-muted">
               <tr>
                 <th className="py-2 pr-4 font-semibold">{t("models.role")}</th>
                 <th className="py-2 pr-4 font-semibold">{t("models.model")}</th>
@@ -362,7 +361,7 @@ function RoleRow({
                 is on the line under it. */}
             <select
               aria-label={t("modelsPage.modelFor", { role })}
-              className="block w-48 max-w-full rounded border border-line bg-paper px-2 py-1"
+              className="input block w-48 max-w-full px-2 py-1"
               value={model.id}
               disabled={choice.pending}
               onChange={(e) => choice.onChoose(e.target.value)}
@@ -660,7 +659,7 @@ function MemoryGauge({
         </span>
       </div>
       <div
-        className="flex h-4 overflow-hidden rounded border border-line bg-paper"
+        className="flex h-4 overflow-hidden rounded-full bg-sunken"
         role="img"
         aria-label={t("memory.gaugeLabel", { pct: percent(used, budget) })}
       >
@@ -863,7 +862,7 @@ function BraveKey({ isSet }: { isSet: boolean }) {
         <input
           type="password"
           autoComplete="new-password"
-          className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1"
+          className="input min-w-0 flex-1 px-2 py-1"
           aria-label={t("webSearch.keyField")}
           placeholder={t("webSearch.keyField")}
           value={key}

@@ -299,7 +299,7 @@ export function ChatTab({
                 autoFocus
                 aria-label={t("chat.pickerSearch")}
                 placeholder={t("chat.pickerSearch")}
-                className="rounded-md border border-line bg-paper px-2 py-1 text-sm"
+                className="input px-2 py-1 text-sm"
                 value={pick.query}
                 {...listAria(true)}
                 onChange={(e) => {
@@ -368,7 +368,7 @@ export function ChatTab({
           {image && (
             <select
               aria-label={t("chat.imageShape")}
-              className="rounded-md border border-line bg-paper px-2 py-1 text-sm"
+              className="input px-2 py-1 text-sm"
               value={image}
               onChange={(e) => setImage(e.target.value as (typeof IMAGE_SHAPES)[number])}
             >

@@ -141,7 +141,7 @@ export function Overview({
           type="search"
           aria-label={t("overview.searchLabel")}
           placeholder={t("overview.search")}
-          className="min-w-48 flex-1 rounded-md border border-line bg-surface px-3 py-1.5 text-sm"
+          className="input min-w-48 flex-1 text-sm"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

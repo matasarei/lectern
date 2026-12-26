@@ -90,7 +90,7 @@ export function ExportButtons({
             {copies(f.format) && (
               <select
                 aria-label={t("export.layout.label", { format: f.format.toUpperCase() })}
-                className="rounded border border-line bg-paper px-1 py-0.5 text-xs"
+                className="input px-1 py-0.5 text-xs"
                 value={layout}
                 onChange={(e) => setLayout(e.target.value as Layout)}
               >

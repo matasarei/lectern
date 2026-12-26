@@ -1,16 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError, apiFetch, apiPost } from "../../api/client";
+import { BackLink } from "../../back-link";
 import { useIsAdmin, useSession } from "../../api/session";
 import { Card, ErrorNote } from "../../components";
 
 type Person = { login: string; role: "admin" | "member"; disabled: boolean };
 
 const USERS = ["users"];
-const FIELD = "rounded-md border border-line bg-surface px-3 py-1.5";
+const FIELD = "input";
 
 /** Users: who can sign in, and the admin's three things to do about it: add a person, give
  * someone a new password, disable an account. There is no sign-up and no removal: an account
@@ -243,9 +243,7 @@ function Page({ children }: { children: ReactNode }) {
     <main className="mx-auto grid max-w-3xl gap-5 px-4 py-12">
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{t("users.title")}</h1>
-        <Link to="/projects" className="link-back">
-          {t("project.back")}
-        </Link>
+        <BackLink to="/projects">{t("project.back")}</BackLink>
       </header>
       {children}
     </main>

@@ -410,7 +410,7 @@ function QuestionCard({
           <input
             autoFocus
             aria-label={t("review.editLabel")}
-            className="flex-1 rounded border border-line bg-surface px-2 py-1"
+            className="input flex-1 px-2 py-1"
             value={value}
             maxLength={200}
             onChange={(e) => setValue(e.target.value)}

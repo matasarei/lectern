@@ -59,7 +59,7 @@ export function DocumentTab({
           ),
         )}
       </article>
-      <aside className="grid content-start gap-2 rounded-lg border border-line bg-surface p-4">
+      <aside className="card grid content-start gap-2 p-4">
         <h2 className="font-semibold break-all">{document.title}</h2>
         <Row label={t("document.version")} value={document.version} />
         <Row label={t("document.pages")} value={document.source.pages} />

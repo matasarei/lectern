@@ -6,8 +6,8 @@ import { formatBytes, formatMemory, percent } from "./format";
 
 export function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-line bg-surface p-5">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</h2>
+    <section className="card p-5">
+      <h2 className="text-sm font-semibold">{title}</h2>
       <div className="mt-3 grid gap-2">{children}</div>
     </section>
   );
@@ -63,7 +63,7 @@ export function DownloadProgress({ state }: { state: DownloadState }) {
   return (
     <div className="grid gap-1">
       <progress
-        className="h-2 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-paper [&::-webkit-progress-value]:bg-accent"
+        className="h-2 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-sunken [&::-webkit-progress-value]:bg-accent"
         max={100}
         value={pct}
         aria-label={t("download.progressLabel")}
@@ -87,7 +87,7 @@ export function StatusText({ state }: { state: DownloadState }) {
 
 export function ErrorNote({ message }: { message: string }) {
   return (
-    <p role="alert" className="rounded-md border border-doubt bg-doubt/20 px-3 py-2 text-sm">
+    <p role="alert" className="rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm">
       {message}
     </p>
   );

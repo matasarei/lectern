@@ -199,7 +199,7 @@ function StatusStrip({
       </div>
       {session.status === "done" && (openQuestions > 0 || failedPages.length > 0) && (
         // Done reading and cleaning, but not final: say so plainly, and what's left
-        <p className="rounded-md border border-doubt bg-doubt/15 px-3 py-2 text-sm" role="status">
+        <p className="rounded-lg border border-doubt bg-doubt-soft px-3 py-2 text-sm" role="status">
           {t("ocr.notFinished", {
             what: [
               openQuestions > 0 ? t("ocrSteps.open", { count: openQuestions }) : null,
@@ -427,7 +427,7 @@ function PageTools({
       <label className="grid gap-1">
         <span className="font-medium">{t("ocr.note.label")}</span>
         <textarea
-          className="min-h-16 rounded border border-line bg-paper p-2"
+          className="input min-h-16 p-2"
           value={note}
           maxLength={5000}
           placeholder={t("ocr.note.placeholder")}
@@ -461,7 +461,7 @@ function PageTools({
         <span className="ml-auto" />
         <select
           aria-label={t("ocr.rerun.model")}
-          className="rounded border border-line bg-paper px-2 py-1"
+          className="input px-2 py-1"
           value={model}
           onChange={(e) => setModel(e.target.value)}
         >

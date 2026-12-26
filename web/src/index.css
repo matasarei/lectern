@@ -5,16 +5,20 @@
    theme-contrast.test.ts checks every text pair here against WCAG AA in both. */
 @theme {
   --color-ink: light-dark(#18201d, #e4e9e6);
-  --color-paper: light-dark(#eef1ef, #141816);
+  --color-paper: light-dark(#f6f8f7, #141816);
   --color-surface: light-dark(#ffffff, #1d2321);
-  --color-sunken: light-dark(#eff3f1, #181d1b); /* set into a surface: a switch's track */
-  --color-line: light-dark(#d3d9d5, #333c38);
-  --color-muted: light-dark(#5a6863, #a0ada7);
+  --color-sunken: light-dark(#eff3f1, #181d1b); /* set into a surface: a switch's track, a bar */
+  --color-hover: light-dark(#e9efec, #29312e); /* a row or a quiet button under the mouse */
+  --color-line: light-dark(#dde4e0, #333c38); /* decorative: below 3:1 on purpose */
+  --color-field: light-dark(#7f8d87, #6f7d77); /* the edge of a box to type in or choose from: 3:1 */
+  --color-muted: light-dark(#56645f, #a0ada7);
   --color-accent: light-dark(#2c6a58, #7fcab2);
   --color-on-accent: light-dark(#ffffff, #10201a); /* text on accent: a main button */
   --color-accent-soft: light-dark(#dcebe5, #234036);
-  --color-doubt: light-dark(#f4d548, #d8b93a);
-  --color-danger: light-dark(#a8322a, #f2a097); /* something failed: a crashed model */
+  --color-doubt: light-dark(#ad8a00, #d8b93a); /* the edge of a notice or an open question */
+  --color-doubt-soft: light-dark(#fdf6d8, #35301a); /* its fill */
+  --color-danger: light-dark(#a8322a, #f2a097); /* something failed: an error, a crashed model */
+  --color-danger-soft: light-dark(#fcecea, #3b2422); /* an error's fill */
   --color-scrim: light-dark(rgb(24 32 29 / 0.4), rgb(0 0 0 / 0.6)); /* behind a dialog */
   /* A model's role in the memory bar, the same in both; the text beside the bar names them */
   --color-role-ocr: #e17100;
@@ -24,6 +28,9 @@
   --color-role-translate: #009966;
   --color-role-voice: #0084d1;
   --color-role-layout: #5ea500;
+  /* Under a dialog or a menu: weak on dark, so surfaces also differ in colour there */
+  --shadow-raised: 0 1px 2px light-dark(rgb(24 32 29 / 0.05), rgb(0 0 0 / 0.3)),
+    0 6px 20px -6px light-dark(rgb(24 32 29 / 0.12), rgb(0 0 0 / 0.5));
   --font-sans: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
@@ -43,27 +50,40 @@
   body {
     @apply bg-paper text-ink font-sans antialiased;
   }
+  /* One focus ring for everything the keyboard reaches, instead of the browser's own blue. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+  button:not(:disabled),
+  [role="tab"],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
 }
 
 @layer components {
   .btn-primary {
-    @apply rounded-md bg-accent px-4 py-2 text-sm font-semibold text-on-accent;
-    @apply hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+    @apply rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition-colors;
+    @apply hover:brightness-110;
     @apply disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
-    @apply rounded-md border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink;
-    @apply hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+    @apply rounded-lg border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors;
+    @apply hover:bg-hover;
     @apply disabled:cursor-not-allowed disabled:opacity-50;
   }
 
-  /* A box to type in: white with a border, as the app's other text fields are, so it reads as
-     editable on a tinted card too (the picture card's prompt). Without it, Tailwind's reset
-     leaves a textarea with no border and the background behind it: plain text to the eye. */
+  /* A box to type in or choose from: the surface colour with an edge that reaches 3:1, as the
+     app's other fields are, so it reads as editable on a tinted card too (the picture card's
+     prompt). Without it, Tailwind's reset leaves a textarea with no border and the background
+     behind it: plain text to the eye. */
   .input {
-    @apply rounded-md border border-line bg-surface px-3 py-1.5 text-ink;
-    @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+    @apply rounded-lg border border-field bg-surface px-3 py-1.5 text-ink;
   }
 
   /* With .btn-primary or .btn-secondary: a button that shows only an icon, its name in
@@ -74,15 +94,18 @@
     @apply inline-flex size-9.5 items-center justify-center p-0;
   }
 
-  /* A link back up the app ("← Projects"): accent-coloured with an arrow, so it reads as
-     navigation rather than as the page's grey secondary text. */
-  .link-back {
-    @apply inline-flex items-center gap-1 rounded text-sm font-semibold text-accent;
-    @apply underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+  /* A card: settings, a file's details, a dialog (with shadow-raised). */
+  .card {
+    @apply rounded-xl border border-line bg-surface;
   }
 
-  /* A small spinner beside a step that's at work, so a long one doesn't look stuck. With
-     reduced motion it stays as a still ring. */
+  /* The way back up the app (back-link.tsx): a soft pill with an icon, so it reads as a
+     control and not as the page's text. A finger's height in a narrow window. */
+  .back-link {
+    @apply inline-flex min-h-11 w-fit shrink-0 items-center gap-1.5 rounded-full bg-accent-soft py-1 pr-3.5 pl-3 text-sm font-semibold text-ink transition-colors;
+    @apply hover:bg-accent hover:text-on-accent md:min-h-8;
+  }
+
   /* One choice of a few, side by side: radio buttons in their labels. The chosen one has a
      green fill and edge, so it is plain in the dark theme too. */
   .segmented {
@@ -101,12 +124,10 @@
     }
   }
 
+  /* A small spinner beside a step that's at work, so a long one doesn't look stuck. With
+     reduced motion it stays as a still ring. */
   .spinner {
     @apply inline-block size-3 shrink-0 rounded-full border-2 border-accent border-t-transparent;
     @apply motion-safe:animate-spin;
-  }
-
-  .link-back::before {
-    content: "\2190" / ""; /* ←, which screen readers skip: the link's name is its text */
   }
 }

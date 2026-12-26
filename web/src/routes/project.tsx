@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, ApiError, apiPost } from "../api/client";
+import { BackLink, BackSeparator } from "../back-link";
 import type { Project, ProjectItems, SessionSummary, Tab, Tabs } from "../api/types";
 import { ErrorNote } from "../components";
 import { formatMemory } from "../format";
@@ -122,9 +123,7 @@ export function ProjectPage() {
             }
           />
           {gone && (
-            <Link to="/projects" className="link-back">
-              {t("project.back")}
-            </Link>
+            <BackLink to="/projects">{t("project.back")}</BackLink>
           )}
         </div>
       </Shell>
@@ -147,10 +146,11 @@ export function ProjectPage() {
   return (
     <div className="grid h-screen grid-rows-[auto_auto_1fr]">
       <header className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2">
-        <Link to="/projects" className="link-back">
-          {t("project.back")}
-        </Link>
-        <ProjectName project={project.data} />
+        <div className="flex max-w-full min-w-0 items-center gap-2">
+          <BackLink to="/projects">{t("project.back")}</BackLink>
+          <BackSeparator />
+          <ProjectName project={project.data} />
+        </div>
         <span className="ml-auto" />
         <VramChip />
         <Link to="/settings/models" className="btn-secondary py-1">
@@ -305,7 +305,7 @@ function ProjectName({ project }: { project: Project }) {
   if (!editing) {
     return (
       <button
-        className="truncate font-semibold"
+        className="min-h-8 min-w-0 truncate rounded-md px-1 text-left font-semibold hover:bg-hover"
         title={t("project.rename")}
         onClick={() => {
           setName(project.name);
@@ -326,7 +326,7 @@ function ProjectName({ project }: { project: Project }) {
       <input
         aria-label={t("project.renameLabel")}
         autoFocus
-        className="rounded border border-line px-2 py-0.5"
+        className="input px-2 py-0.5"
         value={name}
         onChange={(e) => setName(e.target.value)}
         onBlur={() => setEditing(false)}

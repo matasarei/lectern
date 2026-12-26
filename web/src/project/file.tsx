@@ -46,7 +46,7 @@ export function FileTab({
       <div className="min-w-0">
         <Preview base={base} artifact={artifact} keepLines={publishedByOcr(artifact, items)} />
       </div>
-      <aside className="grid content-start gap-2 rounded-lg border border-line bg-surface p-4">
+      <aside className="card grid content-start gap-2 p-4">
         <h2 className="font-semibold break-all">{artifact.name}</h2>
         <Row label={t("file.type")} value={fileType(artifact.name, artifact.mime)} />
         <Row label={t("file.size")} value={formatBytes(artifact.size)} />

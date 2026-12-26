@@ -8,7 +8,7 @@ import type { Project } from "../api/types";
 import { ErrorNote } from "../components";
 import { AccountBar } from "./login";
 
-const FIELD = "rounded-md border border-line bg-surface px-3 py-1.5";
+const FIELD = "input";
 
 /** The list of projects, the button that starts a new one, and a × on each to remove it. */
 export function ProjectsPage() {
@@ -57,7 +57,7 @@ export function ProjectsPage() {
             <Link
               to="/projects/$projectId"
               params={{ projectId: String(project.id) }}
-              className="block min-w-0 flex-1 rounded-lg border border-line bg-surface px-4 py-3 hover:bg-accent-soft"
+              className="card block min-w-0 flex-1 px-4 py-3 transition-colors hover:bg-hover"
             >
               <span className="font-semibold">{project.name}</span>
               <span className="block truncate text-xs text-muted">
@@ -108,7 +108,7 @@ function RemoveProject({ project, onClose }: { project: Project; onClose: () => 
         role="dialog"
         aria-modal="true"
         aria-labelledby="remove-project-title"
-        className="grid w-full max-w-md gap-3 rounded-lg border border-line bg-surface p-5"
+        className="card grid w-full max-w-md gap-3 p-5 shadow-raised"
         onSubmit={(event) => {
           event.preventDefault();
           if (typed === project.name) remove.mutate();

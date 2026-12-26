@@ -33,23 +33,32 @@ const TEXT: [string, string][] = [
   ["ink", "surface"],
   ["ink", "sunken"],
   ["ink", "accent-soft"],
+  ["ink", "hover"],
+  ["ink", "doubt-soft"],
+  ["ink", "danger-soft"],
   ["muted", "paper"],
   ["muted", "surface"],
   ["muted", "sunken"],
   ["muted", "accent-soft"],
+  ["muted", "hover"],
   ["accent", "paper"],
   ["accent", "surface"],
   ["accent", "sunken"],
   ["accent", "accent-soft"],
+  ["accent", "hover"],
   ["on-accent", "accent"],
   ["danger", "surface"],
   ["danger", "paper"],
+  ["danger", "danger-soft"],
 ];
 // Edges and marks that must be seen, not read: 3:1 (WCAG 1.4.11). `line` is decorative and
 // below it on purpose.
 const NON_TEXT: [string, string][] = [
   ["accent", "surface"],
   ["accent", "paper"],
+  ["field", "surface"],
+  ["field", "paper"],
+  ["doubt", "surface"],
 ];
 
 describe("the colour table", () => {

@@ -341,7 +341,7 @@ function ModelChoice({
     <span className="inline-flex max-w-full items-center">
       <select
         aria-label={t("firstRun.chooseModel")}
-        className="max-w-60 rounded border border-line bg-paper px-2 py-1 disabled:opacity-60 sm:max-w-full"
+        className="input max-w-60 px-2 py-1 disabled:opacity-60 sm:max-w-full"
         value={model.id}
         disabled={disabled}
         onChange={(e) => onChoose(e.target.value)}

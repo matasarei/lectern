@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError, apiPost, getToken, setToken } from "../api/client";
+import { BackLink } from "../back-link";
 import {
   signedIn,
   signedOut,
@@ -14,7 +15,7 @@ import {
 } from "../api/session";
 import { ErrorNote } from "../components";
 
-const FIELD = "rounded-md border border-line bg-surface px-3 py-1.5";
+const FIELD = "input";
 
 /** The page, for whoever may see it. Where people sign in, that is someone signed in, and
  * anybody else gets the form in its place (at the same address, so signing in shows what
@@ -180,9 +181,7 @@ export function PasswordPage() {
   return (
     <main className="mx-auto grid max-w-sm gap-5 px-4 py-12">
       <header className="grid gap-2">
-        <Link to="/projects" className="link-back">
-          {t("project.back")}
-        </Link>
+        <BackLink to="/projects">{t("project.back")}</BackLink>
         <h1 className="text-2xl font-semibold">{t("account.passwordTitle")}</h1>
       </header>
       <form
