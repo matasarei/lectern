@@ -360,6 +360,25 @@ the tool runs, can be unloaded for it. A chat model that doesn't fit beside a pi
 made waits for it to finish, or for Stop. On a 4 GB or 8 GB card a reply that makes a picture
 runs main → image → main. The runtime's state lists the room held under `reserved`.
 
+The requests on one model also share its context. llama-server answers up to four at once,
+and they draw on one KV cache of the planned context: when the requests running outgrow it,
+llama-server fails every one of them ("Context size has been exceeded"; on b11236 with 16k,
+three chats of about 5,400 tokens each did, #222). A finished request takes no room, since
+llama-server clears its idle slots when a new request starts. So each of a chat's model calls
+holds its prompt and the most it may answer (`hold_context` in `runtime/supervisor.py`, from
+`agent/loop.py`) while it runs. A call that doesn't fit beside the ones running waits, in
+arrival order, and the chat says "Waiting for its turn" (a `queue` event); one alone always
+goes. A call stopped while it waits gives up its place, and one that ends, fails or is stopped
+frees its room. An MLX model holds none: `mlx_lm.server` gives each request a cache of its own,
+with no size shared between them (`ModelChoice.shares_context`). Only the chat's own calls hold
+room so far: the plain `/api/chat` stream, OCR cleanup, translation, the image prompt check and
+`code.write`'s coding model (`_ask_coder` in `modules/sandbox/tools.py`) don't, and one of them
+beside large chats on the same model can still overflow. The runtime's state shows each
+model's `context`: the tokens held and the calls waiting. Checked on b11236 with Qwen3.5 4B on an M4 Max
+(`tests/agent/test_shared_context_real.py`): four chats at once on 16k, calls of 4,500 tokens,
+two waited and all four replied, where without the wait all four ended with that error; two
+at once on 8k, one waited and both replied.
+
 The Models & memory page shows the budget, what's loaded, the number of swaps and what's
 waiting, and can unload everything. Runtime events stream to the UI over
 `/api/runtime/events`.

@@ -80,6 +80,12 @@ class ModelChoice:
     format: str = "gguf"  # or "mlx"
     extra_args: tuple[str, ...] = ()  # for its runner, beyond the usual ones
 
+    @property
+    def shares_context(self) -> bool:
+        """Its requests share one context of the planned size: llama-server's slots draw on one
+        KV cache. mlx_lm.server gives each request a cache of its own, and is given no size."""
+        return self.format != "mlx"
+
 
 class NotAvailable(Exception):
     """The role's model can't be loaded (not downloaded, doesn't fit, no runner)."""
@@ -97,6 +103,10 @@ class Resident:
     bytes: int  # measured after load when the runner reports it, else the plan's estimate
     leases: int = 0
     last_used: float = field(default_factory=time.monotonic)
+    # The share of its context the requests running on it hold (`hold_context`), and the
+    # tickets of those waiting for room, in arrival order.
+    context_used: int = 0
+    context_queue: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -105,6 +115,7 @@ class Lease:
     model_id: str
     client: httpx2.AsyncClient
     plan: planner.FitPlan
+    resident: Resident | None = field(default=None, repr=False)  # for hold_context
 
 
 @dataclass
@@ -219,6 +230,7 @@ class ModelRuntime:
                     "leases": r.leases,
                     "status": "crashed" if role in self._crashed else "loaded",
                     "pid": r.handle.pid,
+                    "context": {"used": r.context_used, "waiting": len(r.context_queue)},
                 }
                 for role, r in self._residents.items()
             ],
@@ -379,7 +391,7 @@ class ModelRuntime:
         self._chat_leases += chat
         client = resident.handle.client()
         try:
-            yield Lease(role, resident.choice.model_id, client, resident.plan)
+            yield Lease(role, resident.choice.model_id, client, resident.plan, resident)
         finally:
             await client.aclose()
             async with self._cond:
@@ -395,6 +407,50 @@ class ModelRuntime:
                     and self._residents.get(role) is resident
                 ):
                     await self._unload(role, reason="changed")
+                self._cond.notify_all()
+
+    @contextlib.asynccontextmanager
+    async def hold_context(
+        self, lease: Lease, tokens: int, *, on_wait: Callable[[], None] = lambda: None
+    ) -> AsyncIterator[None]:
+        """Hold `tokens` of the leased model's context while a request runs on it: its prompt
+        and the most it may answer. The requests on one runner share its context (llama-server's
+        slots draw on one KV cache, and when the requests running outgrow it, every one of them
+        fails), so one that doesn't fit beside those running waits for room, in arrival order.
+        One alone always goes, however large: it was built to fit the context on its own.
+        `on_wait` is called once, when it has to wait. Stopped or failed, its room is free."""
+        resident = lease.resident
+        # A lease made outside `lease`, or a runner whose requests share no context (MLX)
+        if resident is None or not resident.choice.shares_context:
+            yield
+            return
+        ticket = next(self._tickets)
+        async with self._cond:
+            resident.context_queue.append(ticket)
+            try:
+                waited = False
+                while not (
+                    resident.context_queue[0] == ticket
+                    and (
+                        resident.context_used == 0
+                        or resident.context_used + tokens <= resident.plan.ctx
+                    )
+                ):
+                    if not waited:
+                        on_wait()
+                        waited = True
+                    await self._cond.wait()
+                resident.context_used += tokens
+            finally:
+                resident.context_queue.remove(ticket)
+                self._cond.notify_all()
+        try:
+            yield
+        finally:
+            # Given back before waiting for the lock: a second cancellation there (Stop, then
+            # a shutdown) must not keep the room held for good.
+            resident.context_used -= tokens
+            async with self._cond:
                 self._cond.notify_all()
 
     async def _acquire(

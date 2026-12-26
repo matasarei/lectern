@@ -354,6 +354,7 @@
     "assistant": "Lectern",
     "working": "Working…",
     "waitingModel": "Waiting for the model…",
+    "waitingTurn": "Waiting for its turn: other chats are using the model…",
     "leftOut_one": "{{count}} older message isn't in what the model sees now. It's still here.",
     "leftOut_other": "{{count}} older messages aren't in what the model sees now. They're still here.",
     "released_one": "{{count}} earlier tool result was set aside to make room; the model can fetch it again.",

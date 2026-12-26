@@ -60,9 +60,8 @@ each.
 ## Good to know
 
 - **Give admin to as few people as you can.** Nobody needs it to chat or read scans.
-- **Everyone shares one GPU,** so replies take longer when several people ask at once. Known
-  problem: when three or more ask at the same moment, their replies can stop with "Model
-  error: Context size has been exceeded." Send the message again.
+- **Everyone shares one GPU,** so replies take longer when several people ask at once. A chat
+  that has to wait for the others says "Waiting for its turn", and answers when they are done.
 - **The link from before** still works, but only on the Lectern computer itself, and it opens
   Lectern as the admin. Keep that computer locked.
 

@@ -1185,7 +1185,7 @@ function LiveReply({
       )}
       {live.running && !live.text && live.cards.every((c) => c.approved !== null) && (
         <p className="text-sm text-muted" role="status">
-          {live.model ? t("chat.working") : <ModelWait />}
+          {live.queued ? t("chat.waitingTurn") : live.model ? t("chat.working") : <ModelWait />}
         </p>
       )}
       {!live.running && live.stats?.tps && (
