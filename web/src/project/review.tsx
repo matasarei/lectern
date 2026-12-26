@@ -78,6 +78,15 @@ export function ReviewPage({
     // Only when the page changes or a question is asked for, not on every answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, asked]);
+  // The question card wholly in view when the question changes, above the bar that stays at
+  // the bottom (the card's scroll margin): in a narrow window the bar covered Later until one
+  // scrolled. "nearest" moves nothing when the card is already in view.
+  const shownId = current?.id;
+  useEffect(() => {
+    if (!shownId) return;
+    const card = area.current?.querySelector('[data-testid="question-card"]');
+    card?.scrollIntoView?.({ block: "nearest" });
+  }, [shownId]);
 
   /** The open question after `id` on this page (wrapping), leaving `id` out. */
   const after = (id: string): string | null => {
@@ -230,7 +239,7 @@ export function ReviewPage({
       </div>
       {error && <ErrorNote message={error instanceof ApiError ? error.detail : t("common.loadFailed")} />}
       <div
-        className="sticky bottom-0 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+        className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 card px-3 py-2 text-xs shadow-raised md:gap-y-3 md:text-sm"
         data-testid="question-bar"
       >
         {/* The answer just given, offered to the same reading elsewhere: in the bar, so it's in
@@ -314,7 +323,7 @@ function QuestionPanel({
   return (
     <ul className="flex flex-wrap gap-2 text-xs" aria-label={t("review.questions")}>
       {ordered.map((q) => (
-        <li key={q.id} className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5">
+        <li key={q.id} className="flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1">
           {q.status === "open" ? (
             <button aria-current={q.id === current} className={q.id === current ? "font-semibold text-accent" : ""} onClick={() => onPick(q)}>
               {q.raw}
@@ -376,7 +385,7 @@ function QuestionCard({
   // The other candidates: the suggestion has its own Accept.
   const choices = [...new Set(doubt.candidates.filter((c) => c.trim() && c !== doubt.raw && c !== suggestion(doubt)))];
   return (
-    <div className="grid gap-2 rounded-lg border border-accent bg-paper p-3" data-testid="question-card">
+    <div className="grid gap-2 scroll-mt-4 scroll-mb-40 rounded-xl border border-accent bg-surface p-3 text-sm shadow-raised md:p-4" data-testid="question-card">
       <p className="text-xs text-muted">
         {t("review.cardTitle", { index, total })} · {t(`review.source.${doubt.source}`)}
       </p>
@@ -387,7 +396,7 @@ function QuestionCard({
           {choices.map((c) => (
             <button
               key={c}
-              className="rounded border border-line px-1.5 font-mono hover:border-accent"
+              className="rounded-md border border-field px-1.5 font-mono hover:border-accent"
               disabled={busy}
               aria-label={t("review.accept", { value: c })}
               onClick={() => onAccept(c)}
@@ -528,7 +537,7 @@ function withDoubts(
       <mark
         key={i}
         data-doubt={doubt.id}
-        className={`rounded px-0.5 ${doubt.id === current ? "bg-accent text-on-accent" : "bg-accent-soft"} ${onPick ? "cursor-pointer" : ""}`}
+        className={`rounded px-0.5 ${doubt.id === current ? "bg-accent text-on-accent" : "bg-doubt-soft text-ink outline-1 outline-doubt"} ${onPick ? "cursor-pointer" : ""}`}
         onClick={onPick ? () => onPick(doubt.id) : undefined}
       >
         {doubt.raw}

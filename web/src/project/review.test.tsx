@@ -70,6 +70,31 @@ describe("reviewing a page", () => {
     expect(screen.getByText("250,00").tagName).toBe("SPAN"); // answered: its value, in the table
   });
 
+  it("brings the question card wholly into view when the question changes, and only then", () => {
+    const seen: [string | null, ScrollIntoViewOptions | boolean | undefined][] = [];
+    const scrollIntoView = vi.fn(function (this: HTMLElement, options?: ScrollIntoViewOptions | boolean) {
+      seen.push([this.getAttribute("data-testid"), options]);
+    });
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderPage();
+      // The card, not the page around it, and only as far as needed: above the bar at the
+      // bottom, which its scroll margin keeps clear
+      expect(seen).toEqual([["question-card", { block: "nearest" }]]);
+      expect(card().className).toContain("scroll-mb-40");
+      fireEvent.keyDown(area(), { key: "e" }); // the same question, edited: nothing moves
+      expect(seen).toHaveLength(1);
+      fireEvent.keyDown(screen.getByLabelText("The reading"), { key: "Escape" });
+      fireEvent.keyDown(area(), { key: "Tab" }); // Later: the next question's card
+      expect(seen).toEqual([
+        ["question-card", { block: "nearest" }],
+        ["question-card", { block: "nearest" }],
+      ]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it("accepts with Enter and moves to the next question", async () => {
     renderPage();
     fireEvent.keyDown(area(), { key: "Enter" });

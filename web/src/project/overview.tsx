@@ -128,8 +128,8 @@ export function Overview({
             <button
               key={f}
               aria-pressed={filter === f}
-              className={`rounded-full px-3 py-1 text-sm ${
-                filter === f ? "bg-accent-soft font-semibold text-accent" : "text-muted"
+              className={`rounded-full px-3 py-1.5 text-sm transition-colors ${
+                filter === f ? "bg-accent-soft font-semibold text-accent" : "text-muted hover:bg-hover hover:text-ink"
               }`}
               onClick={() => setFilter(f)}
             >
@@ -141,7 +141,7 @@ export function Overview({
           type="search"
           aria-label={t("overview.searchLabel")}
           placeholder={t("overview.search")}
-          className="input min-w-48 flex-1 text-sm"
+          className="input min-w-48 flex-1 py-2 text-sm"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -201,12 +201,12 @@ function ItemsTable({
   const [open, setOpen] = useState<Set<string>>(new Set());
   if (rows.length === 0) return <p className="text-sm text-muted">{t("overview.empty")}</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="text-xs uppercase tracking-wider text-muted">
+    <div className="card overflow-x-auto">
+      <table className="w-full min-w-[44rem] text-left text-sm [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_.nested]:pl-9!">
+        <thead className="text-xs text-muted">
           <tr>
             {(["name", "kind", "details", "from", "modified"] as const).map((column) => (
-              <th key={column} className="py-2 pr-4 font-semibold">
+              <th key={column} className="py-2.5 pr-4 font-semibold">
                 {t(`overview.columns.${column}`)}
               </th>
             ))}
@@ -218,14 +218,14 @@ function ItemsTable({
               return (
                 <tr
                   key={`s${row.session.id}`}
-                  className="cursor-pointer border-t border-line hover:bg-accent-soft"
+                  className="cursor-pointer border-t border-line hover:bg-hover"
                   onClick={() => onOpen({ kind: "session", id: row.session.id })}
                 >
-                  <td className="py-2 pr-4 font-medium">{row.session.title}</td>
-                  <td className="py-2 pr-4">
+                  <td className="py-2.5 pr-4 font-medium">{row.session.title}</td>
+                  <td className="py-2.5 pr-4">
                     {t(row.session.ocr ? "overview.ocrKind" : "overview.chatKind")}
                   </td>
-                  <td className="py-2 pr-4 text-muted">
+                  <td className="py-2.5 pr-4 text-muted">
                     {row.session.ocr
                       ? t("overview.ocrDetails", {
                           count: row.session.ocr.pages,
@@ -233,7 +233,7 @@ function ItemsTable({
                         })
                       : t("overview.messages", { count: row.session.messages })}
                   </td>
-                  <td className="py-2 pr-4 text-muted">{t("overview.fromGone")}</td>
+                  <td className="py-2.5 pr-4 text-muted">{t("overview.fromGone")}</td>
                   <td className="py-2 text-muted">{formatAgo(row.modified)}</td>
                 </tr>
               );
@@ -287,18 +287,18 @@ function FileRow({
   const { t } = useTranslation();
   return (
     <tr
-      className="cursor-pointer border-t border-line hover:bg-accent-soft"
+      className="cursor-pointer border-t border-line hover:bg-hover"
       onClick={() => onOpen({ kind: "artifact", id: artifact.id })}
     >
-      <td className={`py-2 pr-4 font-medium ${nested ? "pl-6" : ""}`}>
+      <td className={`py-2.5 pr-4 font-medium ${nested ? "nested" : ""}`}>
         {nested ? artifact.name.slice(artifact.name.indexOf("/") + 1) : artifact.name}
       </td>
-      <td className="py-2 pr-4">
+      <td className="py-2.5 pr-4">
         {t(artifact.kind === "imported" ? "overview.importedKind" : "overview.generatedKind", {
           type: fileType(artifact.name, artifact.mime),
         })}
       </td>
-      <td className="py-2 pr-4 text-muted">
+      <td className="py-2.5 pr-4 text-muted">
         {formatBytes(artifact.size)} ·{" "}
         {artifact.text === "indexed" ? t("overview.hasText") : (artifact.text_note ?? "")}
         {isPageSource(artifact) && (
@@ -308,7 +308,7 @@ function FileRow({
           </>
         )}
       </td>
-      <td className="py-2 pr-4 text-muted" data-testid={`from-${artifact.id}`}>
+      <td className="py-2.5 pr-4 text-muted" data-testid={`from-${artifact.id}`}>
         <From artifact={artifact} />
       </td>
       <td className="py-2 text-muted">{formatAgo(artifact.modified_at)}</td>
@@ -330,13 +330,13 @@ function FolderRow({
   const { t } = useTranslation();
   const ocr = row.ocr?.ocr;
   return (
-    <tr className="cursor-pointer border-t border-line hover:bg-accent-soft" aria-expanded={expanded} onClick={onToggle}>
-      <td className="py-2 pr-4 font-medium">
+    <tr className="cursor-pointer border-t border-line hover:bg-hover" aria-expanded={expanded} onClick={onToggle}>
+      <td className="py-2.5 pr-4 font-medium">
         {expanded ? "▾ " : "▸ "}
         {t("overview.folderName", { name: row.folder })}
       </td>
-      <td className="py-2 pr-4">{t(ocr ? "overview.ocrFolderKind" : "overview.folderKind")}</td>
-      <td className="py-2 pr-4 text-muted">
+      <td className="py-2.5 pr-4">{t(ocr ? "overview.ocrFolderKind" : "overview.folderKind")}</td>
+      <td className="py-2.5 pr-4 text-muted">
         {ocr && ocr.document_version > 0
           ? t("overview.ocrFolderDetails", {
               pages: t("overview.pages", { count: ocr.pages }),
@@ -344,7 +344,7 @@ function FolderRow({
             })
           : t("overview.files", { count: row.files.length })}
       </td>
-      <td className="py-2 pr-4 text-muted">
+      <td className="py-2.5 pr-4 text-muted">
         {row.ocr ? t("overview.madeByOcr", { title: row.ocr.title }) : t("overview.fromGone")}
       </td>
       <td className="py-2 text-muted">{formatAgo(row.modified)}</td>
@@ -366,15 +366,15 @@ function DocumentRow({
   const ocr = session.ocr!;
   return (
     <tr
-      className="cursor-pointer border-t border-line hover:bg-accent-soft"
+      className="cursor-pointer border-t border-line hover:bg-hover"
       onClick={() => onOpen({ kind: "document", id: session.id })}
     >
-      <td className="py-2 pr-4 pl-6 font-medium">{ocr.folder}</td>
-      <td className="py-2 pr-4">{t("overview.documentKind")}</td>
-      <td className="py-2 pr-4 text-muted">
+      <td className="nested py-2.5 pr-4 font-medium">{ocr.folder}</td>
+      <td className="py-2.5 pr-4">{t("overview.documentKind")}</td>
+      <td className="py-2.5 pr-4 text-muted">
         {t("overview.documentDetails", { version: ocr.document_version, open: ocr.open_doubts })}
       </td>
-      <td className="py-2 pr-4 text-muted">{t("overview.insideFolder", { name: ocr.folder })}</td>
+      <td className="py-2.5 pr-4 text-muted">{t("overview.insideFolder", { name: ocr.folder })}</td>
       <td className="py-2 text-muted">{formatAgo(artifact.modified_at)}</td>
     </tr>
   );
@@ -400,7 +400,7 @@ function SearchResults({ hits, onOpen }: { hits: SearchHit[] | undefined; onOpen
       {hits.map((hit) => (
         <li key={`${hit.artifact_id}${hit.ref}`}>
           <button
-            className="w-full rounded-md border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-accent-soft"
+            className="w-full card px-4 py-3 text-left text-sm hover:bg-hover"
             onClick={() => onOpen({ kind: "artifact", id: hit.artifact_id })}
           >
             <span className="font-medium">{hit.name}</span>{" "}

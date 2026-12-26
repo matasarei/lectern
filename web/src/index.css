@@ -62,6 +62,10 @@
   select:not(:disabled) {
     cursor: pointer;
   }
+  /* A key to press (Enter, K, E), drawn as a key */
+  kbd {
+    @apply rounded border border-line bg-sunken px-1 font-mono text-xs text-ink;
+  }
   ::placeholder {
     color: var(--color-muted);
     opacity: 1;
@@ -113,17 +117,20 @@
     @apply hover:bg-accent hover:text-on-accent md:min-h-8;
   }
 
-  /* One choice of a few, side by side: radio buttons in their labels. The chosen one has a
-     green fill and edge, so it is plain in the dark theme too. */
+  /* One choice of a few, side by side: radio buttons in their labels, or buttons with
+     aria-pressed (a scanned page's views). The chosen one has a green fill and edge, so it is
+     plain in the dark theme too. */
   .segmented {
     @apply inline-flex w-fit flex-wrap gap-1 rounded-xl bg-sunken p-1 text-sm;
-    label {
+    label,
+    button {
       @apply cursor-pointer rounded-lg px-3 py-1.5 font-medium text-muted hover:text-ink;
     }
     input {
       @apply sr-only;
     }
-    label:has(:checked) {
+    label:has(:checked),
+    button[aria-pressed="true"] {
       @apply bg-accent-soft font-semibold text-ink outline-1 outline-accent;
     }
     label:has(:focus-visible) {

@@ -144,8 +144,8 @@ export function ProjectPage() {
   const activeSession = tabs.active?.kind === "session" ? sessionOf(tabs.active.id) : undefined;
 
   return (
-    <div className="grid h-screen grid-rows-[auto_auto_1fr]">
-      <header className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2">
+    <div className="grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_1fr]">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-surface px-4 pt-2.5 pb-1.5">
         <div className="flex max-w-full min-w-0 items-center gap-2">
           <BackLink to="/projects">{t("project.back")}</BackLink>
           <BackSeparator />
@@ -157,7 +157,7 @@ export function ProjectPage() {
           {t("project.settings")}
         </Link>
       </header>
-      <nav className="flex gap-1 overflow-x-auto border-b border-line bg-paper px-2">
+      <nav className="flex gap-1 overflow-x-auto border-b border-line bg-surface px-2">
         {/* Only tabs in the tablist; the "+" sits beside it */}
         <div role="tablist" className="flex gap-1">
           <TabButton active={tabs.active === null} onClick={() => update(showOverview(tabs))}>
@@ -244,8 +244,8 @@ function TabButton({
 }) {
   return (
     <div
-      className={`flex max-w-56 items-center gap-1 border-b-2 px-3 py-2 text-sm ${
-        active ? "border-accent font-semibold text-ink" : "border-transparent text-muted"
+      className={`group flex max-w-56 items-center gap-0.5 border-b-2 px-3 py-1.5 text-sm transition-colors ${
+        active ? "border-accent font-semibold text-ink" : "border-transparent text-muted hover:border-line hover:text-ink"
       }`}
     >
       <button
@@ -273,7 +273,7 @@ function TabButton({
           aria-label={closeLabel}
           aria-hidden
           tabIndex={-1}
-          className="text-muted hover:text-ink"
+          className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink"
           onClick={onClose}
         >
           ×
@@ -342,7 +342,7 @@ function VramChip() {
   if (!runtime.data) return null;
   const budget = formatMemory(runtime.data.budget);
   return (
-    <span className="rounded-full bg-paper px-3 py-0.5 text-xs text-muted tabular-nums">
+    <span className="rounded-full bg-sunken px-3 py-0.5 text-xs text-muted tabular-nums">
       {runtime.data.residents.length
         ? t("project.vram", { used: formatMemory(runtime.data.used), budget })
         : t("project.vramIdle", { budget })}
