@@ -54,7 +54,10 @@ tool's result is capped (800 tokens unless the tool says otherwise); `project.li
 
 Arguments are checked against the same JSON schema the model is sent. A first invalid call
 gets the error back to fix; a second one to the same tool ends the turn. A call that already
-failed with the same arguments isn't run again. Anything a tool or a step of the turn raises
+failed with the same arguments isn't run again, unless a call that worked since changed what
+it failed on: once `code.write` has saved a script, a `code.run` of that script which failed
+earlier in the turn (it found no script, or an input was missing) runs again
+(`AgentTool.retries`). Anything a tool or a step of the turn raises
 that nothing expected ends the turn too, with "Something went wrong (…). It's in the log." in
 the chat and the traceback in the log (`agent/loop.py`, `run_turn`); the chat can be written
 to again at once.
