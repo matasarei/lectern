@@ -142,6 +142,12 @@ From the environment, or `~/.lectern/lectern.env` when installed:
 Everything else is set in the app (Models & memory, Users, web search) and stored in the app
 database.
 
+Two choices are kept in the browser instead (`localStorage`), each person's own on that device:
+reading replies aloud, and the theme (System, Light or Dark, in the Appearance card of Models &
+memory). The theme is put on the page before its first paint by `web/public/theme.js`, a file
+of its own because the CSP runs no inline script; with System nothing is stored and the
+stylesheet follows the device (`color-scheme`, `light-dark()` in `web/src/index.css`).
+
 ## Installing
 
 Each OS has an install script that builds the UI and the wheel from a copy of the repository

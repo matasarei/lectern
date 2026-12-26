@@ -29,5 +29,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Read as text by theme-contrast.test.ts, which checks the colour table: without this a
+    // test gets every stylesheet empty.
+    css: { include: [/src\/index\.css/] },
   },
 });

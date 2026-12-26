@@ -25,6 +25,7 @@ import {
   StatusText,
   TierBadge,
 } from "../../components";
+import { AppearanceCard } from "../../appearance-card";
 import { formatAgo, formatBytes, formatMemory, percent } from "../../format";
 import { useDownloadEvents } from "../../hooks/useDownloadEvents";
 import { useRuntime } from "../../hooks/useRuntime";
@@ -118,6 +119,7 @@ export function ModelsPage() {
           </Link>
         </span>
       </header>
+      <AppearanceCard />
       <Card title={t("modelsPage.machine")}>
         <TierBadge tier={system.data.tier} />
         <HardwareRows system={system.data} />

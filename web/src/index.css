@@ -1,19 +1,22 @@
 @import "tailwindcss";
 
-/* Every colour of the interface, in one place. Page images and exported files keep their own. */
+/* Every colour of the interface, light then dark, in one place. Which of the two shows follows
+   `color-scheme` below. Page images and exported files keep their own colours.
+   theme-contrast.test.ts checks every text pair here against WCAG AA in both. */
 @theme {
-  --color-ink: #18201d;
-  --color-paper: #eef1ef;
-  --color-surface: #ffffff;
-  --color-line: #d3d9d5;
-  --color-muted: #5a6863;
-  --color-accent: #2c6a58;
-  --color-accent-soft: #dcebe5;
-  --color-doubt: #f4d548;
-  --color-on-accent: #ffffff; /* text on accent: a main button, the question being answered */
-  --color-danger: #a8322a; /* something failed: a crashed model */
-  --color-scrim: rgb(24 32 29 / 0.4); /* behind a dialog */
-  /* A model's role in the memory bar; the text beside the bar names them too */
+  --color-ink: light-dark(#18201d, #e4e9e6);
+  --color-paper: light-dark(#eef1ef, #141816);
+  --color-surface: light-dark(#ffffff, #1d2321);
+  --color-sunken: light-dark(#eff3f1, #181d1b); /* set into a surface: a switch's track */
+  --color-line: light-dark(#d3d9d5, #333c38);
+  --color-muted: light-dark(#5a6863, #a0ada7);
+  --color-accent: light-dark(#2c6a58, #7fcab2);
+  --color-on-accent: light-dark(#ffffff, #10201a); /* text on accent: a main button */
+  --color-accent-soft: light-dark(#dcebe5, #234036);
+  --color-doubt: light-dark(#f4d548, #d8b93a);
+  --color-danger: light-dark(#a8322a, #f2a097); /* something failed: a crashed model */
+  --color-scrim: light-dark(rgb(24 32 29 / 0.4), rgb(0 0 0 / 0.6)); /* behind a dialog */
+  /* A model's role in the memory bar, the same in both; the text beside the bar names them */
   --color-role-ocr: #e17100;
   --color-role-ocr-hand: #7f22fe;
   --color-role-code: #62748e;
@@ -26,6 +29,17 @@
 }
 
 @layer base {
+  /* The device's light or dark mode, unless one was chosen in Models & memory (theme.ts; set
+     before the first paint by public/theme.js). Form controls and scrollbars follow it too. */
+  :root {
+    color-scheme: light dark;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
   body {
     @apply bg-paper text-ink font-sans antialiased;
   }
@@ -69,6 +83,24 @@
 
   /* A small spinner beside a step that's at work, so a long one doesn't look stuck. With
      reduced motion it stays as a still ring. */
+  /* One choice of a few, side by side: radio buttons in their labels. The chosen one has a
+     green fill and edge, so it is plain in the dark theme too. */
+  .segmented {
+    @apply inline-flex w-fit flex-wrap gap-1 rounded-xl bg-sunken p-1 text-sm;
+    label {
+      @apply cursor-pointer rounded-lg px-3 py-1.5 font-medium text-muted hover:text-ink;
+    }
+    input {
+      @apply sr-only;
+    }
+    label:has(:checked) {
+      @apply bg-accent-soft font-semibold text-ink outline-1 outline-accent;
+    }
+    label:has(:focus-visible) {
+      @apply outline-2 outline-offset-2 outline-accent;
+    }
+  }
+
   .spinner {
     @apply inline-block size-3 shrink-0 rounded-full border-2 border-accent border-t-transparent;
     @apply motion-safe:animate-spin;

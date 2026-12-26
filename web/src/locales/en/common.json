@@ -677,5 +677,13 @@
     "acceptAndUse": "Accept the licence and use it",
     "keep": "Keep the voice it has",
     "adminOnly": "Only an admin can choose or download a voice."
+  },
+  "appearance": {
+    "title": "Appearance",
+    "theme": "Theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+    "what": "System follows this device's light or dark mode. The choice is kept in this browser."
   }
 }

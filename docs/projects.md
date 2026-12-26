@@ -61,6 +61,9 @@ no Restore button: copy what you need out of there.
   one ends in ` (2)`.
 - **It's an ordinary folder.** You can back it up or copy it like any other. Bring new files in
   with **Import files…** rather than copying them into the folder, so Lectern knows about them.
+- **Light or dark.** Lectern follows your device's light or dark mode. To choose one for this
+  browser, open **Models & memory** and pick **Light** or **Dark** under **Appearance**;
+  **System** follows the device again. Scanned pages and pictures keep their own colours.
 - **Give files clear names.** The chat finds them by name: "the March invoice" works better
   with `invoice-march.pdf` than with `scan0042.pdf`.
 

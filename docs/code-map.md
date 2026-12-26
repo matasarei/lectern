@@ -334,6 +334,7 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 | `/settings/users` | `web/src/routes/settings/users.tsx` | `/api/users` | `web/src/routes/settings/users.test.tsx` |
 | Tab: Overview | `web/src/project/overview.tsx` | `/api/projects/{id}/items`, `web/src/api/upload.ts` | `web/src/project/overview.test.tsx` |
 | Tab: Chat session | `web/src/project/chat.tsx` | `useSessionEvents.ts`, `useStickToBottom.ts`, `web/src/project/file-picker.tsx` | `web/src/project/chat.test.tsx` |
+| Theme: System, Light, Dark | `web/src/theme.ts`, `web/src/appearance-card.tsx`, `web/public/theme.js` | `localStorage` `lectern.theme`; the colours in `web/src/index.css` | `web/src/theme.test.ts`, `web/src/appearance-card.test.tsx`, `web/src/theme-contrast.test.ts` |
 | Read aloud (chat replies) | `web/src/voice/read-aloud.tsx`, `player.ts`, `speech-text.ts`, `use-auto-read.ts` | `/api/voice/language`, `/api/voice/speak`, Web Audio | `web/src/voice/*.test.ts(x)` |
 | Tab: OCR session | `web/src/project/ocr.tsx` | `web/src/project/ocr-api.ts`, `ocr-steps.tsx`, `ocr-line.tsx` | `web/src/project/ocr.test.tsx` |
 | Tab: OCR review | `web/src/project/review.tsx` | `PUT /doubts/{id}`, `POST /doubts/{id}/others` | `web/src/project/review.test.tsx` |
