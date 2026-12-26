@@ -120,6 +120,10 @@ password, the account disabled (`api/ws.py`, `api/sse.py`).
   (`fetch('data.json')`), `@import`, and anything on the internet don't load. A page that
   gets anything put in it is sent as UTF-8; one that doesn't is sent as its own bytes.
 - **Markdown** in the UI goes through react-markdown without raw HTML.
+- **Images** are opened with Pillow, scanned pages included. Its ImageMath part can crash the
+  process on a crafted image (CVE-2026-137940), up to 13.0.0, the newest release on 2026-12-26.
+  Nothing in Lectern uses that part, and ruff refuses code that would (`pyproject.toml`) until a
+  fixed release is out.
 
 ## Instructions hidden in documents
 
