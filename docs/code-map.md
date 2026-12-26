@@ -38,7 +38,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/projects/store.py` | 279 | Project folder creation, rename, trash, and per-project DB sessionmaker | `Project`, `ProjectStore`, `ProjectNotFound`, `NameMismatch`, `touch` |
 | `src/lectern/projects/files.py` | 291 | Path confinement (`inside`), file import/write, text indexing, trash | `inside`, `safe_name`, `free_name`, `import_stream`, `write_bytes`, `trash` |
 | `src/lectern/projects/tables.py` | 277 | Project DB ORM models (`<project>/.lectern/project.sqlite`) | `ProjectBase`, `SessionRow`, `MessageRow`, `ConfirmationRow`, `ArtifactRow`, `OcrSessionRow` |
-| `src/lectern/projects/text.py` | 470 | MIME detection and text/chunk extraction (PDF, DOCX, ODT, text); the guarded DOCX/ODT reader | `mime_for`, `extract`, `pdf_pages`, `scanned_pages`, `read_document`, `DocumentTooLarge`, `docx_markdown`, `odt_markdown`, `odt_preview_markdown` |
+| `src/lectern/projects/text.py` | 478 | MIME detection and text/chunk extraction (PDF, DOCX, ODT, text); the guarded DOCX/ODT reader | `mime_for`, `extract`, `pdf_pages`, `scanned_pages`, `read_document`, `DocumentTooLarge`, `docx_markdown`, `odt_markdown`, `odt_preview_markdown` |
 | `src/lectern/projects/search.py` | 109 | SQLite FTS5 indexing and prefix search over `artifact_text` | `index`, `remove`, `chunks`, `match_expression`, `search` |
 | `src/lectern/projects/preview.py` | 79 | File tab preview classification and DOCX/ODT-to-Markdown conversion | `preview_kind`, `document_markdown` |
 | `src/lectern/projects/html_page.py` | 292 | Bundles a project HTML file's local CSS/images/scripts as `data:` URLs for `/view` | `inline_page` |
@@ -78,7 +78,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/ocr/review.py` | 96 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks | `Decision`, `match_decisions`, `apply_decisions` |
 | `src/lectern/modules/ocr/text.py` | 75 | Detects and trims trailing repetition loops in OCR readings | `normalise`, `looped`, `cut_trailing_loop` |
 | `src/lectern/modules/sandbox/container.py` | 261 | Locked-down Podman/Docker execution (`lectern-sandbox:3`) | `Sandbox`, `RunResult`, `SandboxError`, `LOCKDOWN` |
-| `src/lectern/modules/sandbox/tools.py` | 729 | `code.write` (coding model + test loop) and `code.run` tools | `run_script`, `stored_run`, `coder_request`, `ensure_coder` |
+| `src/lectern/modules/sandbox/tools.py` | 730 | `code.write` (coding model + test loop) and `code.run` tools | `run_script`, `stored_run`, `coder_request`, `ensure_coder` |
 | `src/lectern/modules/pdf_edit/engine.py` | 709 | In-place PDF text replacement preserving embedded/system fonts (pypdfium2) | `apply_edits`, `Edit`, `Change`, `Result`, `EditFailed` |
 | `src/lectern/modules/pdf_edit/forms.py` | 300 | Reads and fills PDF AcroForm text fields and checkboxes | `form_fields`, `fill_form`, `Field`, `Filled` |
 | `src/lectern/modules/pdf_edit/embed.py` | 214 | Embeds an installed font in the fonts PDFium draws filled values in but doesn't embed (pypdf) | `embed_fonts`, `Embedded`, `FALLBACK_SANS` |
@@ -147,9 +147,9 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | | `L177-318` | `user_init`, `user_add`, `user_password`, `user_list`, `user_disable`, `user_enable` |
 | | `L328-447` | `LecternServer` (graceful shutdown & Windows stop event), `server_config`, `open_when_listening` |
 | | `L451-753` | `doctor`, `chat`, `bench`, `agent_check`, `swap_test`, `ocr_check` |
-| `src/lectern/modules/sandbox/tools.py` (729L) | `L45-254` | `script_stem`, `find_script`, `find_inputs`, `ensure_image`, `run_script`, `stored_run`, `describe_run` |
-| | `L260-357` | `RunParams`, `_code_run`, `code.run` tool definition |
-| | `L359-729` | `WriteParams`, `_code_write`, `_write_and_test` (3-try coder loop), `_sheet_previews`, `_runs_the_script` (its `retries`), `code.write` tool |
+| `src/lectern/modules/sandbox/tools.py` (730L) | `L46-255` | `script_stem`, `find_script`, `find_inputs`, `ensure_image`, `run_script`, `stored_run`, `describe_run` |
+| | `L261-358` | `RunParams`, `_code_run`, `code.run` tool definition |
+| | `L360-730` | `WriteParams`, `_code_write`, `_write_and_test` (3-try coder loop), `_sheet_previews`, `_runs_the_script` (its `retries`), `code.write` tool |
 | `src/lectern/modules/pdf_edit/engine.py` (709L) | `L47-106` | `EditFailed`, `Edit`, `Change`, `Result`, `apply_edits` |
 | | `L122-207` | `_Char`, `_Line`, `_PageText`, `_read`, `_Spot`, `_occurrences` |
 | | `L210-616` | `_Editor`: `apply`, `_locate`, `_close_match`, `_replace`, `_draw`, `_shift_rest` |
@@ -287,8 +287,8 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 | `export.formats` | core | no | `src/lectern/agent/export_tools.py:104` |
 | `export.run` | core | when format loses capabilities | `src/lectern/agent/export_tools.py:112` |
 | `task.after` | core | always | `src/lectern/agent/followups.py:306` |
-| `code.run` | `sandbox` | no | `src/lectern/modules/sandbox/tools.py:299` |
-| `code.write` | `sandbox` | only to build image / download coder | `src/lectern/modules/sandbox/tools.py:718` |
+| `code.run` | `sandbox` | no | `src/lectern/modules/sandbox/tools.py:300` |
+| `code.write` | `sandbox` | only to build image / download coder | `src/lectern/modules/sandbox/tools.py:719` |
 | `ocr.start` | `ocr` | always | `src/lectern/modules/ocr/tools.py:207` |
 | `ocr.note` | `ocr` | no | `src/lectern/modules/ocr/tools.py:265` |
 | `pdf.edit` | `pdf_edit` | when the page would look different | `src/lectern/modules/pdf_edit/tools.py:53` |

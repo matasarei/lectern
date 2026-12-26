@@ -25,6 +25,7 @@ from lectern.agent.tools import AgentTool, ToolContext, ToolError, ToolResult, p
 from lectern.modules.sandbox.container import IMAGE, RunResult, Sandbox, SandboxError
 from lectern.projects import files
 from lectern.projects.tables import ArtifactRow, MessageRow, ScriptRunRow
+from lectern.projects.text import SPREADSHEET_EXTENSIONS
 from lectern.runners.base import RunnerError
 from lectern.runtime.supervisor import NotAvailable, Priority
 from lectern.runtime.wiring import role_model
@@ -322,7 +323,7 @@ PREVIEW_LINES = 5
 # pasted table), the coder's context 8,192 tokens, and the brief carries the task anyway.
 PERSON_CHARS = 2000
 PREVIEW_LINE_CHARS = 300
-SHEET_SUFFIXES = {".xlsx", ".xlsm"}
+SHEET_SUFFIXES = SPREADSHEET_EXTENSIONS
 SHEET_PREVIEW_CHARS = 2000  # of one workbook's preview: forty sheets or wide ones are cut
 SHEET_MARK = "\x1e"  # starts each file's part of the preview: no cell holds a record separator
 # Run in the sandbox before the coder is asked: what pandas, the reader its script will use,

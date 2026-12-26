@@ -22,9 +22,9 @@ Name the file and say what you want: "How much did we spend on each category in
 expenses-2026.csv, and in total?" It works with CSV and Excel files, with numbers in your
 documents, and with ones you type in the message.
 
-**For an Excel file, attach it or say "with a script":** "Calculate the total for each category in
-spend.xlsx with a script". The chat can't look inside one itself, so without that hint a small
-model may try something else.
+**An Excel file works by name too:** "What is the total amount in spend.xlsx for each
+category?" The chat can't look inside one itself, but the file tells it that a script can. If it
+reaches for something else, add "with a script".
 
 It can also make files: "make a CSV with the totals by month". They're saved in the project's
 `scripts/out/` folder.
