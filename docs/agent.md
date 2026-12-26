@@ -58,6 +58,9 @@ failed with the same arguments isn't run again. Anything a tool or a step of the
 that nothing expected ends the turn too, with "Something went wrong (…). It's in the log." in
 the chat and the traceback in the log (`agent/loop.py`, `run_turn`); the chat can be written
 to again at once.
+A model server that fails after its reply has begun (llama-server sends an `error` chunk
+when a slot runs out of the shared context) ends the turn the same way, with "Model error: …"
+and its message in the chat; nothing of that reply is stored (`_stream`).
 
 ## The system prompt
 

@@ -324,6 +324,8 @@ async def _stream(run: TurnRun, client: httpx2.AsyncClient, body: dict) -> Reply
                 chunk = json.loads(line.removeprefix("data: "))
             except json.JSONDecodeError:
                 raise TurnFailed("The model server sent a malformed reply.") from None
+            if chunk.get("error"):  # failed after the 200, e.g. a slot out of the shared context
+                raise TurnFailed(f"Model error: {_stream_error(chunk['error'])}")
             usage = chunk.get("usage") or {}
             if usage.get("completion_tokens"):
                 reply.tokens = int(usage["completion_tokens"])
@@ -359,6 +361,13 @@ async def _stream(run: TurnRun, client: httpx2.AsyncClient, body: dict) -> Reply
     for i, call in enumerate(reply.calls):
         call["id"] = call["id"] or f"call_{int(time.time() * 1000)}_{i}"
     return reply
+
+
+def _stream_error(error: object) -> str:
+    """What an error chunk says: llama-server sends {"message": …, "code": …, "type": …}; a
+    server that sends a plain string, or something else, is said as it came."""
+    message = error.get("message") if isinstance(error, dict) else error
+    return str(message or error)[:500]
 
 
 # --- tools ---------------------------------------------------------------------------------
