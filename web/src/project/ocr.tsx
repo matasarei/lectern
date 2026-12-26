@@ -243,7 +243,7 @@ function PageList({
         <li key={page.number}>
           <button
             className={`grid w-full gap-0.5 px-3 py-2 md:px-4 text-left text-sm hover:bg-hover ${
-              page.number === selected ? "bg-accent-soft" : ""
+              page.number === selected ? "bg-accent-soft shadow-chosen" : ""
             }`}
             aria-current={page.number === selected}
             onClick={() => onSelect(page.number)}

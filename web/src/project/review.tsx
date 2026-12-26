@@ -239,7 +239,7 @@ export function ReviewPage({
       </div>
       {error && <ErrorNote message={error instanceof ApiError ? error.detail : t("common.loadFailed")} />}
       <div
-        className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 card px-3 py-2 text-xs shadow-raised md:gap-y-3 md:text-sm"
+        className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 card bg-raised px-3 py-2 text-xs shadow-floating md:gap-y-3 md:text-sm"
         data-testid="question-bar"
       >
         {/* The answer just given, offered to the same reading elsewhere: in the bar, so it's in
@@ -385,7 +385,7 @@ function QuestionCard({
   // The other candidates: the suggestion has its own Accept.
   const choices = [...new Set(doubt.candidates.filter((c) => c.trim() && c !== doubt.raw && c !== suggestion(doubt)))];
   return (
-    <div className="grid gap-2 scroll-mt-4 scroll-mb-40 rounded-xl border border-accent bg-surface p-3 text-sm shadow-raised md:p-4" data-testid="question-card">
+    <div className="grid gap-2 scroll-mt-4 scroll-mb-40 rounded-xl border border-accent bg-raised p-3 text-sm shadow-waiting md:p-4" data-testid="question-card">
       <p className="text-xs text-muted">
         {t("review.cardTitle", { index, total })} · {t(`review.source.${doubt.source}`)}
       </p>

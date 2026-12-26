@@ -129,7 +129,7 @@ export function Overview({
               key={f}
               aria-pressed={filter === f}
               className={`rounded-full px-3 py-1.5 text-sm transition-colors ${
-                filter === f ? "bg-accent-soft font-semibold text-accent" : "text-muted hover:bg-hover hover:text-ink"
+                filter === f ? "bg-accent-soft font-semibold text-accent shadow-rest" : "text-muted hover:bg-hover hover:text-ink"
               }`}
               onClick={() => setFilter(f)}
             >

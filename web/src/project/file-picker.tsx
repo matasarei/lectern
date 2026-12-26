@@ -35,7 +35,7 @@ export function FileList({
       id={id}
       role="listbox"
       aria-label={t("chat.pickerLabel")}
-      className="grid max-h-56 overflow-y-auto rounded-xl border border-line bg-surface text-sm shadow-raised"
+      className="grid max-h-56 overflow-y-auto rounded-xl border border-line bg-raised text-sm shadow-floating"
     >
       {files.length === 0 && (
         <li className="px-3 py-1.5 text-muted">

@@ -6,9 +6,13 @@ import { useTranslation } from "react-i18next";
 import { apiFetch, apiPost, ApiError } from "../api/client";
 import type { Project } from "../api/types";
 import { ErrorNote } from "../components";
+import { EmptyNote, OpenLight } from "../open-light";
 import { AccountBar } from "./login";
 
 const FIELD = "input";
+
+/** Up to this many projects leave the page half empty, so it gets the strong light. */
+const FEW = 4;
 
 /** The list of projects, the button that starts a new one, and a × on each to remove it. */
 export function ProjectsPage() {
@@ -50,7 +54,12 @@ export function ProjectsPage() {
           message={create.error instanceof ApiError ? create.error.detail : t("common.loadFailed")}
         />
       )}
-      {projects.data?.length === 0 && <p className="text-muted">{t("projects.empty")}</p>}
+      <OpenLight on={(projects.data?.length ?? Infinity) <= FEW} />
+      {projects.data?.length === 0 && (
+        <div className="grid min-h-[50vh] content-center">
+          <EmptyNote>{t("projects.empty")}</EmptyNote>
+        </div>
+      )}
       <ul className="grid gap-2">
         {projects.data?.map((project) => (
           <li key={project.id} className="flex min-w-0 items-stretch gap-2">
@@ -108,7 +117,7 @@ function RemoveProject({ project, onClose }: { project: Project; onClose: () => 
         role="dialog"
         aria-modal="true"
         aria-labelledby="remove-project-title"
-        className="card grid w-full max-w-md gap-3 p-5 shadow-raised"
+        className="card grid w-full max-w-md gap-3 bg-raised p-5 shadow-dialog"
         onSubmit={(event) => {
           event.preventDefault();
           if (typed === project.name) remove.mutate();

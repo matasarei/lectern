@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import { AtSign, Paperclip, SendHorizontal, Square, Volume2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { EmptyNote, OpenLight } from "../open-light";
 import { apiFetch, apiPost, apiRaw, ApiError } from "../api/client";
 import type {
   Artifact,
@@ -180,8 +181,13 @@ export function ChatTab({
   const error =
     send.error ?? stop.error ?? decide.error ?? stopTool.error ?? attach.error ?? cancel.error;
 
+  // Before the first message: the light, the mark and the line, which go when it is sent.
+  const fresh = chat.data.messages.length === 0 && !live.running;
+
   return (
     <div className="grid h-full max-h-full grid-rows-[minmax(0,1fr)_auto] pb-4">
+      {/* Outside the transcript, whose fading end would cut the light off. */}
+      <OpenLight on={fresh} />
       <div
         ref={stickToBottom}
         className="fade-end overflow-y-auto"
@@ -189,10 +195,8 @@ export function ChatTab({
       >
         {/* The column of text; the box around it scrolls, so its scrollbar is at the window's
             edge and the wheel works anywhere in the tab. */}
-        <div className="mx-auto grid max-w-3xl content-start gap-5 px-4 py-5">
-          {chat.data.messages.length === 0 && !live.running && (
-            <p className="py-16 text-center text-xl text-muted">{t("chat.empty")}</p>
-          )}
+        <div className={`mx-auto grid max-w-3xl gap-5 px-4 py-5 ${fresh ? "min-h-full content-center" : "content-start"}`}>
+          {fresh && <EmptyNote large>{t("chat.empty")}</EmptyNote>}
           <Transcript
             projectId={projectId}
             chatId={sessionId}
@@ -226,7 +230,7 @@ export function ChatTab({
       </div>
 
       <form
-        className="mx-4 grid gap-2 rounded-2xl border border-line bg-surface p-3 shadow-raised focus-within:border-field md:mx-auto md:w-full md:max-w-[46rem]"
+        className="mx-4 grid gap-2 message-box p-3 md:mx-auto md:w-full md:max-w-[46rem]"
         onSubmit={(e) => {
           e.preventDefault();
           if (canSend) send.mutate();
@@ -732,7 +736,7 @@ function UserMessage({ message }: { message: ChatMessage }) {
   const { t } = useTranslation();
   return (
     <div
-      className="ml-auto grid max-w-[85%] gap-1 rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5 text-[0.9375rem]"
+      className="ml-auto grid max-w-[85%] gap-1 rounded-2xl rounded-br-md bg-accent-soft shadow-rest px-4 py-2.5 text-[0.9375rem]"
       data-testid="user-message"
     >
       <p className="whitespace-pre-wrap">{message.content}</p>
@@ -1119,7 +1123,7 @@ function ConfirmCard({ card, onDecide }: { card: LiveTurn["cards"][number]; onDe
   return (
     <div
       className={`grid max-w-xl gap-3 rounded-xl border p-4 text-sm ${
-        card.approved === null ? "border-accent bg-surface shadow-raised" : "border-line bg-sunken"
+        card.approved === null ? "border-accent bg-raised shadow-waiting" : "border-line bg-sunken"
       }`}
       role="alertdialog"
       aria-label={t(title)}

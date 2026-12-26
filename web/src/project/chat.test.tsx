@@ -125,6 +125,29 @@ async function events(...list: object[]) {
 }
 
 describe("Chat", () => {
+  it("greets an empty chat with the light, the mark and its line, until the first message", async () => {
+    chat = { ...chat, messages: [] };
+    renderChat();
+    const note = await screen.findByTestId("empty-note");
+    expect(within(note).getByText("What are we working on?").tagName).toBe("P");
+    expect(screen.getByTestId("open-light").dataset.on).toBe("true");
+
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "What is the rent?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await events({ type: "turn", status: "running", message_id: 5, text: "What is the rent?", attachments: [] });
+
+    // The mark and the line go at once; the light stays mounted, off, so it fades
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+    expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
+  });
+
+  it("never shows the light or the mark on a chat that has messages", async () => {
+    renderChat();
+    await screen.findByText("Yes: lease.md.");
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+    expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
+  });
+
   it("shows the transcript with tool calls as collapsible lines", async () => {
     renderChat();
     expect(await screen.findByText("Yes: lease.md.")).toBeTruthy();

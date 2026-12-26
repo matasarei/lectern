@@ -10,7 +10,7 @@
   --color-sunken: light-dark(#eff3f1, #181d1b); /* set into a surface: a switch's track, a bar */
   --color-hover: light-dark(#e9efec, #29312e); /* a row or a quiet button under the mouse */
   --color-line: light-dark(#dde4e0, #333c38); /* decorative: below 3:1 on purpose */
-  --color-field: light-dark(#7f8d87, #6f7d77); /* the edge of a box to type in or choose from: 3:1 */
+  --color-field: light-dark(#6e7c76, #7d8c85); /* the edge of a box to type in or choose from: 3:1, on the light behind the page too */
   --color-muted: light-dark(#56645f, #a0ada7);
   --color-accent: light-dark(#2c6a58, #7fcab2);
   --color-on-accent: light-dark(#ffffff, #10201a); /* text on accent: a main button */
@@ -28,9 +28,17 @@
   --color-role-translate: #009966;
   --color-role-voice: #0084d1;
   --color-role-layout: #5ea500;
-  /* Under a dialog or a menu: weak on dark, so surfaces also differ in colour there */
-  --shadow-raised: 0 1px 2px light-dark(rgb(24 32 29 / 0.05), rgb(0 0 0 / 0.3)),
-    0 6px 20px -6px light-dark(rgb(24 32 29 / 0.12), rgb(0 0 0 / 0.5));
+  --color-raised: light-dark(#ffffff, #262e2b); /* a surface that lies above the others */
+  /* The utilities for the depth tokens (shadow-rest and so on); the values are in :root below.
+     Each points to a var(): Tailwind copies a plain value into the utility, and a media query
+     could then not change it. */
+  --shadow-rest: var(--lift-rest);
+  --shadow-bar: var(--lift-bar);
+  --shadow-raised: var(--lift-raised);
+  --shadow-floating: var(--lift-floating);
+  --shadow-dialog: var(--lift-dialog);
+  --shadow-waiting: var(--glow-waiting);
+  --shadow-chosen: inset 3px 0 0 var(--color-accent); /* the page that is open, in a list */
   --font-sans: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
@@ -72,11 +80,114 @@
   }
 }
 
+/* Depth: a light behind the page, shadows by height, and a glow for what matters now.
+   Two numbers set the strength, and 0 turns each off:
+   --open is the light that rises on a page with little on it (0.55 is soft, 1 is richer);
+   --depth is everything else: the calm light on every page, the shadows and the glow. */
+@layer base {
+  :root {
+    --open: 1;
+    --depth: 1.2;
+    /* The light on an empty page: a green one, a deeper green beside it, and a little blue. */
+    --open-main: light-dark(rgb(72 196 156 / calc(0.5 * var(--open))), rgb(34 156 118 / calc(0.6 * var(--open))));
+    --open-side: light-dark(rgb(92 176 214 / calc(0.34 * var(--open))), rgb(30 104 136 / calc(0.5 * var(--open))));
+    --open-base: light-dark(rgb(120 210 176 / calc(0.36 * var(--open))), rgb(24 110 88 / calc(0.5 * var(--open))));
+    --open-top: light-dark(#fafcfb, #111514);
+    /* The light behind the page: two greens and one quiet blue. */
+    --light-top: light-dark(rgb(70 170 138 / calc(0.155 * var(--depth))), rgb(88 190 156 / calc(0.13 * var(--depth))));
+    --light-side: light-dark(rgb(84 146 190 / calc(0.13 * var(--depth))), rgb(82 140 190 / calc(0.15 * var(--depth))));
+    --light-foot: light-dark(rgb(70 170 138 / calc(0.12 * var(--depth))), rgb(88 190 156 / calc(0.12 * var(--depth))));
+    /* Shadows, by height. In dark the lighter top edge does most of the work. */
+    --shade-near: light-dark(rgb(20 50 40 / calc(0.07 * var(--depth))), rgb(0 0 0 / calc(0.3 * var(--depth))));
+    --shade-far: light-dark(rgb(20 50 40 / calc(0.1 * var(--depth))), rgb(0 0 0 / calc(0.36 * var(--depth))));
+    --shade-deep: light-dark(rgb(20 50 40 / calc(0.17 * var(--depth))), rgb(0 0 0 / calc(0.5 * var(--depth))));
+    --edge: light-dark(rgb(255 255 255 / 0), rgb(214 255 240 / calc(0.055 * var(--depth))));
+    --lift-rest: inset 0 1px 0 var(--edge), 0 1px 2px var(--shade-near), 0 4px 12px -4px var(--shade-far);
+    --lift-bar: 0 1px 2px var(--shade-near), 0 6px 16px -8px var(--shade-far);
+    --lift-raised: inset 0 1px 0 var(--edge), 0 1px 3px var(--shade-near), 0 10px 28px -8px var(--shade-deep);
+    --lift-floating: inset 0 1px 0 var(--edge), 0 2px 6px var(--shade-near), 0 14px 36px -8px var(--shade-deep);
+    --lift-dialog: inset 0 1px 0 var(--edge), 0 4px 12px var(--shade-near), 0 28px 72px -12px var(--shade-deep);
+    /* Glow: only on what is active or waits for an answer. */
+    --glow-near: light-dark(rgb(44 122 98 / calc(0.16 * var(--depth))), rgb(127 202 178 / calc(0.13 * var(--depth))));
+    --glow-far: light-dark(rgb(44 122 98 / calc(0.24 * var(--depth))), rgb(127 202 178 / calc(0.17 * var(--depth))));
+    --glow-focus: 0 0 0 3px var(--glow-near), 0 0 32px -2px var(--glow-far), var(--lift-raised);
+    --glow-waiting: 0 0 24px -2px var(--glow-far), var(--lift-raised);
+    --glow-button: 0 1px 2px var(--shade-near), 0 4px 14px -3px var(--glow-far);
+    --glow-choice: 0 0 12px -1px var(--glow-far);
+  }
+  /* Fixed to the window, so it stays still while a chat scrolls and is painted once. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(75vw 75vh at 8% 0%, var(--light-top), color-mix(in srgb, var(--light-top) 42%, transparent) 45%, transparent),
+      radial-gradient(70vw 80vh at 100% 78%, var(--light-side), color-mix(in srgb, var(--light-side) 42%, transparent) 45%, transparent),
+      radial-gradient(80vw 60vh at 34% 112%, var(--light-foot), color-mix(in srgb, var(--light-foot) 42%, transparent) 45%, transparent);
+  }
+  /* The strong light of an empty page (open-light.tsx) lies over the calm one and hides it. */
+  .open-light {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0;
+    background:
+      radial-gradient(52vmax 62vh at 59% 91%, var(--open-main), color-mix(in srgb, var(--open-main) 46%, transparent) 42%, color-mix(in srgb, var(--open-main) 12%, transparent) 74%, transparent),
+      radial-gradient(46vmax 46vh at 16% 104%, var(--open-side), color-mix(in srgb, var(--open-side) 46%, transparent) 42%, color-mix(in srgb, var(--open-side) 12%, transparent) 74%, transparent),
+      radial-gradient(90vmax 40vh at 50% 106%, var(--open-base), color-mix(in srgb, var(--open-base) 46%, transparent) 42%, color-mix(in srgb, var(--open-base) 12%, transparent) 74%, transparent),
+      var(--open-top);
+  }
+  .open-light[data-on] {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .open-light {
+      transition: opacity 600ms ease-out;
+    }
+  }
+  /* More contrast wanted: no light, shadow or glow; the lines do the work. */
+  @media (prefers-contrast: more) {
+    :root {
+      --depth: 0;
+      --color-line: var(--color-field);
+    }
+    .open-light {
+      display: none;
+    }
+  }
+  /* The system's own colours: it drops shadows itself, so the button needs an edge. */
+  @media (forced-colors: active) {
+    body::before,
+    .open-light {
+      display: none;
+    }
+    .btn-primary {
+      border: 1px solid ButtonBorder;
+    }
+    /* Transparent borders show here: only the open tab keeps its line. */
+    div:has(> [role="tab"][aria-selected="false"]) {
+      border-color: Canvas !important;
+    }
+  }
+  @media print {
+    :root {
+      --depth: 0;
+    }
+    .open-light {
+      display: none;
+    }
+  }
+}
+
 @layer components {
   .btn-primary {
     @apply rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition-colors;
+    box-shadow: var(--glow-button);
     @apply hover:brightness-110;
-    @apply disabled:cursor-not-allowed disabled:opacity-50;
+    @apply disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none;
   }
 
   .btn-secondary {
@@ -107,7 +218,16 @@
 
   /* A card: settings, a file's details, a dialog (with shadow-raised). */
   .card {
-    @apply rounded-xl border border-line bg-surface;
+    @apply rounded-xl border border-line bg-surface shadow-rest;
+  }
+
+  /* The message box: it lifts off the page, and glows while it has the focus. */
+  .message-box {
+    @apply rounded-3xl border border-line bg-raised shadow-raised motion-safe:transition-shadow;
+  }
+  .message-box:focus-within {
+    @apply border-accent;
+    box-shadow: var(--glow-focus);
   }
 
   /* The way back up the app (back-link.tsx): a soft pill with an icon, so it reads as a
@@ -132,6 +252,7 @@
     label:has(:checked),
     button[aria-pressed="true"] {
       @apply bg-accent-soft font-semibold text-ink outline-1 outline-accent;
+      box-shadow: var(--glow-choice);
     }
     label:has(:focus-visible) {
       @apply outline-2 outline-offset-2 outline-accent;

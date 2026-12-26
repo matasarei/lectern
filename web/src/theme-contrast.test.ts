@@ -61,6 +61,24 @@ const NON_TEXT: [string, string][] = [
   ["doubt", "surface"],
 ];
 
+/** A light of the page (index.css :root) as [light, dark] rgba at its set strength: the
+ * alpha is calc(a * var(--depth)) or calc(a * var(--open)). */
+function light(name: string): [number[], number[]] {
+  const strength = (knob: string) => Number(css.match(new RegExp(`--${knob}:\\s*([\\d.]+);`))?.[1]);
+  const value = css.match(new RegExp(`--${name}:\\s*light-dark\\((.+)\\);`))?.[1] ?? "";
+  const parts = [...value.matchAll(/rgb\((\d+) (\d+) (\d+) \/ calc\(([\d.]+) \* var\(--(\w+)\)\)\)/g)];
+  const rgba = (m: RegExpMatchArray) => [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]) * strength(m[5])];
+  return [rgba(parts[0]), rgba(parts[1])];
+}
+
+/** `over` painted with `paint` (r, g, b, alpha) on top, as #rrggbb. */
+function composite(over: string, paint: number[]): string {
+  const [r, g, b, a] = paint;
+  const base = [1, 3, 5].map((i) => parseInt(over.slice(i, i + 2), 16));
+  const mixed = [r, g, b].map((c, i) => Math.round(c * a + base[i] * (1 - a)));
+  return `#${mixed.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
 describe("the colour table", () => {
   const colours = palette();
 
@@ -84,8 +102,77 @@ describe("the colour table", () => {
     expect(failing).toEqual([]);
   });
 
+  // The light behind every page, each at full strength where it is brightest, over the page:
+  // text that stands straight on the page still meets AA there. (The three peak in different
+  // corners and fade out; the painted page was also measured, docs/acceptance/ui-look.md.)
+  it.each(["light", "dark"] as const)("keeps text and edges readable on the calm light in %s", (theme) => {
+    const i = theme === "light" ? 0 : 1;
+    const failing: string[] = [];
+    for (const name of ["light-top", "light-side", "light-foot"]) {
+      const ground = composite(colours.paper[i], light(name)[i]);
+      for (const [fg, needed] of [["ink", 4.5], ["muted", 4.5], ["accent", 4.5], ["danger", 4.5], ["field", 3]] as const) {
+        const ratio = contrast(colours[fg][i], ground);
+        if (ratio < needed) failing.push(`${fg} on ${name}: ${ratio.toFixed(2)}`);
+      }
+    }
+    expect(failing).toEqual([]);
+  });
+
+  // The strong light of an empty page: only its line (ink) and the mark (accent, 3:1) stand
+  // on it; muted text never does.
+  it.each(["light", "dark"] as const)("keeps the empty page's line and mark readable on its light in %s", (theme) => {
+    const i = theme === "light" ? 0 : 1;
+    const top = css.match(/--open-top:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i)!.slice(1, 3);
+    const failing: string[] = [];
+    for (const name of ["open-main", "open-side", "open-base"]) {
+      const ground = composite(top[i], light(name)[i]);
+      for (const [fg, needed] of [["ink", 4.5], ["accent", 3]] as const) {
+        const ratio = contrast(colours[fg][i], ground);
+        if (ratio < needed) failing.push(`${fg} on ${name}: ${ratio.toFixed(2)}`);
+      }
+    }
+    expect(failing).toEqual([]);
+  });
+
+  it("reads the lights at the strength set in index.css", () => {
+    expect(light("light-top")[0]).toEqual([70, 170, 138, 0.155 * 1.2]);
+    expect(light("open-main")[1]).toEqual([34, 156, 118, 0.6]);
+  });
+
   it("measures as WCAG does", () => {
     expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 5);
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
+  });
+});
+
+describe("the depth, where it must give way", () => {
+  /** The rules inside `@media <query> { … }` in index.css, braces balanced. */
+  function block(query: string): string {
+    const start = css.indexOf(`@media ${query}`);
+    expect(start, query).toBeGreaterThan(-1);
+    let depth = 0;
+    for (let i = css.indexOf("{", start); i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      if (css[i] === "}" && --depth === 0) return css.slice(start, i + 1);
+    }
+    return "";
+  }
+
+  it("turns light, shadow and glow off when more contrast is asked for", () => {
+    const rules = block("(prefers-contrast: more)");
+    expect(rules).toMatch(/--depth:\s*0;/);
+    expect(rules).toMatch(/\.open-light\s*\{\s*display:\s*none;/);
+    expect(rules).toMatch(/--color-line:\s*var\(--color-field\);/);
+  });
+
+  it("hides both lights in the system's own colours, and when printed", () => {
+    expect(block("(forced-colors: active)")).toMatch(/body::before,\s*\.open-light\s*\{\s*display:\s*none;/);
+    const print = block("print");
+    expect(print).toMatch(/--depth:\s*0;/);
+    expect(print).toMatch(/\.open-light\s*\{\s*display:\s*none;/);
+  });
+
+  it("fades the empty page's light only for those who don't ask for less motion", () => {
+    expect(block("(prefers-reduced-motion: no-preference)")).toMatch(/\.open-light\s*\{\s*transition:\s*opacity/);
   });
 });
