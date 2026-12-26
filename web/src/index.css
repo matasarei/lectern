@@ -1,5 +1,6 @@
 @import "tailwindcss";
 
+/* Every colour of the interface, in one place. Page images and exported files keep their own. */
 @theme {
   --color-ink: #18201d;
   --color-paper: #eef1ef;
@@ -9,6 +10,17 @@
   --color-accent: #2c6a58;
   --color-accent-soft: #dcebe5;
   --color-doubt: #f4d548;
+  --color-on-accent: #ffffff; /* text on accent: a main button, the question being answered */
+  --color-danger: #a8322a; /* something failed: a crashed model */
+  --color-scrim: rgb(24 32 29 / 0.4); /* behind a dialog */
+  /* A model's role in the memory bar; the text beside the bar names them too */
+  --color-role-ocr: #e17100;
+  --color-role-ocr-hand: #7f22fe;
+  --color-role-code: #62748e;
+  --color-role-image: #ec003f;
+  --color-role-translate: #009966;
+  --color-role-voice: #0084d1;
+  --color-role-layout: #5ea500;
   --font-sans: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
@@ -21,7 +33,7 @@
 
 @layer components {
   .btn-primary {
-    @apply rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white;
+    @apply rounded-md bg-accent px-4 py-2 text-sm font-semibold text-on-accent;
     @apply hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
     @apply disabled:cursor-not-allowed disabled:opacity-50;
   }

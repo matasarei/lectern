@@ -528,7 +528,7 @@ function withDoubts(
       <mark
         key={i}
         data-doubt={doubt.id}
-        className={`rounded px-0.5 ${doubt.id === current ? "bg-accent text-paper" : "bg-accent-soft"} ${onPick ? "cursor-pointer" : ""}`}
+        className={`rounded px-0.5 ${doubt.id === current ? "bg-accent text-on-accent" : "bg-accent-soft"} ${onPick ? "cursor-pointer" : ""}`}
         onClick={onPick ? () => onPick(doubt.id) : undefined}
       >
         {doubt.raw}

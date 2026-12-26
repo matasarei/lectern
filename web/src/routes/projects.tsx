@@ -101,7 +101,7 @@ function RemoveProject({ project, onClose }: { project: Project; onClose: () => 
 
   return (
     <div
-      className="fixed inset-0 z-10 grid place-items-center bg-ink/40 px-4"
+      className="fixed inset-0 z-10 grid place-items-center bg-scrim px-4"
       onKeyDown={(event) => event.key === "Escape" && onClose()}
     >
       <form
