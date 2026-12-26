@@ -57,6 +57,25 @@ def test_binary_and_unknown_files_have_no_text(tmp_path):
     assert extract(image).chunks == [] and extract(image).note
 
 
+@pytest.mark.parametrize("name", ["spend.xlsx", "Budget.XLSM"])
+def test_a_spreadsheet_says_a_script_can_read_it(tmp_path, name):
+    """Seen on the 4B (#225): told only "no text to read in this kind of file" about
+    spend.xlsx, it asked to search the web for the totals instead of writing a script."""
+    path = tmp_path / name
+    path.write_bytes(b"PK\x03\x04")
+    got = extract(path)
+    assert got.chunks == []
+    assert got.note == "a spreadsheet, which a script can read"
+
+
+@pytest.mark.parametrize("name", ["old.xls", "sheet.ods"])
+def test_a_spreadsheet_no_script_reader_opens_keeps_the_plain_note(tmp_path, name):
+    """The sandbox has openpyxl, which reads .xlsx and .xlsm only: no xlrd, no odfpy."""
+    path = tmp_path / name
+    path.write_bytes(b"\xd0\xcf\x11\xe0")
+    assert extract(path).note == "no text to read in this kind of file"
+
+
 def test_text_over_the_limit_is_cut_with_a_note(tmp_path, monkeypatch):
     monkeypatch.setattr(text, "TEXT_LIMIT", 100)
     path = tmp_path / "big.txt"

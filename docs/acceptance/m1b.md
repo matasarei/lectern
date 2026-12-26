@@ -178,6 +178,19 @@ Replayed on this Mac, MLX on (`qwen3.5-4b-mlx`): the stored turn's first model c
 
 The rest, 2/12 then 1/12, ended in a stray `chat_unpin` that the check returned; it is not this line's. A date difference ("Сколько дней между 3 марта 2024 и 17 сентября 2025?") went to `code.write` 8/8 with the line as without it. The line is sent only while web search is off.
 
+### Again on 2026-12-26: an Excel file by name went to the web first (#225)
+
+Seen while writing the user guides: asked "What is the total amount in spend.xlsx for each category?" with web search on, the 4B found the file, read its note "no text to read in this kind of file", and asked to search the web. Attached, or with "with a script" in the question, it wrote the script.
+
+Tried on this Mac: a scratch server from the `fix/xlsx-note-script` worktree, `LECTERN_TIER=recommended` (the 4B on llama.cpp b11236, Metal, 16k context), the coder `qwen2.5-coder-14b`, web search on, the sandbox in Docker 29.4.3. A made-up `spend.xlsx` (10 rows in four categories), the issue's question in a fresh project and chat each time. Every web card was answered Cancel, so no search was sent; every other card Allow.
+
+| Note for an XLSX | Called `web.search` (refused) | Wrote and ran a script | Right totals |
+|---|---|---|---|
+| "no text to read in this kind of file" | 7/10 | 10/10 | 10/10 |
+| "a spreadsheet, which a script can read" (`SPREADSHEET_NOTE` in `src/lectern/projects/text.py`) | 0/10 | 10/10 | 10/10 |
+
+With the old note, each refused search was followed by the script. With the new one, every turn was `project.find`, `code.write`, `code.run`. The note is written when a file is imported: an XLSX imported before keeps the old one until it is imported again.
+
 ## Notes
 
 - **Real-engine tests** (`pytest -m sandbox` with `LECTERN_TEST_SANDBOX_IMAGE=python:3-slim`) pass on this Mac:
