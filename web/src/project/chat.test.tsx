@@ -946,6 +946,9 @@ describe("Pinned items, the summary and the context", () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     expect(screen.getByRole("status").textContent).toBe("Working…");
+    // A sign of life beside the words, for the eye only: its name is still just the words
+    const spinner = screen.getByRole("status").querySelector(".spinner");
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
   });
 });
 

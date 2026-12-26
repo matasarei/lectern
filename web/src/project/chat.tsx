@@ -181,48 +181,52 @@ export function ChatTab({
     send.error ?? stop.error ?? decide.error ?? stopTool.error ?? attach.error ?? cancel.error;
 
   return (
-    <div className="mx-auto grid h-full max-h-full max-w-3xl grid-rows-[minmax(0,1fr)_auto] gap-3 p-4">
+    <div className="grid h-full max-h-full grid-rows-[minmax(0,1fr)_auto] pb-4">
       <div
         ref={stickToBottom}
-        className="grid content-start gap-3 overflow-y-auto"
+        className="fade-end overflow-y-auto"
         data-testid="transcript"
       >
-        {chat.data.messages.length === 0 && !live.running && (
-          <p className="py-16 text-center text-xl text-muted">{t("chat.empty")}</p>
-        )}
-        <Transcript
-          projectId={projectId}
-          chatId={sessionId}
-          messages={chat.data.messages}
-          stored={chat.data.cards}
-          summarised={chat.data.summary.messages}
-          live={live}
-          followups={chat.data.followups}
-          onOpen={onOpen}
-          onDecide={(id, approve, values) => decide.mutate({ id, approve, values })}
-          onStopTool={(callId) => stopTool.mutate(callId)}
-          readAfter={readAfter}
-          onReadStarted={() => setReadAfter(null)}
-          liveReply={
-            hasLiveReply(live) && (
-              <LiveReply
-                live={live}
-                placed={new Set(chat.data.messages.flatMap((m) => m.tool_calls?.map((c) => c.id) ?? []))}
-                onDecide={(id, approve, values) => decide.mutate({ id, approve, values })}
-              />
-            )
-          }
-        />
-        {live.error && <ErrorNote message={live.error} />}
-        {live.stopped && <p className="text-sm text-muted">{t("chat.stopped")}</p>}
-        <CompactionNote state={live.compaction} />
-        {error && (
-          <ErrorNote message={error instanceof ApiError ? error.detail : t("common.loadFailed")} />
-        )}
+        {/* The column of text; the box around it scrolls, so its scrollbar is at the window's
+            edge and the wheel works anywhere in the tab. */}
+        <div className="mx-auto grid max-w-3xl content-start gap-5 px-4 py-5">
+          {chat.data.messages.length === 0 && !live.running && (
+            <p className="py-16 text-center text-xl text-muted">{t("chat.empty")}</p>
+          )}
+          <Transcript
+            projectId={projectId}
+            chatId={sessionId}
+            messages={chat.data.messages}
+            stored={chat.data.cards}
+            summarised={chat.data.summary.messages}
+            live={live}
+            followups={chat.data.followups}
+            onOpen={onOpen}
+            onDecide={(id, approve, values) => decide.mutate({ id, approve, values })}
+            onStopTool={(callId) => stopTool.mutate(callId)}
+            readAfter={readAfter}
+            onReadStarted={() => setReadAfter(null)}
+            liveReply={
+              hasLiveReply(live) && (
+                <LiveReply
+                  live={live}
+                  placed={new Set(chat.data.messages.flatMap((m) => m.tool_calls?.map((c) => c.id) ?? []))}
+                  onDecide={(id, approve, values) => decide.mutate({ id, approve, values })}
+                />
+              )
+            }
+          />
+          {live.error && <ErrorNote message={live.error} />}
+          {live.stopped && <p className="text-sm text-muted">{t("chat.stopped")}</p>}
+          <CompactionNote state={live.compaction} />
+          {error && (
+            <ErrorNote message={error instanceof ApiError ? error.detail : t("common.loadFailed")} />
+          )}
+        </div>
       </div>
 
       <form
-        className="grid gap-2 rounded-lg border border-line bg-surface p-3"
+        className="mx-4 grid gap-2 rounded-2xl border border-line bg-surface p-3 shadow-raised focus-within:border-field md:mx-auto md:w-full md:max-w-[46rem]"
         onSubmit={(e) => {
           e.preventDefault();
           if (canSend) send.mutate();
@@ -233,7 +237,7 @@ export function ChatTab({
           <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="followups">
             <span className="font-semibold text-muted">{t("chat.followups")}</span>
             {steps.map((f) => (
-              <span key={f.id} className="flex items-center gap-1 rounded-full bg-paper px-3 py-0.5">
+              <span key={f.id} className="flex items-center gap-1 rounded-full bg-sunken px-3 py-0.5">
                 {f.label}
                 <button
                   type="button"
@@ -250,7 +254,7 @@ export function ChatTab({
         {attached.length > 0 && (
           <ul className="flex flex-wrap gap-2">
             {attached.map((a) => (
-              <li key={a.id} className="flex items-center gap-1 rounded-full bg-paper px-3 py-0.5 text-xs">
+              <li key={a.id} className="flex items-center gap-1 rounded-full bg-sunken px-3 py-0.5 text-xs">
                 {a.name}
                 <button
                   type="button"
@@ -267,7 +271,7 @@ export function ChatTab({
           aria-label={t("chat.inputLabel")}
           placeholder={image ? t("chat.imagePlaceholder") : t("chat.placeholder")}
           rows={2}
-          className="w-full resize-none bg-transparent text-sm outline-none"
+          className="field-sizing-content max-h-60 min-h-12 w-full resize-none bg-transparent px-1 text-[0.9375rem] outline-none"
           value={text}
           {...listAria(pick?.start != null)}
           onChange={(e) => {
@@ -395,12 +399,12 @@ export function ChatTab({
           {busy ? (
             <button
               type="button"
-              className="btn-secondary btn-icon"
+              className="btn-secondary btn-icon bg-hover text-ink"
               aria-label={t("chat.stop")}
               title={t("chat.stop")}
               onClick={() => stop.mutate()}
             >
-              <Square className="size-5" />
+              <Square className="size-4 fill-current" />
             </button>
           ) : (
             <button
@@ -485,7 +489,7 @@ function reading(group: Group, readAfter: number | null): { markdown: string; au
 function Reply({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="mr-auto grid w-fit max-w-full min-w-0 gap-2 rounded-xl rounded-bl-sm border border-line bg-surface px-3 py-2"
+      className="grid w-full min-w-0 gap-2"
       data-testid="reply"
     >
       {children}
@@ -728,7 +732,7 @@ function UserMessage({ message }: { message: ChatMessage }) {
   const { t } = useTranslation();
   return (
     <div
-      className="ml-auto grid max-w-[85%] gap-1 rounded-xl rounded-br-sm bg-accent-soft px-3 py-2 text-sm"
+      className="ml-auto grid max-w-[85%] gap-1 rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5 text-[0.9375rem]"
       data-testid="user-message"
     >
       <p className="whitespace-pre-wrap">{message.content}</p>
@@ -778,16 +782,16 @@ function ToolLine({
   return (
     // min-w-0: the one-row line mustn't widen the reply past its bubble; it is cut with … instead
     <div className="grid min-w-0 gap-1">
-      <details className="min-w-0 text-xs text-muted" data-testid="tool-line">
+      <details className="tool-line -mx-2 min-w-0 text-xs text-muted" data-testid="tool-line">
         {/* One row, cut with … where it doesn't fit: the whole call and result are in the fold */}
         <summary className="cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap font-mono">
           {t("chat.toolCall", { name, args })} → {cut(first, RESULT_SHOWN)}
         </summary>
         {/* The whole call, which the line cuts short: there before the result is (a card waits) */}
-        <pre className="mt-1 whitespace-pre-wrap rounded bg-paper p-2 font-mono" data-testid="tool-arguments">
+        <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-sunken p-3 font-mono" data-testid="tool-arguments">
           {fullArgs(call.function.arguments)}
         </pre>
-        {result && <pre className="mt-1 whitespace-pre-wrap rounded bg-paper p-2">{result.content}</pre>}
+        {result && <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-sunken p-3">{result.content}</pre>}
       </details>
       {!result && progress && <Progress progress={progress} onStop={onStop} />}
       {script && <ScriptCode projectId={projectId} path={script} />}
@@ -843,7 +847,7 @@ function Progress({ progress, onStop }: { progress: LiveTurn["progress"][string]
           {t("chat.progressBar", { label, pct })}
           {stop}
         </span>
-        <progress className="h-1.5 w-full" max={100} value={pct} />
+        <progress className="h-1.5 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-sunken [&::-webkit-progress-value]:bg-accent" max={100} value={pct} />
       </div>
     );
   }
@@ -881,7 +885,7 @@ function ScriptCode({ projectId, path }: { projectId: number; path: string }) {
       <summary className="cursor-pointer text-muted">
         {t("chat.script")} · <span className="font-mono">{path}</span>
       </summary>
-      <pre className="mt-1 overflow-x-auto rounded bg-paper p-2 font-mono">
+      <pre className="mt-1 overflow-x-auto rounded-lg bg-sunken p-3 font-mono">
         {code.data ?? t("chat.scriptLoading")}
       </pre>
     </details>
@@ -1114,8 +1118,8 @@ function ConfirmCard({ card, onDecide }: { card: LiveTurn["cards"][number]; onDe
       : ["chat.confirmTitle", "chat.run", "chat.cancel", "chat.ran", "chat.cancelled"];
   return (
     <div
-      className={`grid gap-2 rounded-lg border p-3 text-sm ${
-        card.approved === null ? "border-accent bg-accent-soft" : "border-line bg-paper"
+      className={`grid max-w-xl gap-3 rounded-xl border p-4 text-sm ${
+        card.approved === null ? "border-accent bg-surface shadow-raised" : "border-line bg-sunken"
       }`}
       role="alertdialog"
       aria-label={t(title)}
@@ -1184,7 +1188,8 @@ function LiveReply({
         </p>
       )}
       {live.running && !live.text && live.cards.every((c) => c.approved !== null) && (
-        <p className="text-sm text-muted" role="status">
+        <p className="flex items-center gap-2 text-sm text-muted" role="status">
+          <span className="spinner" aria-hidden />
           {live.queued ? t("chat.waitingTurn") : live.model ? t("chat.working") : <ModelWait />}
         </p>
       )}

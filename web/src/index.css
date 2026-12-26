@@ -40,6 +40,9 @@
      before the first paint by public/theme.js). Form controls and scrollbars follow it too. */
   :root {
     color-scheme: light dark;
+    /* Radio buttons, checkboxes and scrollbars in the app's colours, not the browser's blue */
+    accent-color: var(--color-accent);
+    scrollbar-color: var(--color-line) transparent;
   }
   :root[data-theme="light"] {
     color-scheme: light;
@@ -91,7 +94,11 @@
      38 px is a .btn-secondary text button's height (py-2, the text-sm line, a 1 px border):
      change one with the other, or the row's buttons stop lining up. */
   .btn-icon {
-    @apply inline-flex size-9.5 items-center justify-center p-0;
+    @apply inline-flex size-9.5 items-center justify-center rounded-full p-0;
+  }
+  /* The quiet ones (attach, mention, image, read aloud): no outline until the mouse is on one. */
+  .btn-secondary.btn-icon {
+    @apply border-transparent bg-transparent text-muted hover:bg-hover hover:text-ink;
   }
 
   /* A card: settings, a file's details, a dialog (with shadow-raised). */
@@ -122,6 +129,28 @@
     label:has(:focus-visible) {
       @apply outline-2 outline-offset-2 outline-accent;
     }
+  }
+
+  /* The transcript scrolls away under the message box instead of being cut off by it. */
+  .fade-end {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 1.25rem), transparent);
+  }
+
+  /* A tool call: one quiet row that opens. The marker is drawn, so it is the same in every
+     browser, and turns when the row is open. */
+  .tool-line > summary {
+    @apply rounded-lg px-2 py-1 hover:bg-hover hover:text-ink;
+    list-style: none;
+  }
+  .tool-line > summary::-webkit-details-marker {
+    display: none;
+  }
+  .tool-line > summary::before {
+    content: "\203A" / ""; /* ›, which screen readers skip */
+    @apply mr-1.5 inline-block font-sans text-lg leading-none align-[-0.05em] motion-safe:transition-transform;
+  }
+  .tool-line[open] > summary::before {
+    transform: rotate(90deg);
   }
 
   /* A small spinner beside a step that's at work, so a long one doesn't look stuck. With

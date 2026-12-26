@@ -220,7 +220,7 @@ export function ReviewPage({
               : t("review.unplaced", { raw: u.raw, value: u.value })}
           </p>
         ))}
-      <div className="grid gap-3 rounded-lg border border-line bg-surface p-4 text-sm">
+      <div className="card grid gap-3 p-5 text-[0.9375rem] leading-relaxed">
         {pageBlocks(doc, page).map((block) => (
           <div key={block.id} className="grid gap-2">
             <BlockView block={block} current={current?.id ?? null} onPick={(id) => setCurrentId(id)} />
