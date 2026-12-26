@@ -440,8 +440,10 @@ class ModelRuntime:
         try:
             yield
         finally:
+            # Given back before waiting for the lock: a second cancellation there (Stop, then
+            # a shutdown) must not keep the room held for good.
+            resident.context_used -= tokens
             async with self._cond:
-                resident.context_used -= tokens
                 self._cond.notify_all()
 
     async def _acquire(
