@@ -412,6 +412,56 @@ def test_model_errors_end_the_turn_with_a_message(setup):
     }  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    "streamed",
+    [[], ["The sea "]],
+    ids=["before-any-text", "after-some-text"],
+)
+def test_an_error_streamed_mid_reply_ends_the_turn_with_it(setup, store, streamed):
+    # What llama-server b11236 sends when a slot runs out of the shared context mid-reply:
+    # an error chunk, then the stream ends (no [DONE]). Read as an empty chunk, it ended the
+    # turn "done" with a blank reply stored and nothing said (issue #223).
+    error = {"code": 500, "message": "Context size has been exceeded.", "type": "server_error"}
+    chunks = [*[{"choices": [{"delta": {"content": t}}]} for t in streamed], {"error": error}]
+    body = sse(*chunks).removesuffix(b"data: [DONE]\n\n")
+    manager, project, _, _ = setup([body])
+
+    assert asyncio.run(turn(manager, project, "Write a long essay")) == "error"
+
+    error_events = [e for e in events(manager, project) if e["type"] == "error"]
+    assert [e["detail"] for e in error_events] == ["Model error: Context size has been exceeded."]
+    assert not any(e["type"] in {"assistant", "done"} for e in events(manager, project))
+    assert [r for r, _, _ in transcript(store, project)] == ["user"]  # no blank reply stored
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        ({"code": 500, "message": "Out of memory", "type": "server_error"}, "Out of memory"),
+        ("Out of memory", "Out of memory"),
+        ({"code": 500}, "{'code': 500}"),  # no message: said as it came, not left blank
+    ],
+)
+def test_an_error_chunk_is_said_in_words(error, said):
+    assert loop._stream_error(error) == said
+
+
+@pytest.mark.parametrize("empty", [None, "", {}], ids=["null", "empty-string", "empty-object"])
+def test_an_empty_error_field_does_not_stop_the_reply(setup, store, empty):
+    # Only an error with something in it ends the turn; `"error": null` beside the choices of
+    # a healthy chunk is not one.
+    body = sse(
+        {"choices": [{"delta": {"content": "The sea "}}], "error": empty},
+        {"choices": [{"delta": {"content": "is old."}}], "error": empty},
+    )
+    manager, project, _, _ = setup([body])
+
+    assert asyncio.run(turn(manager, project, "Tell me about the sea")) == "done"
+
+    assert not any(e["type"] == "error" for e in events(manager, project))
+    assert transcript(store, project)[-1] == ("assistant", "The sea is old.", None)
+
+
 def test_no_card_for_a_partial_name_and_nothing_moves(setup, store):
     manager, project, handle, _ = setup(
         [tool_reply("artifact_trash", {"name": "notes"}), text_reply("Which file?")]
