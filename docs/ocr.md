@@ -108,8 +108,10 @@ page in parts (`spotting.py`), so that what is where on it is known:
    pages are read. Its labels only choose how a region is read: they never drop text.
 2. The OCR model gives each line of the page with its four corners.
 3. Each table is cut out and read again, for its cells and the ones that span several columns or
-   rows. Every line inside the table is then given to its cell. A line that is no cell's, because
-   the table's reading missed it, is kept as text.
+   rows. Every line inside the table is then given to its cell. An amount is its cell's with or
+   without its thousands marks ("1880.00" is the cell "1,880.00"), but not with its point
+   elsewhere ("18.80" is not "1,880"). A line that is no cell's, because the table's reading
+   missed it, is kept as text.
 
 The page's text is written from these in reading order (columns one after another, things side by
 side across), with tables as HTML, and goes to cleanup like any other reading. The lines, blocks

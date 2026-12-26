@@ -70,7 +70,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/ocr/recognise.py` | 128 | Calls vision runner on a page PNG and collects token logprobs | `recognise`, `model_input`, `PageText` |
 | `src/lectern/modules/ocr/layout.py` | 172 | PP-DocLayoutV4 on the CPU, in process: a page's tables, pictures and text blocks | `LayoutFinder`, `Region`, `regions_from` |
 | `src/lectern/modules/ocr/leftovers.py` | 147 | Finds what is on a page and in nothing found there | `find`, `is_background` |
-| `src/lectern/modules/ocr/spotting.py` | 493 | Reads a page with its lines' places and its tables' cells; composes its text | `read_page`, `parse_lines`, `parse_table`, `arrange`, `PageLayout` |
+| `src/lectern/modules/ocr/spotting.py` | 524 | Reads a page with its lines' places and its tables' cells; composes its text | `read_page`, `parse_lines`, `parse_table`, `arrange`, `PageLayout` |
 | `src/lectern/modules/ocr/style.py` | 676 | Measures a page's fonts, sizes, weights, table lines and shading on its image | `measure`, `measured`, `plain_style` |
 | `src/lectern/modules/ocr/place.py` | 552 | Puts the finished blocks' words on the page's lines (`PageInfo.placed`); cuts pictures out | `place_pages`, `cut_pictures` |
 | `src/lectern/modules/ocr/repaint.py` | 75 | A piece of a page with its words painted out | `without` |

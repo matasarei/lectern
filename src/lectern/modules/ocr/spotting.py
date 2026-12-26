@@ -47,6 +47,9 @@ CORNER = re.compile(r"<\|LOC_(\d+)\|>")
 FULL = 1000  # a corner's place: thousandths of the page's width or height
 CELL = re.compile(r"<(fcel|ecel|lcel|ucel|xcel|nl)>")
 NUMBER = re.compile(r"\d+")
+# An amount, with its marks: a point or comma between digits, or a space before a group of three.
+AMOUNT = re.compile(r"\d+(?:(?:[.,]|[ \u00a0\u202f'’](?=\d{3}(?!\d)))\d+)*")
+AMOUNT_MARK = re.compile(r"[^\d]")
 SPECIAL = re.compile(r"<\|LOC_\d+\|>|<(?:fcel|ecel|lcel|ucel|xcel|nl)>|</s>")
 TABLE_MARGIN = 0.01  # of the page's width, around a table cut out of it
 SAME_ROW = 0.5  # two lines sharing this much of the lower one's height stand side by side
@@ -350,8 +353,13 @@ def _alike(line_text: str, cell_text: str) -> float:
         return 0.0
     if line == cell:
         return 1.0
-    # With their spaces ("05.01.2026 100" is two numbers) or without ("5 000" read as "5000").
-    if not _numbers_in(line_text, cell_text) and not _numbers_in(line, cell):
+    # With their spaces ("05.01.2026 100" is two numbers) or without ("5 000" read as "5000"),
+    # or as amounts ("1880.00" read for "1,880.00", and "18.80" isn't it).
+    if not (
+        _numbers_in(line_text, cell_text)
+        or _numbers_in(line, cell)
+        or _amounts(line_text) <= _amounts(cell_text)
+    ):
         return 0.0
     if line in cell:
         return 0.95
@@ -366,6 +374,29 @@ def _alike(line_text: str, cell_text: str) -> float:
 
 def _numbers_in(line: str, cell: str) -> bool:
     return Counter(NUMBER.findall(line)) <= Counter(NUMBER.findall(cell))
+
+
+def _amounts(text: str) -> Counter[str]:
+    return Counter(_amount(found) for found in AMOUNT.findall(text))
+
+
+def _amount(text: str) -> str:
+    """An amount without its thousands marks: "1,880.00", "1.880,00", "1 880,00" and "1880.00"
+    are all "1880.00". The last point or comma is the decimal one unless three digits follow it
+    ("1,880" is 1880, "18.80" is not). What isn't an amount, a date, stays as it is."""
+    groups, marks = NUMBER.findall(text), AMOUNT_MARK.findall(text)
+    point, decimals = None, ""
+    if marks and marks[-1] in ".," and len(groups[-1]) != 3:
+        point, decimals = marks.pop(), "." + groups.pop()
+    # The thousands marks: one kind, not the decimal one, between groups of three.
+    if marks and (
+        len(set(marks)) > 1
+        or marks[0] == point
+        or len(groups[0]) > 3
+        or any(len(group) != 3 for group in groups[1:])
+    ):
+        return text
+    return "".join(groups) + decimals
 
 
 def _distance(line: SpottedLine, cell: int, table: PagePart) -> float:
