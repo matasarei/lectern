@@ -36,11 +36,33 @@ defaults:
   - scope: {path: ""}
     values: {layout: default}
   # Using Lectern: what a person does with it, the first thing in the menu
+  - scope: {path: "projects.md"}
+    values: {title: Projects and files, nav_order: 2}
+  - scope: {path: "chat.md"}
+    values: {title: Chatting with your files, nav_order: 3}
+  - scope: {path: "scans.md"}
+    values: {title: Reading scanned pages, nav_order: 4}
+  - scope: {path: "exporting.md"}
+    values: {title: Exporting to Word and other formats, nav_order: 5}
+  - scope: {path: "calculations.md"}
+    values: {title: Exact numbers, nav_order: 6}
   - scope: {path: "pictures.md"}
-    values: {title: Making pictures, nav_order: 2}
+    values: {title: Making pictures, nav_order: 7}
+  - scope: {path: "pdfs.md"}
+    values: {title: Changing and filling PDFs, nav_order: 8}
+  - scope: {path: "translating.md"}
+    values: {title: Translating, nav_order: 9}
+  - scope: {path: "reading-aloud.md"}
+    values: {title: Reading replies aloud, nav_order: 10}
+  - scope: {path: "web-search.md"}
+    values: {title: Searching the web, nav_order: 11}
+  - scope: {path: "choosing-models.md"}
+    values: {title: Choosing models, nav_order: 12}
+  - scope: {path: "accounts.md"}
+    values: {title: Sharing it with others, nav_order: 13}
   # How it works: the design pages, as they are in the repository
   - scope: {path: "how-it-works.md"}
-    values: {title: How it works, nav_order: 10, has_children: true}
+    values: {title: How it works, nav_order: 20, has_children: true}
   - scope: {path: "concepts.md"}
     values: {title: "Projects, sessions and files", parent: How it works, nav_order: 1}
   - scope: {path: "agent.md"}
