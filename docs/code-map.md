@@ -37,7 +37,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/api/dev.py` | 52 | Admin `/api/dev/swap-test` routes (enabled by `LECTERN_DEV=1`) | `start_swap_test`, `get_swap_test` |
 | `src/lectern/projects/store.py` | 279 | Project folder creation, rename, trash, and per-project DB sessionmaker | `Project`, `ProjectStore`, `ProjectNotFound`, `NameMismatch`, `touch` |
 | `src/lectern/projects/files.py` | 291 | Path confinement (`inside`), file import/write, text indexing, trash | `inside`, `safe_name`, `free_name`, `import_stream`, `write_bytes`, `trash` |
-| `src/lectern/projects/tables.py` | 277 | Project DB ORM models (`<project>/.lectern/project.sqlite`) | `ProjectBase`, `SessionRow`, `MessageRow`, `ConfirmationRow`, `ArtifactRow`, `OcrSessionRow` |
+| `src/lectern/projects/tables.py` | 285 | Project DB ORM models (`<project>/.lectern/project.sqlite`) | `ProjectBase`, `SessionRow`, `MessageRow`, `ConfirmationRow`, `ArtifactRow`, `OcrSessionRow` |
 | `src/lectern/projects/text.py` | 478 | MIME detection and text/chunk extraction (PDF, DOCX, ODT, text); the guarded DOCX/ODT reader | `mime_for`, `extract`, `pdf_pages`, `scanned_pages`, `read_document`, `DocumentTooLarge`, `docx_markdown`, `odt_markdown`, `odt_preview_markdown` |
 | `src/lectern/projects/search.py` | 109 | SQLite FTS5 indexing and prefix search over `artifact_text` | `index`, `remove`, `chunks`, `match_expression`, `search` |
 | `src/lectern/projects/preview.py` | 79 | File tab preview classification and DOCX/ODT-to-Markdown conversion | `preview_kind`, `document_markdown` |
@@ -62,8 +62,8 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/__init__.py` | 146 | Entry-point loader (`lectern.modules`) and per-turn tool registry assembly | `Module`, `ToolEnv`, `load_modules`, `tool_registry`, `EnvProbe` |
 | `src/lectern/modules/ocr/jobs.py` | 707 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
 | `src/lectern/modules/ocr/clean.py` | 835 | LLM page cleanup, JSON schema validation, hallucination/drop guards | `clean_page`, `page_message`, `keep_this_page`, `restore_missing_lines`, `upright_tables` |
-| `src/lectern/modules/ocr/assemble.py` | 419 | Multi-page assembly (drops running headers/footers, merges split blocks/tables) | `assemble`, `PageInput` |
-| `src/lectern/modules/ocr/store.py` | 546 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
+| `src/lectern/modules/ocr/assemble.py` | 480 | Multi-page assembly (drops running headers/footers, merges split blocks/tables) | `assemble`, `PageInput` |
+| `src/lectern/modules/ocr/store.py` | 556 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
 | `src/lectern/modules/ocr/api.py` | 458 | `/api/projects/{id}/ocr/*` routes | `new_ocr`, `get_ocr`, `answer_doubt`, `answer_others`, `rerun_page`, `clean_page_again` |
 | `src/lectern/modules/ocr/tools.py` | 299 | `ocr.start` and `ocr.note` chat tools | `StartParams`, `NoteParams` |
 | `src/lectern/modules/ocr/pages.py` | 203 | PDF 300-dpi rasterisation (pypdfium2) and image normalisation (Pillow) | `rasterise`, `page_count`, `page_file`, `page_dpi` |
@@ -74,8 +74,8 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/ocr/style.py` | 676 | Measures a page's fonts, sizes, weights, table lines and shading on its image | `measure`, `measured`, `plain_style` |
 | `src/lectern/modules/ocr/place.py` | 552 | Puts the finished blocks' words on the page's lines (`PageInfo.placed`); cuts pictures out | `place_pages`, `cut_pictures` |
 | `src/lectern/modules/ocr/repaint.py` | 75 | A piece of a page with its words painted out | `without` |
-| `src/lectern/modules/ocr/doubts.py` | 69 | Flags low-logprob OCR words (`< -3.0`) as unsure | `unsure_words`, `mark_unsure`, `ocr_doubts` |
-| `src/lectern/modules/ocr/review.py` | 96 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks | `Decision`, `match_decisions`, `apply_decisions` |
+| `src/lectern/modules/ocr/doubts.py` | 191 | Flags low-logprob OCR words (`< -3.0`) as unsure, shaky ones (`< -0.8`) and picture symbols as questions | `unsure_words`, `mark_unsure`, `ocr_doubts`, `shaky_words`, `shaky_doubt`, `symbol_doubts`, `neighbour` |
+| `src/lectern/modules/ocr/review.py` | 150 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks; an answer to a shaky or symbol question only while its page is unchanged (`answer_page`) | `Decision`, `page_fingerprint`, `answer_page`, `match_decisions`, `apply_decisions` |
 | `src/lectern/modules/ocr/text.py` | 75 | Detects and trims trailing repetition loops in OCR readings | `normalise`, `looped`, `cut_trailing_loop` |
 | `src/lectern/modules/sandbox/container.py` | 261 | Locked-down Podman/Docker execution (`lectern-sandbox:3`) | `Sandbox`, `RunResult`, `SandboxError`, `LOCKDOWN` |
 | `src/lectern/modules/sandbox/tools.py` | 730 | `code.write` (coding model + test loop) and `code.run` tools | `run_script`, `stored_run`, `coder_request`, `ensure_coder` |
@@ -317,7 +317,7 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 | | `ui_state` | `src/lectern/projects/tables.py:171 (UiStateRow)` | Open and active project tabs (`key='tabs'`) |
 | | `ocr_sessions` | `src/lectern/projects/tables.py:185 (OcrSessionRow)` | OCR job state, source artifact, page counts, published document artifact |
 | | `ocr_pages` | `src/lectern/projects/tables.py:208 (OcrPageRow)` | Per-page OCR status, flags (`handwritten`, `cut_off`, `looped`), note, model |
-| | `ocr_decisions` | `src/lectern/projects/tables.py:257 (OcrDecisionRow)` | Review answers (`accept`, `keep`, `edit`, `remove`) preserved across re-cleans |
+| | `ocr_decisions` | `src/lectern/projects/tables.py:261 (OcrDecisionRow)` | Review answers (`accept`, `keep`, `edit`, `remove`) preserved across re-cleans, with the page fingerprint of a shaky or symbol question (`page_fingerprint`, p0013) |
 | | `artifact_chunk_labels` | `src/lectern/projects/tables.py:243 (ChunkLabelRow)` | Maps `(artifact_id, chunk)` to Document block ids (`#b3.2`) |
 | | `artifact_text` | `src/lectern/project_migrations/versions/0001_project.py:89` | SQLite FTS5 virtual table queried in `src/lectern/projects/search.py` |
 

@@ -10,9 +10,12 @@ never moved to some other doubt.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 
 from lectern.documents.document import Document, Doubt, covers_block, doubt_page
+from lectern.modules.ocr.doubts import NEWER_REASONS
 
 RESOLVED_BY = "person"
 
@@ -25,6 +28,42 @@ class Decision:
     value: str  # the reading chosen; "" when the block was removed
     action: str  # "accept" | "edit" | "keep" | "remove"
     id: int | None = None  # its row in ocr_decisions
+    # Its page's fingerprint when it was given (answer_page), for an answer to a shaky or
+    # symbol question; None for any other, and for answers given before p0013.
+    page_fingerprint: str | None = None
+
+
+def page_fingerprint(document: Document, page: int) -> str:
+    """What the page's assembly gave, as a hash of JSON: every block on it or running onto it
+    (id, type, page, pages, level, text with its marks, rows, label) and each of its doubts'
+    id, text, source, reason and candidates. Not the answers (status, value, resolved_by):
+    answering, changing or taking one back leaves it as it was."""
+    blocks = [
+        {
+            "id": b.id,
+            "type": b.type,
+            "page": b.page,
+            "pages": b.pages,
+            "level": b.level,
+            "text": b.text,
+            "rows": b.rows,
+            "label": b.label,
+            "doubts": [[d.id, d.raw, d.source, d.reason, d.candidates] for d in b.doubts],
+        }
+        for b in document.blocks
+        if b.page == page or page in (b.pages or [])
+    ]
+    data = json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def answer_page(document: Document, doubt: Doubt) -> str | None:
+    """The page an answer to this doubt keeps, only for a shaky or symbol question: its
+    fingerprint, so that the answer applies only while the page is the same."""
+    page = doubt_page(doubt)
+    if doubt.reason not in NEWER_REASONS or page is None:
+        return None
+    return page_fingerprint(document, page)
 
 
 def match_decisions(
@@ -32,13 +71,28 @@ def match_decisions(
 ) -> tuple[dict[str, Decision], list[Decision]]:
     """Which decision each doubt takes (by doubt id), and the decisions that match none.
     First by page, id and text; what's left by page and text, taking the first doubt on that
-    text that no decision has taken yet. A removal matches only a doubt that is still all of
-    its block: cleaned again into a longer one, its "" would delete a word from real text."""
+    text that no decision has taken yet. An answer to a shaky or symbol question keeps its
+    page (`answer_page`) and matches only by id and text on that page unchanged: a page can
+    have several such questions on "the", and its text alone doesn't say which was answered.
+    Any other answer keeps none, as before pages were kept, and matches as it always did, but
+    never a shaky or symbol question. A removal matches only a doubt that is still all of its
+    block: cleaned again into a longer one, its "" would delete a word from real text."""
     covering = {d.id for b in document.blocks for d in b.doubts if covers_block(b, d.id)}
     doubts = [d for b in document.blocks for d in b.doubts]
+    pages: dict[int, str] = {}
 
-    def fits(decision: Decision, doubt: Doubt) -> bool:
-        return decision.action != "remove" or doubt.id in covering
+    def same_page(decision: Decision, doubt: Doubt) -> bool:
+        page = doubt_page(doubt)
+        if page is not None and page not in pages:
+            pages[page] = page_fingerprint(document, page)
+        return page is not None and pages[page] == decision.page_fingerprint
+
+    def fits(decision: Decision, doubt: Doubt, *, by_id: bool) -> bool:
+        if decision.page_fingerprint is not None:
+            in_place = by_id and same_page(decision, doubt)
+        else:
+            in_place = doubt.reason not in NEWER_REASONS
+        return in_place and (decision.action != "remove" or doubt.id in covering)
 
     matched: dict[str, Decision] = {}
     left: list[Decision] = []
@@ -50,7 +104,7 @@ def match_decisions(
                 if d.id == decision.doubt_id
                 and d.raw == decision.raw
                 and d.id not in matched
-                and fits(decision, d)
+                and fits(decision, d, by_id=True)
             ),
             None,
         )
@@ -67,7 +121,7 @@ def match_decisions(
                 if d.id not in matched
                 and d.raw == decision.raw
                 and doubt_page(d) == decision.page
-                and fits(decision, d)
+                and fits(decision, d, by_id=False)
             ),
             None,
         )

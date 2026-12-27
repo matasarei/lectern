@@ -5,16 +5,18 @@ import pytest
 from lectern.documents.document import render_markdown
 from lectern.modules.ocr.assemble import PageInput, assemble
 from lectern.modules.ocr.clean import CleanBlock, CleanDoubt, CleanedPage
+from lectern.modules.ocr.doubts import ASK_CONFIDENCE, ASK_PER_PAGE, shaky_words
 from lectern.modules.ocr.review import Decision, apply_decisions
 
 
-def _page(n: int, *blocks: CleanBlock, doubts=(), note: str = "", unsure=()) -> PageInput:  # noqa: ANN001
+def _page(n: int, *blocks: CleanBlock, doubts=(), note: str = "", unsure=(), shaky=()) -> PageInput:  # noqa: ANN001, E501
     return PageInput(
         n=n,
         image=f"pages/p{n:03d}.png",
         size=(2480, 3508),
         note=note,
         unsure=list(unsure),
+        shaky=list(shaky),
         cleaned=CleanedPage(blocks=list(blocks), doubts=list(doubts)),
     )
 
@@ -561,3 +563,376 @@ def test_earlier_doubts_on_the_page_keep_their_ids():
 
     on_page_3 = {d.id: d.source for b in doc.blocks if b.page == 3 for d in b.doubts}
     assert on_page_3 == {"d3.1": "clean", "d3.2": "ocr", "d3.3": "repeat"}
+
+
+# --- #226: smudged words, as PaddleOCR-VL read the smudged lease page -----------------------
+
+
+def _read(text: str, **low: float) -> list[tuple[str, float]]:
+    """The OCR model's tokens for `text`, a word each: every word sure but those in `low`."""
+    words = text.split(" ")
+    return [(("" if i == 0 else " ") + w, low.get(w, -0.01)) for i, w in enumerate(words)]
+
+
+def _questions(reading: list[tuple[str, float]], *blocks: CleanBlock, doubts=()) -> list:  # noqa: ANN001
+    doc = assemble(
+        "Lease", "lease.pdf", [_page(1, *blocks, doubts=doubts, shaky=shaky_words(reading))]
+    )
+    return [(d.raw, d.source) for b in doc.blocks for d in b.doubts], doc
+
+
+NO_MORE = "3.1. The Tenant uses the flat as a home, for the more than 3 people."
+
+
+def test_a_smudged_no_read_as_the_is_asked_about_where_it_was_read():
+    reading = _read(NO_MORE)
+    reading[10] = (" the", -1.31)  # "for the more": the second "the"; "uses the flat" was sure
+    asked, doc = _questions(reading, para(NO_MORE))
+    assert asked == [("the", "ocr")]
+    assert (
+        doc.blocks[0].text
+        == "3.1. The Tenant uses the flat as a home, for {d1.1} more than 3 people."
+    )
+
+
+def test_a_word_beside_a_lost_one_is_asked_about():
+    """ "60 days' written notice" read as "days' written notice": the 60 left no word to ask
+    about, but the word after it was less sure, and its question says to look beside it."""
+    line = "1.2. Either side may end it with days' written notice."
+    asked, doc = _questions(_read(line, **{"days'": -0.91}), para(line))
+    assert asked == [("days", "ocr")]
+    assert "beside it" in doc.blocks[0].doubts[0].reason
+
+
+def test_a_picture_symbol_read_for_a_word_is_asked_about_however_sure_the_model_was():
+    line = "2.1. The rent is paid monthly, no later than the 🚗 day of the month,"
+    for sureness in (-1.12, -0.01):
+        asked, doc = _questions(_read(line, **{"🚗": sureness}), para(line))
+        assert asked == [("🚗", "ocr")]
+        assert doc.blocks[0].doubts[0].candidates == []
+    no_logprobs = assemble("L", "l.pdf", [_page(1, para(line))])  # a runner without them
+    assert [d.raw for d in no_logprobs.blocks[0].doubts] == ["🚗"]
+
+
+def test_a_smudged_name_misread_is_asked_about():
+    line = "This agreement is made between Hohoe, Lettings Ltd. (the Landlord) and"
+    asked, _ = _questions(_read(line, **{"Hohoe,": -2.38}), para(line))
+    assert asked == [("Hohoe", "ocr")]
+    line = "Eleanor Whitefield (the Tenant) for the flat at 27 Oak Street, second floor."
+    asked, _ = _questions(_read(line, Whitefield=-0.94), para(line))
+    assert asked == [("Whitefield", "ocr")]
+
+
+def test_a_page_gets_at_most_a_few_shaky_questions_the_least_sure_first():
+    words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"]
+    line = " ".join(words)
+    sureness = dict(zip(words, (-0.85, -2.0, -1.0, -1.5, -0.9, -2.5), strict=True))
+    asked, _ = _questions(_read(line, **sureness), para(line))
+    assert len(asked) == ASK_PER_PAGE
+    assert [w for w, _ in asked] == ["foxtrot", "bravo", "delta", "charlie", "echo"][:ASK_PER_PAGE]
+
+
+def test_a_clean_page_and_a_word_cleanup_changed_or_asked_about_get_no_shaky_question():
+    line = "The rent is paid monthly, no later than the 10th day of the month."
+    sure = _read(line, The=ASK_CONFIDENCE + 0.05, month=-0.6)
+    assert _questions(sure, para(line))[0] == []
+    smudged = _read("Eleanor Whitefield (the Tenant)", Whitefield=-0.94)
+    assert (
+        _questions(smudged, para("Eleanor Whitfield (the Tenant)"))[0] == []
+    )  # cleanup changed it
+    asked, _ = _questions(
+        smudged, para("Eleanor Whitefield (the Tenant)"),
+        doubts=[CleanDoubt(block=0, raw="Whitefield", candidates=["Whitfield"])],
+    )  # fmt: skip
+    assert asked == [("Whitefield", "clean")]
+
+
+def test_shaky_and_symbol_questions_come_after_the_others_so_their_ids_dont_move():
+    line = "Сума 250,00 грн за 🚗 місяць, строк 1? днів."
+    page = _page(
+        2, para(line), doubts=[CleanDoubt(block=0, raw="1?", candidates=["10"])],
+        unsure=["250,00"], shaky=shaky_words(_read(line, **{"місяць,": -1.2})),
+    )  # fmt: skip
+    (block,) = assemble("L", "l.pdf", [page]).blocks
+    assert [(d.id, d.raw) for d in block.doubts] == [
+        ("d2.1", "1?"), ("d2.2", "250,00"), ("d2.3", "🚗"), ("d2.4", "місяць"),
+    ]  # fmt: skip
+
+
+def test_a_shaky_word_goes_where_both_its_neighbours_are_on_the_page_not_where_one_is():
+    """The real page: "for the flat" in the first paragraph has "for" before "the" too."""
+    first = "Eleanor Whitfield (the Tenant) for the flat at 27 Oak Street, second floor."
+    reading = _read(first + " " + NO_MORE)
+    at = [w for w, _ in reading].index(" the", len(first.split(" ")) + 9)  # in "for the more"
+    reading[at] = (" the", -1.31)
+    asked, doc = _questions(reading, para(first), para(NO_MORE))
+    assert asked == [("the", "ocr")]
+    assert doc.blocks[0].text == first
+    assert "for {d1.1} more" in doc.blocks[1].text
+
+
+# The saved lease-w6.2 page, as its cleanup wrote it, and the shaky "the" read in "for the more".
+AGREEMENT = (
+    "This agreement is made between Hohoe, Lettings Ltd. (the Landlord) and Eleanor "
+    "Whitefield, the Tenant) for the flat at 27 Oak Street, second floor."
+)
+
+
+def _w62(*, third: str, more: float = -1.31, flat: float | None = None) -> PageInput:
+    """Page 1 of lease-w6.2, cleanup having written `third` for "3.1. … for the more …"; the
+    "the" in "for the more" read at `more`, and the one in "for the flat" at `flat` if given."""
+    reading = _read(AGREEMENT + " " + NO_MORE)
+    words = [w for w, _ in reading]
+    in_flat = words.index(" the", words.index(" for"))
+    in_more = words.index(" the", len(AGREEMENT.split(" ")) + 9)
+    reading[in_more] = (" the", more)
+    if flat is not None:
+        reading[in_flat] = (" the", flat)
+    return _page(1, para(AGREEMENT), para(third), shaky=shaky_words(reading))
+
+
+def test_a_shaky_word_cleanup_corrected_gets_no_question_anywhere_on_the_page():
+    """Cleanup put "no" back: the "the" left in "for the flat" has "for" before it as well, but
+    it isn't the word that was read unsure."""
+    corrected = NO_MORE.replace("for the more", "for no more")
+    doc = assemble("Lease", "lease.pdf", [_w62(third=corrected)])
+    assert [d.raw for b in doc.blocks for d in b.doubts] == []
+    assert [b.text for b in doc.blocks] == [AGREEMENT, corrected]
+
+
+def test_an_answer_to_a_shaky_question_never_lands_on_another_place_when_the_page_changes(
+    monkeypatch,
+):
+    """Answered "the" -> "no"; then cleanup wrote "no" itself, and with the limit at one a
+    page another "the" takes the question's place, id, page and text alike. The answer
+    belonged to the place, so it stays unplaced and "for the flat" stays as it is."""
+    from lectern.modules.ocr import assemble as assembly
+
+    monkeypatch.setattr(assembly, "ASK_PER_PAGE", 1)
+    first = assemble("Lease", "lease.pdf", [_w62(third=NO_MORE, flat=-0.9)])
+    (doubt,) = [d for b in first.blocks for d in b.doubts]
+    assert (doubt.id, doubt.raw) == ("d1.1", "the") and "for {d1.1} more" in first.blocks[1].text
+    answer = _answer(first, "d1.1", "no")
+
+    corrected = NO_MORE.replace("for the more", "for no more")
+    again = assemble("Lease", "lease.pdf", [_w62(third=corrected, flat=-0.9)])
+    (moved,) = [d for b in again.blocks for d in b.doubts]
+    assert (moved.id, moved.raw) == ("d1.1", "the")  # the same id, page and text, elsewhere
+    applied, unplaced = apply_decisions(again, [answer])
+    assert unplaced == [answer]
+    assert render_markdown(applied).count("for no flat") == 0
+    assert applied.blocks[0].doubts[0].status == "open"
+
+
+def test_an_answer_saved_before_p0013_still_applies_but_not_to_a_newer_kind_of_question():
+    """Answers in sessions from before carry no page: they match as they always did, by
+    id and text, then by page and text, but that fallback skips shaky and symbol questions,
+    which didn't exist when the answer was given."""
+    old = Decision(page=1, doubt_id="d1.1", raw="the", value="no", action="edit")
+    page = _page(1, para("for the more"), doubts=[CleanDoubt(block=0, raw="the")])
+    applied, unplaced = apply_decisions(assemble("L", "l.pdf", [page]), [old])
+    assert unplaced == [] and applied.blocks[0].doubts[0].value == "no"
+
+    gone = Decision(page=1, doubt_id="d1.7", raw="the", value="no", action="edit")
+    shaky_only = assemble("Lease", "lease.pdf", [_w62(third=NO_MORE)])
+    applied, unplaced = apply_decisions(shaky_only, [gone])
+    assert unplaced == [gone]
+    assert all(d.status == "open" for b in applied.blocks for d in b.doubts)
+
+
+def test_a_question_in_a_table_is_on_the_cell_people_see_and_its_answer_reaches_the_markdown():
+    """lease-w7: cleanup gave the table's text as well as its rows, and "Year" is in both."""
+    rows = [["Payment", "When"], ["Rent", "Year"]]
+    block = CleanBlock(type="table", text="Payment When\nRent Year", rows=rows)
+    page = _page(1, block, shaky=shaky_words(_read("Payment When Rent Year", Year=-1.12)))
+    doc = assemble("L", "l.pdf", [page])
+    (table_block,) = doc.blocks
+    assert table_block.rows[1] == ["Rent", "{d1.1}"]
+    assert "{d1." not in table_block.text
+    applied, _ = apply_decisions(doc, [_answer(doc, "d1.1", "monthly")])
+    assert "monthly" in render_markdown(applied)
+
+    symbol = CleanBlock(type="table", text="Rent 🚗", rows=[["Rent", "🚗"]])
+    (with_symbol,) = assemble("L", "l.pdf", [_page(1, symbol)]).blocks
+    assert with_symbol.rows == [["Rent", "{d1.1}"]] and "{d1." not in with_symbol.text
+
+
+def test_an_answer_saved_before_p0013_never_lands_on_a_shaky_question_by_its_id_either():
+    """Its id and text can be a shaky question's when cleanup no longer asks about the word."""
+    line = "on the roof for the more"
+    reading = _read(line)
+    reading[4] = (" the", -1.31)  # "for the more"
+    old = Decision(page=1, doubt_id="d1.1", raw="the", value="this", action="edit")
+    doc = assemble("L", "l.pdf", [_page(1, para(line), shaky=shaky_words(reading))])
+    assert [(d.id, d.raw) for d in doc.blocks[0].doubts] == [("d1.1", "the")]
+    applied, unplaced = apply_decisions(doc, [old])
+    assert unplaced == [old]
+    assert "for this more" not in render_markdown(applied)
+
+
+def test_an_answer_to_a_shaky_question_never_moves_to_an_ordinary_one_on_a_changed_page():
+    reading = _read("for the more", the=-1.3)
+    shaky = assemble("L", "l.pdf", [_page(1, para("for the more"), shaky=shaky_words(reading))])
+    strict = _answer(shaky, "d1.1", "no")
+    page = _page(1, para("uses the flat"), doubts=[CleanDoubt(block=0, raw="the")])
+    applied, unplaced = apply_decisions(assemble("L", "l.pdf", [page]), [strict])
+    assert unplaced == [strict] and applied.blocks[0].doubts[0].status == "open"
+
+
+# --- an answer to a shaky or symbol question applies only while its page is unchanged --------
+
+
+def _answer(doc, doubt_id: str, value: str) -> Decision:  # noqa: ANN001
+    """The answer decide() keeps: with the page fingerprint answer_page gives."""
+    from lectern.modules.ocr.review import answer_page
+
+    doubt = next(d for b in doc.blocks for d in b.doubts if d.id == doubt_id)
+    return Decision(page=1, doubt_id=doubt_id, raw=doubt.raw, value=value, action="edit",
+                    page_fingerprint=answer_page(doc, doubt))  # fmt: skip
+
+
+def _tab(*rows: list[str]) -> CleanBlock:
+    return CleanBlock(type="table", text="", rows=[list(r) for r in rows])
+
+
+def test_an_answer_in_a_table_cell_follows_its_row_not_a_lone_symbol_elsewhere():
+    first = assemble("L", "l.pdf", [_page(1, _tab(["Rent due", "🚗"], ["Deposit due", "🚗"]))])
+    answer = _answer(first, "d1.1", "10th")
+    again = assemble("L", "l.pdf", [_page(1, _tab(["Rent due", "10th"], ["Deposit due", "🚗"]))])
+    applied, unplaced = apply_decisions(again, [answer])
+    assert unplaced == [answer] and "Deposit due | 10th" not in render_markdown(applied)
+    unchanged = assemble("L", "l.pdf", [_page(1, _tab(["Rent due", "🚗"], ["Deposit due", "🚗"]))])
+    applied, unplaced = apply_decisions(unchanged, [answer])
+    assert unplaced == [] and "Rent due | 10th" in render_markdown(applied)
+
+
+def test_an_answer_to_a_shaky_word_in_a_cell_doesnt_move_to_another_row():
+    reading = [("Service", -0.01), (" Year", -1.5), (" Paid", -0.01), ("\nTerm", -0.01),
+               (" Year", -0.01), (" Fixed", -0.01)]  # fmt: skip
+    shaky = shaky_words(reading)
+    first = assemble("L", "l.pdf", [_page(1, _tab(["Service", "Year"], ["Term", "1 Year"]),
+                                          shaky=shaky)])  # fmt: skip
+    answer = _answer(first, "d1.1", "Water")
+    again = assemble("L", "l.pdf", [_page(1, _tab(["Service", "Water"], ["Term", "Year"]),
+                                          shaky=shaky)])  # fmt: skip
+    applied, unplaced = apply_decisions(again, [answer])
+    assert unplaced == [answer] and "Term | Water" not in render_markdown(applied)
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ["the 🚗 day", "the 🚗 day"],  # the same words either side
+        ["🚗", "🚗"],  # a block holding only the symbol
+        ["🚗 day", "🚗 day"],  # at the start of a block
+        ["the 🚗", "the 🚗"],  # at the end
+    ],
+    ids=["same-words", "alone", "start", "end"],
+)
+def test_an_answer_to_one_of_two_places_alike_holds_on_that_one_while_the_page_is_unchanged(texts):
+    first = assemble("L", "l.pdf", [_page(1, *map(para, texts))])
+    answer = _answer(first, "d1.1", "10th")
+    unchanged = assemble("L", "l.pdf", [_page(1, *map(para, texts))])
+    applied, unplaced = apply_decisions(unchanged, [answer])
+    assert unplaced == [] and [d.value for b in applied.blocks for d in b.doubts] == ["10th", None]
+    # Cleanup read the first right: the one left is the other place, though it now looks unique.
+    fixed = [texts[0].replace("🚗", "10th"), texts[1]]
+    applied, unplaced = apply_decisions(assemble("L", "l.pdf", [_page(1, *map(para, fixed))]),
+                                        [answer])  # fmt: skip
+    assert unplaced == [answer]
+    assert [d.status for b in applied.blocks for d in b.doubts] == ["open"]
+
+
+def test_a_corrected_word_gets_no_question_on_a_lone_copy_in_another_block():
+    """Read "for the more" and "the flat"; cleanup wrote "for no more", and a block of "the"
+    alone: nothing beside it says it's the unsure one, and the page has fewer than were read."""
+    reading = _read("for the more the flat")
+    reading[1] = (" the", -1.3)
+    page = _page(1, para("for no more"), para("the"), shaky=shaky_words(reading))
+    assert [d.raw for b in assemble("L", "l.pdf", [page]).blocks for d in b.doubts] == []
+    reading = _read("for Year more Year")
+    reading[1] = (" Year", -1.3)
+    page = _page(1, para("for Water more"), heading("Year"), shaky=shaky_words(reading))
+    assert [d.raw for b in assemble("L", "l.pdf", [page]).blocks for d in b.doubts] == []
+
+
+@pytest.mark.parametrize(
+    "block",
+    [_tab(["Invoice #123", "🚗"]), _tab(["Pay #", "Due"], ["Rent", "🚗"]), para("a#b 🚗 day")],
+    ids=["cell", "header", "paragraph"],
+)
+def test_an_answer_beside_a_hash_applies_again_to_the_same_page(block):
+    first = assemble("L", "l.pdf", [_page(1, block)])
+    answer = _answer(first, "d1.1", "10th")
+    applied, unplaced = apply_decisions(assemble("L", "l.pdf", [_page(1, block)]), [answer])
+    assert unplaced == [] and [d.value for b in applied.blocks for d in b.doubts] == ["10th"]
+
+
+def test_an_answer_isnt_taken_by_a_place_that_was_inside_another_question():
+    """ "the 🚗" in the second block was cleanup's own question when the first was answered."""
+    first = assemble("L", "l.pdf", [_page(1, para("pay the 🚗 day"), para("on the 🚗 day"),
+                                          doubts=[CleanDoubt(block=1, raw="the 🚗")])])  # fmt: skip
+    (symbol,) = [d for b in first.blocks for d in b.doubts if d.raw == "🚗"]
+    answer = _answer(first, symbol.id, "10th")
+    again = assemble("L", "l.pdf", [_page(1, para("pay the 10th day"), para("on the 🚗 day"))])
+    applied, unplaced = apply_decisions(again, [answer])
+    assert unplaced == [answer] and "on the 10th day" not in render_markdown(applied)
+
+
+def _three_questions(word: str = "до") -> PageInput:
+    reading = _read(f"Оплата {word} 🚗 числа, 🚗 днів.", **{word: -1.2})
+    return _page(1, para(f"Оплата {word} 🚗 числа, 🚗 днів."), shaky=shaky_words(reading))
+
+
+def test_answers_on_one_page_hold_whatever_else_is_answered_and_a_changed_page_asks_again():
+    first = assemble("L", "l.pdf", [_three_questions()])
+    answers = [_answer(first, d.id, f"x{d.id}") for b in first.blocks for d in b.doubts]
+    assert len(answers) == 3
+    applied, unplaced = apply_decisions(assemble("L", "l.pdf", [_three_questions()]), answers)
+    assert unplaced == [] and all(d.status == "resolved" for b in applied.blocks for d in b.doubts)
+    changed = assemble("L", "l.pdf", [_three_questions("по")])
+    applied, unplaced = apply_decisions(changed, answers)
+    assert unplaced == answers and all(d.status == "open" for b in applied.blocks for d in b.doubts)
+
+
+# --- a block with a question on the same word still gets one at the other place ----------------
+
+
+def test_a_shaky_word_is_asked_about_beside_cleanups_own_question_on_the_same_word():
+    reading = _read(NO_MORE)
+    reading[10] = (" the", -1.3)  # "for the more"; cleanup asks about "uses the flat"
+    asked, doc = _questions(reading, para(NO_MORE), doubts=[CleanDoubt(block=0, raw="the")])
+    assert asked == [("the", "clean"), ("the", "ocr")]
+    assert "uses {d1.1} flat" in doc.blocks[0].text and "for {d1.2} more" in doc.blocks[0].text
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["one-block", "two-blocks"])
+def test_two_shaky_copies_of_a_word_are_both_asked_about(split):
+    line = "allows the more than 3 people and the more than 2 dogs"
+    reading = _read(line)
+    reading[1] = (" the", -1.3)
+    reading[7] = (" the", -1.2)
+    first, second = "allows the more than 3 people", "and the more than 2 dogs"
+    blocks = [para(first), para(second)] if split else [para(line)]
+    asked, doc = _questions(reading, *blocks)
+    assert asked == [("the", "ocr"), ("the", "ocr")]
+    text = " ".join(b.text for b in doc.blocks)
+    assert text.count("{d1.") == 2 and " the " not in f" {text} "
+
+
+def test_one_place_never_gets_two_questions_and_the_limit_holds():
+    line = "a the b the c the d the e"
+    reading = _read(line)
+    for i in (1, 3, 5, 7):
+        reading[i] = (" the", -1.0 - i / 10)
+    asked, doc = _questions(reading, para(line), doubts=[CleanDoubt(block=0, raw="the")])
+    assert asked.count(("the", "clean")) == 1 and asked.count(("the", "ocr")) == ASK_PER_PAGE
+    assert doc.blocks[0].text.count("{d1.") == 4 and " the " not in doc.blocks[0].text
+
+
+def test_a_shaky_word_cleanup_already_asks_about_isnt_asked_about_again_elsewhere():
+    reading = _read(NO_MORE)
+    reading[10] = (" the", -1.3)  # cleanup's own question is on this "the" in "for the more"
+    asked, doc = _questions(reading, para(NO_MORE.replace("uses the flat", "uses a flat")),
+                            para("the"), doubts=[CleanDoubt(block=0, raw="the")])  # fmt: skip
+    assert asked == [("the", "clean")] and doc.blocks[1].text == "the"

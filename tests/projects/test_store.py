@@ -295,6 +295,27 @@ def test_a_project_at_p0009_takes_kept_and_removed_answers(store, paths):
     fresh.dispose()
 
 
+def test_a_project_at_p0012_keeps_its_answers_and_new_ones_keep_a_page(store, paths):
+    from lectern.projects.tables import OcrDecisionRow
+
+    project = store.create(LOCAL_USER, "Before page fingerprints")
+    store.dispose()
+    _migrate_to(project, "p0012")
+    _migrate_to(project, "head")
+
+    fresh = ProjectStore(paths, store.app_sessions)
+    with fresh.db(project).begin() as session:
+        chat = session.scalars(select(SessionRow)).first()
+        decision = dict(session_id=chat.id, page=1, raw="the", value="no", action="edit",
+                        decided_by=LOCAL_USER.id)  # fmt: skip
+        session.add(OcrDecisionRow(**decision, doubt_id="d1.1"))  # as answers from before are
+        session.add(OcrDecisionRow(**decision, doubt_id="d1.2", page_fingerprint="ab12"))
+    with fresh.db(project)() as session:
+        rows = session.scalars(select(OcrDecisionRow).order_by(OcrDecisionRow.id)).all()
+        assert [r.page_fingerprint for r in rows] == [None, "ab12"]
+    fresh.dispose()
+
+
 def test_a_project_at_p0010_keeps_its_ocr_sessions_and_they_take_a_chat(store, paths):
     from lectern.modules.ocr import store as ocr_store
     from lectern.projects import files

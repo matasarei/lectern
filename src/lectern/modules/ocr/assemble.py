@@ -9,7 +9,8 @@
   to ("don't merge");
 - doubts get their ids, `d<page>.<n>` like the blocks' (so a page cleaned again never
   renumbers another page's doubts): cleanup's own, then unsure OCR words still in the text,
-  then a word one letter off the same word in lines repeated through the document;
+  then a word one letter off the same word in lines repeated through the document, then picture
+  symbols and the few least sure of the shaky OCR words (lectern.modules.ocr.doubts);
 - where the finished blocks' words stand on each page is added last (lectern.modules.ocr.place),
   so it can't change a block or an id.
 """
@@ -22,7 +23,14 @@ from dataclasses import dataclass, field, replace
 
 from lectern.documents.document import Block, Document, Doubt, PageInfo, Source
 from lectern.modules.ocr.clean import PAGE_NUMBER, CleanBlock, CleanedPage
-from lectern.modules.ocr.doubts import EDGE, ocr_doubts
+from lectern.modules.ocr.doubts import (
+    ASK_PER_PAGE,
+    EDGE,
+    Shaky,
+    ocr_doubts,
+    shaky_doubt,
+    symbol_doubts,
+)
 from lectern.modules.ocr.place import place_pages
 from lectern.modules.ocr.spotting import PageLayout
 from lectern.modules.ocr.style import retext
@@ -54,6 +62,7 @@ class PageInput:
     cleaned: CleanedPage | None = None
     failed: str | None = None  # why cleanup failed; the page gets a placeholder
     unsure: list[str] = field(default_factory=list)  # words the OCR model wasn't sure of
+    shaky: list[Shaky] = field(default_factory=list)  # less sure than a clean page's words
     layout: PageLayout | None = None  # what is where on it, when it was read with its places
     dpi: float | None = None
 
@@ -73,6 +82,9 @@ def assemble(title: str, source: str, pages: list[PageInput], *, version: int = 
         for block in per_page[page.n]:
             _add_ocr_doubts(block, page.unsure, counters[page.n])
     _add_repeated_line_doubts(per_page, counters)
+    for page in pages:
+        _add_symbol_doubts(per_page[page.n], counters[page.n])
+        _add_shaky_doubts(per_page[page.n], page.shaky, counters[page.n])
     infos = [
         PageInfo(
             n=p.n,
@@ -213,6 +225,55 @@ def _add_ocr_doubts(block: Block, unsure: list[str], counter: _Counter) -> None:
             row[i], more = ocr_doubts(cell, unsure, counter.take)
             doubts += more
     block.doubts += doubts
+
+
+def _texts(block: Block) -> list[str]:
+    """What a question may be asked in: a table's cells, as a table is shown from its rows and a
+    mark in the text cleanup gave it as well is never seen (`_place`); any other block's text."""
+    return [cell for row in block.rows for cell in row] if block.rows else [block.text]
+
+
+def _set_texts(block: Block, texts: list[str]) -> None:
+    if not block.rows:
+        (block.text,) = texts
+        return
+    cells = iter(texts)
+    block.rows = [[next(cells) for _ in row] for row in block.rows]
+
+
+def _add_symbol_doubts(blocks: list[Block], counter: _Counter) -> None:
+    for block in blocks:
+        if block.type in ("figure", "stamp"):
+            continue
+        texts = []
+        for text in _texts(block):
+            text, doubts = symbol_doubts(text, counter.take)
+            texts.append(text)
+            block.doubts += doubts
+        _set_texts(block, texts)
+
+
+def _add_shaky_doubts(blocks: list[Block], shaky: list[Shaky], counter: _Counter) -> None:
+    """The least sure shaky words still as read, ASK_PER_PAGE at most, each where it was read.
+    A place already asked about is a mark, no longer the word, so it isn't asked about again."""
+    asked = 0
+    for word in shaky:
+        if asked == ASK_PER_PAGE:
+            return
+        askable = [b for b in blocks if b.type not in ("figure", "stamp")]
+        owners = [(block, j) for block in askable for j in range(len(_texts(block)))]
+        texts = [text for block in askable for text in _texts(block)]
+        raws = {d.id: d.raw for block in blocks for d in block.doubts}
+        found = shaky_doubt(texts, word, counter.take, raws)
+        if found is None:
+            continue
+        i, text, doubt = found
+        block, j = owners[i]
+        own = _texts(block)
+        own[j] = text
+        _set_texts(block, own)
+        block.doubts.append(doubt)
+        asked += 1
 
 
 def _pattern_line(line: str) -> bool:
