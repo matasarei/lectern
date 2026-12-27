@@ -264,7 +264,8 @@ class OcrDecisionRow(ProjectBase):
     and each assembly applies these. A doubt is named by its page, its id and the text it was
     about, so a decision still finds it when cleaning the page again renumbers its doubts.
     Two decisions can share a page and id for that reason: one made before the renumbering
-    (now about another doubt) and one after; matching tells them apart by their text."""
+    (now about another doubt) and one after; matching tells them apart by their text, and an
+    answer to a shaky or symbol question also by the fingerprint of the page it was given on."""
 
     __tablename__ = "ocr_decisions"
     __table_args__ = (CheckConstraint(one_of("action", DECISION_ACTIONS), name="action"),)
@@ -277,5 +278,8 @@ class OcrDecisionRow(ProjectBase):
     value: Mapped[str] = mapped_column(Text)  # the reading the person chose ("" removes)
     # accepted a suggestion, typed it, kept the reading as it was, or removed its block
     action: Mapped[str] = mapped_column(String(16))
+    # the fingerprint of the page an answer to a shaky or symbol question was given on
+    # (review.answer_page); null for an answer to any other question, and before p0013
+    page_fingerprint: Mapped[str | None] = mapped_column(Text, nullable=True)
     decided_by: Mapped[int] = mapped_column(Integer)  # the user's id
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

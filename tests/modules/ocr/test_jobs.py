@@ -737,6 +737,37 @@ def test_unsure_ocr_words_are_marked_for_cleanup_and_become_doubts_if_kept(store
     ]
 
 
+def test_a_shaky_ocr_word_isnt_marked_for_cleanup_but_becomes_a_doubt_if_kept(store, tmp_path):
+    server = FakeServer()
+    server.answer = lambda model, n: "Harbour Lettings Ltd."
+    runtime, _ = _runtime(server)
+    project, sid = _session(store, tmp_path, pages=1)
+    jobs = OcrJobs(runtime, store)
+
+    async def go():  # noqa: ANN202
+        real = ocr_store.save_reading
+
+        def with_tokens(root, db, ocr, page_id, *, model_id, reading):  # noqa: ANN001, ANN202
+            tokens = [("Hohoe", -2.38), (",", -0.1), (" Lettings", -0.1), (" Ltd.", -0.01)]
+            read = replace(reading, text="Hohoe, Lettings Ltd.", tokens=tokens)
+            return real(root, db, ocr, page_id, model_id=model_id, reading=read)
+
+        ocr_store.save_reading = with_tokens
+        try:
+            await jobs.start(project, sid)
+            await jobs.idle()
+        finally:
+            ocr_store.save_reading = real
+
+    asyncio.run(go())
+
+    assert server.cleanups == ["Hohoe, Lettings Ltd."]  # no mark: a shaky word isn't unsure
+    doc = json.loads((project.root / "lease-scan" / "document.json").read_text(encoding="utf-8"))
+    (block,) = doc["blocks"]
+    assert block["text"] == "{d1.1}, Lettings Ltd."
+    assert [(d["raw"], d["source"]) for d in block["doubts"]] == [("Hohoe", "ocr")]
+
+
 def test_reading_a_page_again_cleans_only_it_and_keeps_the_other_ids(store, tmp_path):
     async def reread(jobs, project, sid):  # noqa: ANN001, ANN202
         await jobs.rerun(project, sid, 2, lease_key="ocr.hand@qwen3-vl-8b")

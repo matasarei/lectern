@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -189,6 +190,109 @@ def test_a_decision_makes_a_new_version_and_reopening_another(store, tmp_path):
     assert ocr_store.decisions(db, sid) == []
 
 
+def test_an_ordinary_answer_keeps_applying_when_a_word_beside_it_changes(store, tmp_path):
+    """As before p0013: cleaned again, "до 1?" became "по 1?", and the answer to cleanup's
+    question on "1?" still applies. Only answers to shaky and symbol questions keep their
+    page."""
+    from lectern.modules.ocr.clean import CleanBlock, CleanDoubt, CleanedPage
+
+    project, db, sid = _cleaned_session(store, tmp_path)
+    ocr_store.redo_document(project.root, db, sid, owner_id=LOCAL_USER.id)
+    ocr_store.decide(project.root, db, sid, "d1.1", value="15", action="accept",
+                     user_id=LOCAL_USER.id)  # fmt: skip
+    assert [d.page_fingerprint for d in ocr_store.decisions(db, sid)] == [None]
+    (page,) = ocr_store.pages(db, sid)
+    cleaned = CleanedPage(
+        blocks=[CleanBlock(type="paragraph", text="Оплата по 1? числа.")],
+        doubts=[CleanDoubt(block=0, raw="1?", candidates=["1?", "15"])],
+    )
+    ocr_store.save_cleanup(project.root, db, ocr_store._ocr(db, sid), page.id, cleaned)
+    ocr, unplaced = ocr_store.redo_document(project.root, db, sid, owner_id=LOCAL_USER.id)
+    assert unplaced == [] and _values(project, ocr) == {"d1.1": "15"}
+
+
+def test_an_answer_to_a_shaky_question_keeps_its_pages_fingerprint(store, tmp_path):
+    """So that, assembled again, it applies only to that page unchanged (review.match_decisions)."""
+    from lectern.modules.ocr.clean import CleanBlock, CleanedPage
+
+    project, db, sid = _cleaned_session(store, tmp_path)
+    (page,) = ocr_store.pages(db, sid)
+    ocr = ocr_store._ocr(db, sid)
+    tokens = [("Оплата", -0.01), (" до", -1.2), (" числа.", -0.01)]
+    reading = replace(_reading("Оплата до числа."), tokens=tokens)
+    ocr_store.save_reading(project.root, db, ocr, page.id, model_id="m", reading=reading)
+    cleaned = CleanedPage(blocks=[CleanBlock(type="paragraph", text="Оплата до числа.")])
+    ocr_store.save_cleanup(project.root, db, ocr, page.id, cleaned)
+    ocr_store.redo_document(project.root, db, sid, owner_id=LOCAL_USER.id)
+    ocr_store.decide(project.root, db, sid, "d1.1", value="по", action="edit",
+                     user_id=LOCAL_USER.id)  # fmt: skip
+    from lectern.modules.ocr.review import page_fingerprint
+
+    ocr = ocr_store._ocr(db, sid)
+    fingerprint = page_fingerprint(ocr_store.load_document(project.root, ocr), 1)
+    assert [d.page_fingerprint for d in ocr_store.decisions(db, sid)] == [fingerprint]
+
+
+def _three_question_session(store, tmp_path, word: str = "до"):  # noqa: ANN001, ANN202
+    """A page with two picture symbols and a shaky word: d1.1, d1.2 and d1.3."""
+
+    project, db, sid = _cleaned_session(store, tmp_path)
+    _clean_again(project, db, sid, word)
+    ocr_store.redo_document(project.root, db, sid, owner_id=LOCAL_USER.id)
+    return project, db, sid
+
+
+def _clean_again(project, db, sid, word: str) -> None:  # noqa: ANN001
+    from lectern.modules.ocr.clean import CleanBlock, CleanedPage
+
+    (page,) = ocr_store.pages(db, sid)
+    ocr = ocr_store._ocr(db, sid)
+    text = f"Оплата {word} 🚗 числа, 🚗 днів."
+    tokens = [(("" if i == 0 else " ") + w, -1.2 if w == word else -0.01)
+              for i, w in enumerate(text.split(" "))]  # fmt: skip
+    reading = replace(_reading(text), tokens=tokens)
+    ocr_store.save_reading(project.root, db, ocr, page.id, model_id="m", reading=reading)
+    cleaned = CleanedPage(blocks=[CleanBlock(type="paragraph", text=text)])
+    ocr_store.save_cleanup(project.root, db, ocr, page.id, cleaned)
+
+
+@pytest.mark.parametrize("order", [("d1.1", "d1.2", "d1.3"), ("d1.3", "d1.1", "d1.2"),
+                                   ("d1.2", "d1.3", "d1.1")])  # fmt: skip
+def test_answering_a_pages_new_questions_in_any_order_unplaces_none(store, tmp_path, order):
+    project, db, sid = _three_question_session(store, tmp_path)
+    for n, doubt_id in enumerate(order, 1):
+        ocr, unplaced = ocr_store.decide(project.root, db, sid, doubt_id, value=f"x{doubt_id}",
+                                         action="edit", user_id=LOCAL_USER.id)  # fmt: skip
+        values = _values(project, ocr)
+        assert unplaced == [] and [values[d] for d in order[:n]] == [f"x{d}" for d in order[:n]]
+
+
+def test_changing_or_taking_back_one_answer_leaves_the_others(store, tmp_path):
+    project, db, sid = _three_question_session(store, tmp_path)
+    for doubt_id in ("d1.1", "d1.2", "d1.3"):
+        ocr_store.decide(project.root, db, sid, doubt_id, value="a", action="edit",
+                         user_id=LOCAL_USER.id)  # fmt: skip
+    ocr, unplaced = ocr_store.decide(project.root, db, sid, "d1.2", value="b", action="edit",
+                                     user_id=LOCAL_USER.id)  # fmt: skip
+    assert unplaced == [] and _values(project, ocr) == {"d1.1": "a", "d1.2": "b", "d1.3": "a"}
+    ocr = ocr_store.reopen(project.root, db, sid, "d1.1")
+    assert _values(project, ocr) == {"d1.1": None, "d1.2": "b", "d1.3": "a"}
+
+
+def test_the_pages_answers_hold_assembled_again_and_are_asked_again_once_it_changed(
+    store, tmp_path
+):
+    project, db, sid = _three_question_session(store, tmp_path)
+    for doubt_id in ("d1.1", "d1.2", "d1.3"):
+        ocr_store.decide(project.root, db, sid, doubt_id, value="a", action="edit",
+                         user_id=LOCAL_USER.id)  # fmt: skip
+    ocr, unplaced = ocr_store.redo_document(project.root, db, sid, owner_id=LOCAL_USER.id)
+    assert unplaced == [] and _values(project, ocr) == {"d1.1": "a", "d1.2": "a", "d1.3": "a"}
+    _clean_again(project, db, sid, "по")
+    ocr, unplaced = ocr_store.redo_document(project.root, db, sid, owner_id=LOCAL_USER.id)
+    assert len(unplaced) == 3 and set(_values(project, ocr).values()) == {None}
+
+
 def test_deciding_a_doubt_the_document_doesnt_have_is_refused(store, tmp_path):
     project, db, sid = _cleaned_session(store, tmp_path)
     ocr_store.redo_document(project.root, db, sid, owner_id=LOCAL_USER.id)
@@ -302,6 +406,15 @@ def test_the_others_on_the_same_text_get_the_answer_in_one_new_version(store, tm
     assert {(d.raw, d.value, d.action, d.page) for d in rows.values()} == {
         ("Розділі", "Розділ", "accept", 1)
     }
+
+
+def test_the_others_answers_to_ordinary_questions_keep_no_place(store, tmp_path):
+    project, db, sid, _ = _repeated_session(store, tmp_path)
+    ocr_store.decide(project.root, db, sid, "d1.1", value="Розділ", action="accept",
+                     user_id=LOCAL_USER.id)  # fmt: skip
+    ocr_store.answer_others(project.root, db, sid, "d1.1", user_id=LOCAL_USER.id)
+    rows = {d.doubt_id: d.page_fingerprint for d in ocr_store.decisions(db, sid)}
+    assert rows == {"d1.1": None, "d1.3": None, "d1.4": None}
 
 
 def test_the_others_dont_take_an_answer_already_given_to_one_of_them(store, tmp_path):

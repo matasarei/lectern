@@ -41,6 +41,9 @@ scan, then choose:
 | **Later** | Tab | come back to it |
 | **Remove** | | the words aren't on the page at all |
 
+A question may have no suggestion: on a smudge, only the scan can say what's there, so choose
+**Edit** or **Keep**.
+
 If the same misreading is in other places, Lectern offers to answer them all the same way. To
 change an answer, choose **Reopen**.
 
@@ -60,9 +63,11 @@ Open the page in the list on the left, then:
 
 ## Good to know
 
-- **Check names, dates and amounts yourself.** Lectern doesn't ask about every mistake. In our
-  own test with a smudged page, "no more than 3 people" became "the more than 3 people", and a
-  company's name was misread, both without a question.
+- **Check names, dates and amounts yourself.** Lectern asks about a word the OCR model wasn't
+  sure of, and about a picture symbol, such as 🚗, read where a smudged word was. But it asks at
+  most three of the less sure words on a page, the least sure first, and a misreading the model
+  was sure of gets no question. When a word was lost altogether, the question is on the word
+  beside it: look at what stands next to it on the scan.
 - **A better scan beats any fix.** 300 dpi, straight, flat, no shadow. Scan a smudged page
   again if you can. A page photographed at an angle is read worse, and its Word copy won't line
   up.
