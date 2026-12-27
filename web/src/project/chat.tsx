@@ -181,8 +181,9 @@ export function ChatTab({
   const error =
     send.error ?? stop.error ?? decide.error ?? stopTool.error ?? attach.error ?? cancel.error;
 
-  // Before the first message: the light, the mark and the line, which go when it is sent.
-  const fresh = chat.data.messages.length === 0 && !live.running;
+  // Before the first message: the light, the mark and the line, which go when it is sent. Not
+  // back once a turn has started here (messageId), even if it ends before its message is in.
+  const fresh = chat.data.messages.length === 0 && !live.running && live.messageId === null;
 
   return (
     <div className="grid h-full max-h-full grid-rows-[minmax(0,1fr)_auto] pb-4">

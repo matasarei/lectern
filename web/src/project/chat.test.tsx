@@ -141,6 +141,18 @@ describe("Chat", () => {
     expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
   });
 
+  it("doesn't bring the empty page back when the first turn ends before its message is stored", async () => {
+    chat = { ...chat, messages: [] }; // the chat as fetched stays empty: the refetch hasn't landed
+    renderChat();
+    await screen.findByTestId("empty-note");
+    await events(
+      { type: "turn", status: "running", message_id: 5, text: "Hi", attachments: [] },
+      { type: "turn", status: "failed" },
+    );
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+    expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
+  });
+
   it("never shows the light or the mark on a chat that has messages", async () => {
     renderChat();
     await screen.findByText("Yes: lease.md.");
