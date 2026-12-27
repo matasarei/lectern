@@ -66,9 +66,10 @@ no Restore button: copy what you need out of there.
   **System** follows the device again. Scanned pages and pictures keep their own colours. A
   soft light lies behind the pages, stronger on an empty chat and when you have only a few
   projects; it goes away when your system asks for more contrast, and when you print. A
-  conversation, the file list, scanned pages and forms lie on a plain sheet or card over it.
-  Page titles, the buttons beside them and an empty chat's line stand on the light itself,
-  and are as readable there.
+  conversation, the file list, scanned pages, forms and the line saying who is signed in lie
+  on a plain sheet or card over it. Some text stands on the light itself, among it page
+  titles, the buttons beside them, an empty page's line and the first run's opening line; it
+  is as readable there.
 - **Give files clear names.** The chat finds them by name: "the March invoice" works better
   with `invoice-march.pdf` than with `scan0042.pdf`.
 

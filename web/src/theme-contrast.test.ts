@@ -153,8 +153,11 @@ describe("the colour table", () => {
     expect(failing).toEqual([]);
   });
 
-  // The strong light of an empty page: only its line (ink) and the mark (accent, 3:1) stand
-  // on it; muted text never does.
+  // The strong light of an empty chat and of Projects with 0 to 4 projects. What stands straight
+  // on it, measured in Chromium from 320×256 to 1280×800 (docs/acceptance/ui-look.md): page
+  // titles, the empty page's line (all ink), and the book (accent; decorative, aria-hidden, held
+  // to 3:1 all the same). Muted text and links there lie on cards: the project list, the account
+  // bar, the message box. A new text on these pages needs a card, or a line here.
   it.each(["light", "dark"] as const)("keeps the empty page's line and mark readable on its light in %s", (theme) => {
     const i = theme === "light" ? 0 : 1;
     const top = css.match(/--open-top:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i)!.slice(1, 3);
@@ -167,6 +170,16 @@ describe("the colour table", () => {
       }
     }
     expect(failing).toEqual([]);
+  });
+
+  // The three parts of the strong light peak in different places; ink must hold even where all
+  // three would lie on top of each other at full strength, brighter than any real point.
+  it.each(["light", "dark"] as const)("keeps ink readable where all of the strong light meets in %s", (theme) => {
+    const i = theme === "light" ? 0 : 1;
+    const top = css.match(/--open-top:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i)!.slice(1, 3);
+    const ground = ["open-main", "open-side", "open-base"].reduce((g, n) => composite(g, light(n)[i]), top[i]);
+    const ratio = contrast(colours.ink[i], ground);
+    expect(ratio, ratio.toFixed(2)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("reads the lights at the strength set in index.css", () => {

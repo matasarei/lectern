@@ -210,6 +210,15 @@ describe("The account line", () => {
     expect(container.textContent).toBe("");
   });
 
+  it("lies on a card of its own, so its grey text and links never stand on the page's light", () => {
+    setSession({ accounts: true, user: OLENA });
+    show(<AccountBar />);
+    const bar = screen.getByTestId("account-bar");
+    expect(bar.className).toContain("card");
+    expect(within(bar).getByText(/Signed in as olena/)).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+
   it("names who is signed in, and signs them out", async () => {
     setSession({ accounts: true, user: OLENA });
     setToken("t1");

@@ -14,7 +14,7 @@ no sandbox container and none of the developer's own data were used.
 | Browser | How | What was looked at |
 |---|---|---|
 | Chromium (Playwright 1.60, build 1223) | driven, 1280 and 390 px wide, light and dark | every screen below |
-| WebKit (Playwright's build 2311, already on the machine) | driven, 1280 px, dark | Projects, a chat, the OCR questions: alike, the light renders smoothly (steps of 3/255 at most) |
+| WebKit (Playwright's build 2311, already on the machine) | driven, 1280 px, light and dark, on the finished branch (with the sheet) | Projects, files, a chat, the OCR questions: alike. The sheet checks below hold there too. (An earlier look, before the sheet, was dark only.) |
 | Safari, Firefox | not checked | Safari needs a setting changed to be driven; Firefox is not installed |
 
 ## Screens
@@ -41,6 +41,7 @@ Languages, the password page, the sign-in page and its error, Users, and first r
 | A turn that ends at once | The empty page does not come back (watched for every change of the page, a failing first turn and a normal one) |
 | Long code in a narrow window | The code block scrolls in itself; the reply's text wraps inside the window |
 | Dropping files on the Files tab | Taken in the card, on its edge and in the margin round it, at 1280 and 390 px; the page stays where it is |
+| What stands straight on the strong light | Projects with 0, 1 and 3 projects, signed in and with this computer's link, and an empty chat; at 320×256 (also scrolled to the bottom), 390×800 and 1280×800; light and dark. Only page titles, the empty page's line (ink) and the book (accent) stand on it; the account line and every muted text lie on cards. Under each, where it is: ink 4.94 or more, the book 3.31 or more (dark; light is higher). Against the brightest point anywhere in the window: ink 4.61, the book 2.96 (decorative, hidden from screen readers) |
 | More contrast, the system's own colours, printing | The light, shadows and glow are off (CSS rules, tested in `web/src/theme-contrast.test.ts`) |
 
 Not covered: Windows and Linux browsers, a high-contrast or forced-colours mode seen on screen

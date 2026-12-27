@@ -2,7 +2,7 @@
 
 /* Every colour of the interface, light then dark, in one place. Which of the two shows follows
    `color-scheme` below. Page images and exported files keep their own colours.
-   theme-contrast.test.ts checks every text pair here against WCAG AA in both. */
+   theme-contrast.test.ts checks the text pairs in use against WCAG AA in both. */
 @theme {
   --color-ink: light-dark(#18201d, #e4e9e6);
   --color-paper: light-dark(#f6f8f7, #141816);

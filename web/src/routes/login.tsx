@@ -123,7 +123,9 @@ export function AccountBar() {
   );
   return (
     <div className="grid gap-2">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+      {/* On a card of its own: on Projects it can lie over the strong light of a page with few
+          projects, where muted text and links would not keep AA */}
+      <p className="flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-1 card px-4 py-2 text-sm text-muted" data-testid="account-bar">
         {login === null ? (
           // The computer's own link: no account behind it, so nothing to sign out of.
           <>
