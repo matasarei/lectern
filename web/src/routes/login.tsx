@@ -31,7 +31,7 @@ export function SignedIn({ children }: { children: ReactNode }) {
         <h1 className="text-2xl font-semibold">{t("app.name")}</h1>
         {/* Until the server has said whether people sign in here, the link may not be what
             is missing: someone who would sign in has none to open. */}
-        <p className="mt-3 text-muted">{t(answered ? "errors.noToken" : "common.loadFailed")}</p>
+        <p className="mt-4 card p-5 text-muted">{t(answered ? "errors.noToken" : "common.loadFailed")}</p>
       </main>
     );
   }
@@ -56,7 +56,7 @@ function SignInPage() {
     <main className="mx-auto grid max-w-sm gap-5 px-4 py-16">
       <h1 className="text-2xl font-semibold">{t("signIn.title")}</h1>
       <form
-        className="grid gap-3"
+        className="grid gap-3 card p-5"
         onSubmit={(event) => {
           event.preventDefault();
           if (login && password) signIn.mutate();
@@ -90,8 +90,8 @@ function SignInPage() {
         <button className="btn-primary w-fit" disabled={signIn.isPending}>
           {t("signIn.submit")}
         </button>
+        <p className="border-t border-line pt-3 text-sm text-muted">{t("signIn.noSignUp")}</p>
       </form>
-      <p className="text-sm text-muted">{t("signIn.noSignUp")}</p>
     </main>
   );
 }
@@ -185,7 +185,7 @@ export function PasswordPage() {
         <h1 className="text-2xl font-semibold">{t("account.passwordTitle")}</h1>
       </header>
       <form
-        className="grid gap-3"
+        className="grid gap-3 card p-5"
         onSubmit={(event) => {
           event.preventDefault();
           change.reset();

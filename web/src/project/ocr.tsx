@@ -91,7 +91,7 @@ export function OcrTab({
         onQuestions={toFirstQuestion}
       />
       {session.data.pages.length === 0 ? (
-        <p className="p-4 text-muted">{t("ocr.noPagesYet")}</p>
+        <p className="m-4 h-fit card p-4 text-muted">{t("ocr.noPagesYet")}</p>
       ) : (
         <div className="grid min-h-0 grid-cols-[6.5rem_minmax(0,1fr)] md:grid-cols-[16rem_minmax(0,1fr)]">
           <PageList pages={session.data.pages} selected={page?.number} onSelect={setSelected} />
@@ -238,7 +238,7 @@ function PageList({
 }) {
   const { t } = useTranslation();
   return (
-    <ul className="overflow-y-auto border-r border-line" aria-label={t("ocr.pages")}>
+    <ul className="overflow-y-auto border-r border-line bg-surface" aria-label={t("ocr.pages")}>
       {pages.map((page) => (
         <li key={page.number}>
           <button
@@ -298,7 +298,7 @@ function PageView({
   }
   return (
     <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] gap-3 overflow-y-auto p-3 md:p-4">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2 card px-3 py-2 text-sm">
         <span className="font-semibold">{t("ocr.pageTitle", { number: page.number })}</span>
         {page.model_id && (
           <span className="text-muted">
@@ -357,7 +357,7 @@ function PageText({ base, page, raw }: { base: string; page: OcrPage; raw: boole
     return <ErrorNote message={text.error instanceof ApiError ? text.error.detail : t("common.loadFailed")} />;
   }
   if (!text.data) return <p className="text-muted">{t("common.loading")}</p>;
-  if (text.data.text === null) return <p className="text-muted">{t("ocr.notReadYet")}</p>;
+  if (text.data.text === null) return <p className="h-fit card p-4 text-muted">{t("ocr.notReadYet")}</p>;
   return (
     <div className="grid content-start gap-2">
       {!raw && page.clean_status === "failed" && (

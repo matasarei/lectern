@@ -29,6 +29,7 @@
   --color-role-voice: #0084d1;
   --color-role-layout: #5ea500;
   --color-raised: light-dark(#ffffff, #262e2b); /* a surface that lies above the others */
+  --color-sheet: light-dark(#fdfefd, #1a201e); /* what a conversation lies on */
   /* The utilities for the depth tokens (shadow-rest and so on); the values are in :root below.
      Each points to a var(): Tailwind copies a plain value into the utility, and a media query
      could then not change it. */
@@ -104,6 +105,7 @@
     --edge: light-dark(rgb(255 255 255 / 0), rgb(214 255 240 / calc(0.055 * var(--depth))));
     --lift-rest: inset 0 1px 0 var(--edge), 0 1px 2px var(--shade-near), 0 4px 12px -4px var(--shade-far);
     --lift-bar: 0 1px 2px var(--shade-near), 0 6px 16px -8px var(--shade-far);
+    --lift-sheet: 0 0 0 1px var(--color-line), 0 0 28px -4px var(--shade-far);
     --lift-raised: inset 0 1px 0 var(--edge), 0 1px 3px var(--shade-near), 0 10px 28px -8px var(--shade-deep);
     --lift-floating: inset 0 1px 0 var(--edge), 0 2px 6px var(--shade-near), 0 14px 36px -8px var(--shade-deep);
     --lift-dialog: inset 0 1px 0 var(--edge), 0 4px 12px var(--shade-near), 0 28px 72px -12px var(--shade-deep);
@@ -219,6 +221,18 @@
   /* A card: settings, a file's details, a dialog (with shadow-raised). */
   .card {
     @apply rounded-xl border border-line bg-surface shadow-rest;
+  }
+
+  /* What a conversation lies on: one sheet from the tabs to the bottom of the window, a little
+     wider than the text. It is behind the transcript, not in it, so it stays still while that
+     scrolls or a reply grows. In a narrow window it is the whole page. */
+  .chat-sheet {
+    @apply pointer-events-none absolute inset-y-0 left-1/2 w-full max-w-[52rem] -translate-x-1/2 bg-sheet opacity-0 motion-safe:transition-opacity motion-safe:duration-[600ms];
+    z-index: -1;
+    box-shadow: var(--lift-sheet);
+  }
+  .chat-sheet[data-on] {
+    @apply opacity-100;
   }
 
   /* The message box: it lifts off the page, and glows while it has the focus. */

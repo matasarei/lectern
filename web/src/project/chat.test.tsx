@@ -141,16 +141,30 @@ describe("Chat", () => {
     expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
   });
 
-  it("doesn't bring the empty page back when the first turn ends before its message is stored", async () => {
-    chat = { ...chat, messages: [] }; // the chat as fetched stays empty: the refetch hasn't landed
+  it("lies on a sheet from the first message on, and does not blink back to the empty page", async () => {
+    chat = { ...chat, messages: [] }; // the chat as fetched stays empty: no refetch lands here
     renderChat();
-    await screen.findByTestId("empty-note");
+    expect(await screen.findByTestId("empty-note")).toBeTruthy();
+    const sheet = screen.getByTestId("chat-sheet");
+    const light = screen.getByTestId("open-light");
+    expect(sheet.dataset.on).toBeUndefined();
+    expect(sheet.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByTestId("transcript").contains(sheet)).toBe(false); // it must not scroll
+
+    await events({ type: "turn", status: "running", message_id: 5, text: "Hi", attachments: [] });
+    expect(sheet.dataset.on).toBe("true");
+    expect(light.dataset.on).toBeUndefined();
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+
+    // Over at once (it failed), and the transcript not read again: it still has no message
     await events(
       { type: "turn", status: "running", message_id: 5, text: "Hi", attachments: [] },
       { type: "turn", status: "failed" },
     );
+    expect(screen.getByTestId("chat-sheet")).toBe(sheet);
+    expect(sheet.dataset.on).toBe("true");
+    expect(light.dataset.on).toBeUndefined();
     expect(screen.queryByTestId("empty-note")).toBeNull();
-    expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
   });
 
   it("never shows the light or the mark on a chat that has messages", async () => {
@@ -158,6 +172,8 @@ describe("Chat", () => {
     await screen.findByText("Yes: lease.md.");
     expect(screen.queryByTestId("empty-note")).toBeNull();
     expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
+    // The sheet is there from the first frame: nothing fades in on an opened chat
+    expect(screen.getByTestId("chat-sheet").dataset.on).toBe("true");
   });
 
   it("shows the transcript with tool calls as collapsible lines", async () => {

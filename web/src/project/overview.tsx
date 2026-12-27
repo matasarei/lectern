@@ -106,9 +106,11 @@ export function Overview({
   ].sort((a, b) => b.modified.localeCompare(a.modified));
   const error = importFiles.error ?? newChat.error;
 
+  // Files are dropped anywhere in the tab, the margin round the card too: a drop outside a
+  // handler would have the browser open the file in place of Lectern.
   return (
     <div
-      className={`grid gap-4 p-4 ${dragging ? "outline-2 outline-dashed outline-accent" : ""}`}
+      className="min-h-full p-4"
       data-testid="overview"
       onDragOver={(e) => {
         e.preventDefault();
@@ -122,68 +124,73 @@ export function Overview({
         if (files.length) importFiles.mutate(files);
       }}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="group" className="flex gap-1">
-          {FILTERS.map((f) => (
-            <button
-              key={f}
-              aria-pressed={filter === f}
-              className={`rounded-full px-3 py-1.5 text-sm transition-colors ${
-                filter === f ? "bg-accent-soft font-semibold text-accent shadow-rest" : "text-muted hover:bg-hover hover:text-ink"
-              }`}
-              onClick={() => setFilter(f)}
-            >
-              {t("overview.filterCount", { label: t(`overview.filters.${f}`), count: counts[f] })}
-            </button>
-          ))}
+      <div
+        className={`grid gap-4 card p-4 ${dragging ? "outline-2 outline-dashed outline-accent" : ""}`}
+        data-testid="files-card"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" className="flex gap-1">
+            {FILTERS.map((f) => (
+              <button
+                key={f}
+                aria-pressed={filter === f}
+                className={`rounded-full px-3 py-1.5 text-sm transition-colors ${
+                  filter === f ? "bg-accent-soft font-semibold text-accent" : "text-muted hover:bg-hover hover:text-ink"
+                }`}
+                onClick={() => setFilter(f)}
+              >
+                {t("overview.filterCount", { label: t(`overview.filters.${f}`), count: counts[f] })}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            aria-label={t("overview.searchLabel")}
+            placeholder={t("overview.search")}
+            className="input min-w-48 flex-1 py-2 text-sm"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button className="btn-secondary" onClick={() => picker.current?.click()}>
+            {t("overview.import")}
+          </button>
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            data-testid="file-picker"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              if (files.length) importFiles.mutate(files);
+              e.target.value = "";
+            }}
+          />
+          <button className="btn-primary" disabled={newChat.isPending} onClick={() => newChat.mutate()}>
+            {t("overview.newChat")}
+          </button>
         </div>
-        <input
-          type="search"
-          aria-label={t("overview.searchLabel")}
-          placeholder={t("overview.search")}
-          className="input min-w-48 flex-1 py-2 text-sm"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <button className="btn-secondary" onClick={() => picker.current?.click()}>
-          {t("overview.import")}
-        </button>
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          data-testid="file-picker"
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            if (files.length) importFiles.mutate(files);
-            e.target.value = "";
-          }}
-        />
-        <button className="btn-primary" disabled={newChat.isPending} onClick={() => newChat.mutate()}>
-          {t("overview.newChat")}
-        </button>
-      </div>
 
-      {error && (
-        <ErrorNote message={error instanceof ApiError ? error.detail : t("common.loadFailed")} />
-      )}
-      {importFiles.isPending && (
-        <p className="text-sm text-muted" role="status">
-          {t("overview.importing")}
+        {error && (
+          <ErrorNote message={error instanceof ApiError ? error.detail : t("common.loadFailed")} />
+        )}
+        {importFiles.isPending && (
+          <p className="text-sm text-muted" role="status">
+            {t("overview.importing")}
+          </p>
+        )}
+
+        {query.trim().length > 1 ? (
+          <SearchResults hits={search.data} onOpen={onOpen} />
+        ) : (
+          <ItemsTable projectId={projectId} rows={shown} onOpen={onOpen} />
+        )}
+
+        <p className="flex justify-between text-xs text-muted">
+          <span>{t("overview.dropHint")}</span>
+          <span>{t("overview.sorted")}</span>
         </p>
-      )}
-
-      {query.trim().length > 1 ? (
-        <SearchResults hits={search.data} onOpen={onOpen} />
-      ) : (
-        <ItemsTable projectId={projectId} rows={shown} onOpen={onOpen} />
-      )}
-
-      <p className="flex justify-between text-xs text-muted">
-        <span>{t("overview.dropHint")}</span>
-        <span>{t("overview.sorted")}</span>
-      </p>
+      </div>
     </div>
   );
 }
@@ -201,7 +208,7 @@ function ItemsTable({
   const [open, setOpen] = useState<Set<string>>(new Set());
   if (rows.length === 0) return <p className="text-sm text-muted">{t("overview.empty")}</p>;
   return (
-    <div className="card overflow-x-auto">
+    <div className="-mx-4 overflow-x-auto border-y border-line">
       <table className="w-full min-w-[44rem] text-left text-sm [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_.nested]:pl-9!">
         <thead className="text-xs text-muted">
           <tr>
@@ -400,7 +407,7 @@ function SearchResults({ hits, onOpen }: { hits: SearchHit[] | undefined; onOpen
       {hits.map((hit) => (
         <li key={`${hit.artifact_id}${hit.ref}`}>
           <button
-            className="w-full card px-4 py-3 text-left text-sm hover:bg-hover"
+            className="w-full rounded-lg border border-line px-4 py-3 text-left text-sm hover:bg-hover"
             onClick={() => onOpen({ kind: "artifact", id: hit.artifact_id })}
           >
             <span className="font-medium">{hit.name}</span>{" "}

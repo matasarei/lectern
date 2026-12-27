@@ -22,7 +22,7 @@ export function UsersPage() {
   if (!admin) {
     return (
       <Page>
-        <p>{t("users.adminOnly")}</p>
+        <p className="card p-5">{t("users.adminOnly")}</p>
       </Page>
     );
   }
@@ -30,7 +30,7 @@ export function UsersPage() {
   if (!session.accounts) {
     return (
       <Page>
-        <p>{t("users.notSetUp")}</p>
+        <p className="card p-5">{t("users.notSetUp")}</p>
       </Page>
     );
   }

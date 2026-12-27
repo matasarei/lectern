@@ -85,6 +85,7 @@ export function ChatTab({
   // The transcript follows what's added to it, unless the person has scrolled up to read.
   const { ref: stickToBottom, follow: followTranscript } = useStickToBottom<HTMLDivElement>();
 
+  const [started, setStarted] = useState(false);
   const [text, setText] = useState("");
   const [attached, setAttached] = useState<Artifact[]>([]);
   // The Image toggle: the next message asks for a picture, in this shape. It goes off once
@@ -181,14 +182,21 @@ export function ChatTab({
   const error =
     send.error ?? stop.error ?? decide.error ?? stopTool.error ?? attach.error ?? cancel.error;
 
-  // Before the first message: the light, the mark and the line, which go when it is sent. Not
-  // back once a turn has started here (messageId), even if it ends before its message is in.
-  const fresh = chat.data.messages.length === 0 && !live.running && live.messageId === null;
+  // Before the first message: the light, the mark and the line. They go when it is sent, and the
+  // sheet comes. That stays so: for a moment between a turn's events and the reloaded
+  // transcript (a turn that ends at once, a stream that reconnects) neither says that the chat
+  // has begun, and the page must not blink back. ChatTab is keyed by the session.
+  const begun = chat.data.messages.length > 0 || live.running;
+  if (begun && !started) setStarted(true);
+  const fresh = !begun && !started;
 
   return (
-    <div className="grid h-full max-h-full grid-rows-[minmax(0,1fr)_auto] pb-4">
+    // relative, and no z-index here or above: the sheet (z-index -1) lies over the light and under the text
+    <div className="relative grid h-full max-h-full grid-rows-[minmax(0,1fr)_auto] pb-4">
       {/* Outside the transcript, whose fading end would cut the light off. */}
       <OpenLight on={fresh} />
+      {/* After the light, so that it lies on top of it; outside the transcript, so it never scrolls */}
+      <div className="chat-sheet" data-on={!fresh || undefined} aria-hidden data-testid="chat-sheet" />
       <div
         ref={stickToBottom}
         className="fade-end overflow-y-auto"
@@ -196,7 +204,7 @@ export function ChatTab({
       >
         {/* The column of text; the box around it scrolls, so its scrollbar is at the window's
             edge and the wheel works anywhere in the tab. */}
-        <div className={`mx-auto grid max-w-3xl gap-5 px-4 py-5 ${fresh ? "min-h-full content-center" : "content-start"}`}>
+        <div className={`mx-auto grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-5 px-4 py-5 ${fresh ? "min-h-full content-center" : "content-start"}`}>
           {fresh && <EmptyNote large>{t("chat.empty")}</EmptyNote>}
           <Transcript
             projectId={projectId}
@@ -494,7 +502,7 @@ function reading(group: Group, readAfter: number | null): { markdown: string; au
 function Reply({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="grid w-full min-w-0 gap-2"
+      className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
       data-testid="reply"
     >
       {children}
@@ -557,7 +565,7 @@ function Transcript({
   return (
     <>
       {groups.map((group) => (
-        <div key={group.messages[0].id} className="grid gap-2">
+        <div key={group.messages[0].id} className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {summarised > 0 && group.start === summarised && (
             <p className="border-y border-dashed border-line py-1 text-center text-xs text-muted" role="note">
               {t("chat.summarised", { count: summarised })}

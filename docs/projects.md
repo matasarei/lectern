@@ -65,7 +65,9 @@ no Restore button: copy what you need out of there.
   browser, open **Models & memory** and pick **Light** or **Dark** under **Appearance**;
   **System** follows the device again. Scanned pages and pictures keep their own colours. A
   soft light lies behind the pages, stronger on an empty chat and when you have only a few
-  projects; it goes away when your system asks for more contrast, and when you print.
+  projects; it goes away when your system asks for more contrast, and when you print. A
+  conversation, the file list, scanned pages and forms lie on a plain sheet or card over it,
+  so text never stands on the light.
 - **Give files clear names.** The chat finds them by name: "the March invoice" works better
   with `invoice-march.pdf` than with `scan0042.pdf`.
 

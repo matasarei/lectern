@@ -50,6 +50,14 @@ const TEXT: [string, string][] = [
   ["danger", "surface"],
   ["danger", "paper"],
   ["danger", "danger-soft"],
+  // The sheet a conversation lies on, and the message box raised above it
+  ["ink", "sheet"],
+  ["muted", "sheet"],
+  ["accent", "sheet"],
+  ["danger", "sheet"],
+  ["ink", "raised"],
+  ["muted", "raised"],
+  ["accent", "raised"],
 ];
 // Edges and marks that must be seen, not read: 3:1 (WCAG 1.4.11). `line` is decorative and
 // below it on purpose.
@@ -59,6 +67,9 @@ const NON_TEXT: [string, string][] = [
   ["field", "surface"],
   ["field", "paper"],
   ["doubt", "surface"],
+  ["field", "sheet"],
+  ["accent", "sheet"],
+  ["accent", "raised"],
 ];
 
 /** A light of the page (index.css :root) as [light, dark] rgba at its set strength: the

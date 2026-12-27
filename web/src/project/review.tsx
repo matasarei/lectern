@@ -223,7 +223,7 @@ export function ReviewPage({
       {doc.unplaced
         .filter((u) => u.page === page)
         .map((u) => (
-          <p key={u.doubt_id} className="text-xs text-muted" data-testid="unplaced">
+          <p key={u.doubt_id} className="card px-3 py-2 text-xs text-muted" data-testid="unplaced">
             {u.action === "remove"
               ? t("review.unplacedRemoval", { raw: u.raw })
               : t("review.unplaced", { raw: u.raw, value: u.value })}
