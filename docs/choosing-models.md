@@ -4,7 +4,7 @@ Lectern uses a different model for each job, and picks them to suit your compute
 it at that. **Models & memory**, at the top right of any project, is where you see them and
 change them.
 
-![Models & memory: the computer, the memory in use, and the model for each
+![Models & memory: light or dark, the computer, the memory in use, and the model for each
 job](assets/screenshots/choosing-models.png)
 
 ## Which model does what

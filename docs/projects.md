@@ -63,7 +63,9 @@ no Restore button: copy what you need out of there.
   with **Import files…** rather than copying them into the folder, so Lectern knows about them.
 - **Light or dark.** Lectern follows your device's light or dark mode. To choose one for this
   browser, open **Models & memory** and pick **Light** or **Dark** under **Appearance**;
-  **System** follows the device again. Scanned pages and pictures keep their own colours.
+  **System** follows the device again. Scanned pages and pictures keep their own colours. A
+  soft light lies behind the pages, stronger on an empty chat and when you have only a few
+  projects; it goes away when your system asks for more contrast, and when you print.
 - **Give files clear names.** The chat finds them by name: "the March invoice" works better
   with `invoice-march.pdf` than with `scan0042.pdf`.
 
