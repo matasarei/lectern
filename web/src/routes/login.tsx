@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError, apiPost, getToken, setToken } from "../api/client";
+import { BackLink } from "../back-link";
 import {
   signedIn,
   signedOut,
@@ -14,7 +15,7 @@ import {
 } from "../api/session";
 import { ErrorNote } from "../components";
 
-const FIELD = "rounded-md border border-line bg-surface px-3 py-1.5";
+const FIELD = "input";
 
 /** The page, for whoever may see it. Where people sign in, that is someone signed in, and
  * anybody else gets the form in its place (at the same address, so signing in shows what
@@ -30,7 +31,7 @@ export function SignedIn({ children }: { children: ReactNode }) {
         <h1 className="text-2xl font-semibold">{t("app.name")}</h1>
         {/* Until the server has said whether people sign in here, the link may not be what
             is missing: someone who would sign in has none to open. */}
-        <p className="mt-3 text-muted">{t(answered ? "errors.noToken" : "common.loadFailed")}</p>
+        <p className="mt-4 card p-5 text-muted">{t(answered ? "errors.noToken" : "common.loadFailed")}</p>
       </main>
     );
   }
@@ -55,7 +56,7 @@ function SignInPage() {
     <main className="mx-auto grid max-w-sm gap-5 px-4 py-16">
       <h1 className="text-2xl font-semibold">{t("signIn.title")}</h1>
       <form
-        className="grid gap-3"
+        className="grid gap-3 card p-5"
         onSubmit={(event) => {
           event.preventDefault();
           if (login && password) signIn.mutate();
@@ -89,8 +90,8 @@ function SignInPage() {
         <button className="btn-primary w-fit" disabled={signIn.isPending}>
           {t("signIn.submit")}
         </button>
+        <p className="border-t border-line pt-3 text-sm text-muted">{t("signIn.noSignUp")}</p>
       </form>
-      <p className="text-sm text-muted">{t("signIn.noSignUp")}</p>
     </main>
   );
 }
@@ -122,7 +123,9 @@ export function AccountBar() {
   );
   return (
     <div className="grid gap-2">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+      {/* On a card of its own: on Projects it can lie over the strong light of a page with few
+          projects, where muted text and links would not keep AA */}
+      <p className="flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-1 card px-4 py-2 text-sm text-muted" data-testid="account-bar">
         {login === null ? (
           // The computer's own link: no account behind it, so nothing to sign out of.
           <>
@@ -180,13 +183,11 @@ export function PasswordPage() {
   return (
     <main className="mx-auto grid max-w-sm gap-5 px-4 py-12">
       <header className="grid gap-2">
-        <Link to="/projects" className="link-back">
-          {t("project.back")}
-        </Link>
+        <BackLink to="/projects">{t("project.back")}</BackLink>
         <h1 className="text-2xl font-semibold">{t("account.passwordTitle")}</h1>
       </header>
       <form
-        className="grid gap-3"
+        className="grid gap-3 card p-5"
         onSubmit={(event) => {
           event.preventDefault();
           change.reset();

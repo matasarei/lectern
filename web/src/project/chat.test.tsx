@@ -125,6 +125,57 @@ async function events(...list: object[]) {
 }
 
 describe("Chat", () => {
+  it("greets an empty chat with the light, the mark and its line, until the first message", async () => {
+    chat = { ...chat, messages: [] };
+    renderChat();
+    const note = await screen.findByTestId("empty-note");
+    expect(within(note).getByText("What are we working on?").tagName).toBe("P");
+    expect(screen.getByTestId("open-light").dataset.on).toBe("true");
+
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "What is the rent?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await events({ type: "turn", status: "running", message_id: 5, text: "What is the rent?", attachments: [] });
+
+    // The mark and the line go at once; the light stays mounted, off, so it fades
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+    expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
+  });
+
+  it("lies on a sheet from the first message on, and does not blink back to the empty page", async () => {
+    chat = { ...chat, messages: [] }; // the chat as fetched stays empty: no refetch lands here
+    renderChat();
+    expect(await screen.findByTestId("empty-note")).toBeTruthy();
+    const sheet = screen.getByTestId("chat-sheet");
+    const light = screen.getByTestId("open-light");
+    expect(sheet.dataset.on).toBeUndefined();
+    expect(sheet.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByTestId("transcript").contains(sheet)).toBe(false); // it must not scroll
+
+    await events({ type: "turn", status: "running", message_id: 5, text: "Hi", attachments: [] });
+    expect(sheet.dataset.on).toBe("true");
+    expect(light.dataset.on).toBeUndefined();
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+
+    // Over at once (it failed), and the transcript not read again: it still has no message
+    await events(
+      { type: "turn", status: "running", message_id: 5, text: "Hi", attachments: [] },
+      { type: "turn", status: "failed" },
+    );
+    expect(screen.getByTestId("chat-sheet")).toBe(sheet);
+    expect(sheet.dataset.on).toBe("true");
+    expect(light.dataset.on).toBeUndefined();
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+  });
+
+  it("never shows the light or the mark on a chat that has messages", async () => {
+    renderChat();
+    await screen.findByText("Yes: lease.md.");
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+    expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
+    // The sheet is there from the first frame: nothing fades in on an opened chat
+    expect(screen.getByTestId("chat-sheet").dataset.on).toBe("true");
+  });
+
   it("shows the transcript with tool calls as collapsible lines", async () => {
     renderChat();
     expect(await screen.findByText("Yes: lease.md.")).toBeTruthy();
@@ -946,6 +997,9 @@ describe("Pinned items, the summary and the context", () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     expect(screen.getByRole("status").textContent).toBe("Working…");
+    // A sign of life beside the words, for the eye only: its name is still just the words
+    const spinner = screen.getByRole("status").querySelector(".spinner");
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
   });
 });
 

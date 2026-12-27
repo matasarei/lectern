@@ -145,6 +145,18 @@ describe("Overview", () => {
     expect(puts[0].init?.body).toBe(files[0]);
   });
 
+  it("lies on one card with the table inside it, and takes a drop in the margin round it", async () => {
+    renderOverview();
+    const card = await screen.findByTestId("files-card");
+    expect(card.className).toContain("card");
+    expect(card.contains(screen.getByRole("table"))).toBe(true);
+    expect(card.querySelectorAll(".card")).toHaveLength(0); // no box in a box
+    // The drop area is the whole tab, the card inside it
+    expect(screen.getByTestId("overview").contains(card)).toBe(true);
+    fireEvent.drop(screen.getByTestId("overview"), { dataTransfer: { files: [new File(["a"], "a.md")] } });
+    await waitFor(() => expect(requests.filter((r) => r.init?.method === "PUT")).toHaveLength(1));
+  });
+
   it("starts a new chat and opens it", async () => {
     const opened: Tab[] = [];
     renderOverview((tab) => opened.push(tab));

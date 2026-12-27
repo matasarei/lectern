@@ -1,7 +1,7 @@
 import "../i18n";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -145,6 +145,13 @@ describe("The sign-in form", () => {
     expect(router.invalidate).toHaveBeenCalled(); // "/" then goes where it leads
   });
 
+  it("keeps the sentence about signing up inside the form's card, under the button", () => {
+    show(<SignedIn>the page</SignedIn>);
+    const form = screen.getByRole("button", { name: "Sign in" }).closest("form")!;
+    expect(form.className).toContain("card");
+    expect(within(form).getByText(/There is no sign-up here/)).toBeTruthy();
+  });
+
   it("says what the server said about a wrong password, and keeps the name", async () => {
     answers["POST /api/login"] = [401, WRONG];
     show(<SignedIn>the page</SignedIn>);
@@ -201,6 +208,15 @@ describe("The account line", () => {
     const { container } = show(<AccountBar />);
 
     expect(container.textContent).toBe("");
+  });
+
+  it("lies on a card of its own, so its grey text and links never stand on the page's light", () => {
+    setSession({ accounts: true, user: OLENA });
+    show(<AccountBar />);
+    const bar = screen.getByTestId("account-bar");
+    expect(bar.className).toContain("card");
+    expect(within(bar).getByText(/Signed in as olena/)).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 
   it("names who is signed in, and signs them out", async () => {

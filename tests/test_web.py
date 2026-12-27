@@ -60,3 +60,14 @@ def test_missing_build_explains_itself(paths, tmp_path):
     response = client.get("/")
     assert response.status_code == 503
     assert "npm --prefix web run build" in response.text
+
+
+def test_the_theme_script_is_served_as_javascript(paths, dist):
+    # web/public/theme.js, which index.html loads before the first paint: the CSP allows it
+    # only as a file from Lectern's own address, and a browser runs it only as JavaScript.
+    (dist / "theme.js").write_text("document.documentElement.dataset.theme = 'dark';")
+    client = TestClient(create_app(paths, web_dist=dist), base_url=BASE)
+    response = client.get("/theme.js")
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
+    assert "dataset.theme" in response.text

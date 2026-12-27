@@ -56,8 +56,8 @@ function CodeBlock({ code, language }: { code: string; language: string | null }
     timer.current = setTimeout(() => setCopied(null), COPIED_MS);
   };
   return (
-    <div className="my-2 overflow-hidden rounded-md border border-line bg-paper">
-      <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-xs text-muted">
+    <div className="my-2 overflow-hidden rounded-xl border border-line bg-sunken">
+      <div className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-xs text-muted">
         {language && <span>{language}</span>}
         <button className="ml-auto hover:text-ink" onClick={() => void copy()}>
           {copied === "copied"
@@ -67,7 +67,7 @@ function CodeBlock({ code, language }: { code: string; language: string | null }
               : t("markdown.copy")}
         </button>
       </div>
-      <pre className="overflow-x-auto px-3 py-2 font-mono text-xs leading-relaxed">
+      <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[0.8125rem] leading-relaxed">
         <code>{code}</code>
       </pre>
     </div>
@@ -83,7 +83,7 @@ const components: Components = {
     return <CodeBlock code={textOf(code).replace(/\n$/, "")} language={language ?? null} />;
   },
   code: ({ children }) => (
-    <code className="rounded bg-paper px-1 py-0.5 font-mono text-[0.85em]">{children}</code>
+    <code className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[0.85em]">{children}</code>
   ),
   a: ({ href, children }) =>
     href ? (
@@ -108,18 +108,18 @@ const components: Components = {
     <blockquote className="my-2 border-l-2 border-line pl-3 text-muted">{children}</blockquote>
   ),
   table: ({ children }) => (
-    <div className="my-2 overflow-x-auto">
+    <div className="my-3 w-fit max-w-full overflow-x-auto rounded-lg border border-line [&_tr:last-child>td]:border-b-0">
       <table className="border-collapse text-left">{children}</table>
     </div>
   ),
   // style carries the column's alignment from the table's |:--|--:| row
   th: ({ children, style }) => (
-    <th style={style} className="border border-line bg-paper px-2 py-1 font-semibold">
+    <th style={style} className="border-b border-line bg-sunken px-3 py-1.5 font-semibold">
       {children}
     </th>
   ),
   td: ({ children, style }) => (
-    <td style={style} className="border border-line px-2 py-1">
+    <td style={style} className="border-b border-line px-3 py-1.5">
       {children}
     </td>
   ),
@@ -151,7 +151,7 @@ const WITH_BREAKS = [remarkGfm, remarkBreaks];
  * lines. For a Document's text (a statement's rows, an address), whose lines are its own. */
 export const Markdown = memo(function Markdown({ text, breaks = false }: { text: string; breaks?: boolean }) {
   return (
-    <div className="text-sm leading-relaxed break-words">
+    <div className="text-[0.9375rem] leading-relaxed break-words">
       <ReactMarkdown remarkPlugins={breaks ? WITH_BREAKS : PLAIN} urlTransform={safeUrl} components={components}>
         {text}
       </ReactMarkdown>

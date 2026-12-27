@@ -1,9 +1,10 @@
+import { SlidersHorizontal } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, ApiError } from "../../api/client";
+import { BackLink } from "../../back-link";
 import { useIsAdmin } from "../../api/session";
 import type {
   DownloadState,
@@ -92,7 +93,7 @@ export function LanguagesPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="text-xs uppercase tracking-wider text-muted">
+              <thead className="text-xs text-muted">
                 <tr>
                   <th className="py-2 pr-4 font-semibold">
                     {t("languagesPage.language")}
@@ -122,7 +123,7 @@ export function LanguagesPage() {
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {t("languagesPage.add")}
             <select
-              className="block w-48 max-w-full rounded border border-line bg-paper px-2 py-1"
+              className="input block w-48 max-w-full px-2 py-1"
               value=""
               onChange={(e) => {
                 const code = e.target.value;
@@ -224,7 +225,7 @@ function LanguageRow({
           // otherwise, and pushes the Status column off the card.
           <select
             aria-label={t("languagesPage.modelFor", { language: name })}
-            className="block w-48 max-w-full rounded border border-line bg-paper px-2 py-1"
+            className="input block w-48 max-w-full px-2 py-1"
             value={picked}
             disabled={pending}
             onChange={(e) => {
@@ -423,9 +424,9 @@ function Page({ children }: { children: React.ReactNode }) {
     <main className="mx-auto grid max-w-3xl gap-5 px-4 py-12">
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{t("languagesPage.title")}</h1>
-        <Link to="/settings/models" className="link-back">
+        <BackLink to="/settings/models" icon={SlidersHorizontal}>
           {t("languagesPage.back")}
-        </Link>
+        </BackLink>
       </header>
       {children}
     </main>

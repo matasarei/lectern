@@ -35,7 +35,7 @@ export function FileList({
       id={id}
       role="listbox"
       aria-label={t("chat.pickerLabel")}
-      className="grid max-h-56 overflow-y-auto rounded-md border border-line bg-surface text-sm shadow"
+      className="grid max-h-56 overflow-y-auto rounded-xl border border-line bg-raised text-sm shadow-floating"
     >
       {files.length === 0 && (
         <li className="px-3 py-1.5 text-muted">
@@ -48,7 +48,7 @@ export function FileList({
           id={optionId(id, file)}
           role="option"
           aria-selected={i === active}
-          className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-paper" : ""}`}
+          className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-hover" : ""}`}
           // mousedown, not click: the box keeps its focus (and its caret) while picking
           onMouseDown={(e) => {
             e.preventDefault();

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, ApiError, apiPost } from "../api/client";
+import { BackLink, BackSeparator } from "../back-link";
 import type { Project, ProjectItems, SessionSummary, Tab, Tabs } from "../api/types";
 import { ErrorNote } from "../components";
 import { formatMemory } from "../format";
@@ -122,9 +123,7 @@ export function ProjectPage() {
             }
           />
           {gone && (
-            <Link to="/projects" className="link-back">
-              {t("project.back")}
-            </Link>
+            <BackLink to="/projects">{t("project.back")}</BackLink>
           )}
         </div>
       </Shell>
@@ -145,19 +144,20 @@ export function ProjectPage() {
   const activeSession = tabs.active?.kind === "session" ? sessionOf(tabs.active.id) : undefined;
 
   return (
-    <div className="grid h-screen grid-rows-[auto_auto_1fr]">
-      <header className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2">
-        <Link to="/projects" className="link-back">
-          {t("project.back")}
-        </Link>
-        <ProjectName project={project.data} />
+    <div className="grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_1fr]">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-surface px-4 pt-2.5 pb-1.5">
+        <div className="flex max-w-full min-w-0 items-center gap-2">
+          <BackLink to="/projects">{t("project.back")}</BackLink>
+          <BackSeparator />
+          <ProjectName project={project.data} />
+        </div>
         <span className="ml-auto" />
         <VramChip />
         <Link to="/settings/models" className="btn-secondary py-1">
           {t("project.settings")}
         </Link>
       </header>
-      <nav className="flex gap-1 overflow-x-auto border-b border-line bg-paper px-2">
+      <nav className="flex gap-1 relative z-1 overflow-x-auto border-b border-line bg-surface px-2 shadow-bar">
         {/* Only tabs in the tablist; the "+" sits beside it */}
         <div role="tablist" className="flex gap-1">
           <TabButton active={tabs.active === null} onClick={() => update(showOverview(tabs))}>
@@ -244,8 +244,8 @@ function TabButton({
 }) {
   return (
     <div
-      className={`flex max-w-56 items-center gap-1 border-b-2 px-3 py-2 text-sm ${
-        active ? "border-accent font-semibold text-ink" : "border-transparent text-muted"
+      className={`group flex max-w-56 items-center gap-0.5 border-b-2 px-3 py-1.5 text-sm transition-colors ${
+        active ? "border-accent font-semibold text-ink" : "border-transparent text-muted hover:border-line hover:text-ink"
       }`}
     >
       <button
@@ -273,7 +273,7 @@ function TabButton({
           aria-label={closeLabel}
           aria-hidden
           tabIndex={-1}
-          className="text-muted hover:text-ink"
+          className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink"
           onClick={onClose}
         >
           ×
@@ -305,7 +305,7 @@ function ProjectName({ project }: { project: Project }) {
   if (!editing) {
     return (
       <button
-        className="truncate font-semibold"
+        className="min-h-8 min-w-0 truncate rounded-md px-1 text-left font-semibold hover:bg-hover"
         title={t("project.rename")}
         onClick={() => {
           setName(project.name);
@@ -326,7 +326,7 @@ function ProjectName({ project }: { project: Project }) {
       <input
         aria-label={t("project.renameLabel")}
         autoFocus
-        className="rounded border border-line px-2 py-0.5"
+        className="input px-2 py-0.5"
         value={name}
         onChange={(e) => setName(e.target.value)}
         onBlur={() => setEditing(false)}
@@ -342,7 +342,7 @@ function VramChip() {
   if (!runtime.data) return null;
   const budget = formatMemory(runtime.data.budget);
   return (
-    <span className="rounded-full bg-paper px-3 py-0.5 text-xs text-muted tabular-nums">
+    <span className="rounded-full bg-sunken px-3 py-0.5 text-xs text-muted tabular-nums">
       {runtime.data.residents.length
         ? t("project.vram", { used: formatMemory(runtime.data.used), budget })
         : t("project.vramIdle", { budget })}

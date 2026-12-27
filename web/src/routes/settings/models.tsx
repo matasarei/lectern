@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, ApiError, apiPost } from "../../api/client";
+import { BackLink } from "../../back-link";
 import { useIsAdmin } from "../../api/session";
 import type {
   CatalogModel,
@@ -25,6 +26,7 @@ import {
   StatusText,
   TierBadge,
 } from "../../components";
+import { AppearanceCard } from "../../appearance-card";
 import { formatAgo, formatBytes, formatMemory, percent } from "../../format";
 import { useDownloadEvents } from "../../hooks/useDownloadEvents";
 import { useRuntime } from "../../hooks/useRuntime";
@@ -37,13 +39,13 @@ import { UPDATE_POLL_MS } from "./polling";
 const CHOICES: ChoiceRole[] = ["main", "clean", "ocr", "layout", "ocr.hand", "code", "image"];
 const ROLE_COLOURS: Record<Role, string> = {
   main: "bg-accent",
-  ocr: "bg-amber-600",
-  "ocr.hand": "bg-violet-600",
-  code: "bg-slate-500",
-  image: "bg-rose-600",
-  translate: "bg-emerald-600",
-  voice: "bg-sky-600",
-  layout: "bg-lime-600",
+  ocr: "bg-role-ocr",
+  "ocr.hand": "bg-role-ocr-hand",
+  code: "bg-role-code",
+  image: "bg-role-image",
+  translate: "bg-role-translate",
+  voice: "bg-role-voice",
+  layout: "bg-role-layout",
 };
 
 /** The role a loaded model serves. The runtime also loads a model by name
@@ -113,11 +115,10 @@ export function ModelsPage() {
           <Link to="/settings/languages" className="btn-secondary py-1">
             {t("languagesPage.title")}
           </Link>
-          <Link to="/projects" className="link-back">
-            {t("project.back")}
-          </Link>
+          <BackLink to="/projects">{t("project.back")}</BackLink>
         </span>
       </header>
+      <AppearanceCard />
       <Card title={t("modelsPage.machine")}>
         <TierBadge tier={system.data.tier} />
         <HardwareRows system={system.data} />
@@ -149,7 +150,7 @@ export function ModelsPage() {
       <Card title={t("modelsPage.roles")}>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wider text-muted">
+            <thead className="text-xs text-muted">
               <tr>
                 <th className="py-2 pr-4 font-semibold">{t("models.role")}</th>
                 <th className="py-2 pr-4 font-semibold">{t("models.model")}</th>
@@ -360,7 +361,7 @@ function RoleRow({
                 is on the line under it. */}
             <select
               aria-label={t("modelsPage.modelFor", { role })}
-              className="block w-48 max-w-full rounded border border-line bg-paper px-2 py-1"
+              className="input block w-48 max-w-full px-2 py-1"
               value={model.id}
               disabled={choice.pending}
               onChange={(e) => choice.onChoose(e.target.value)}
@@ -425,7 +426,7 @@ function RoleRow({
       <td className="py-2">
         <span data-testid={mlxBuild ? `status-${role}-mlx` : `status-${role}`}>
           {resident ? (
-            <span className={resident.status === "crashed" ? "text-red-700" : "text-accent"}>
+            <span className={resident.status === "crashed" ? "text-danger" : "text-accent"}>
               {resident.status === "crashed"
                 ? t("roleState.crashed")
                 : resident.leases > 0
@@ -658,7 +659,7 @@ function MemoryGauge({
         </span>
       </div>
       <div
-        className="flex h-4 overflow-hidden rounded border border-line bg-paper"
+        className="flex h-4 overflow-hidden rounded-full bg-sunken"
         role="img"
         aria-label={t("memory.gaugeLabel", { pct: percent(used, budget) })}
       >
@@ -861,7 +862,7 @@ function BraveKey({ isSet }: { isSet: boolean }) {
         <input
           type="password"
           autoComplete="new-password"
-          className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1"
+          className="input min-w-0 flex-1 px-2 py-1"
           aria-label={t("webSearch.keyField")}
           placeholder={t("webSearch.keyField")}
           value={key}

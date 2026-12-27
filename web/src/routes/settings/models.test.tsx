@@ -1048,13 +1048,14 @@ describe("Models & memory, for someone who isn't an admin", () => {
     expect(screen.getByTestId("installed-models")).toBeTruthy();
   });
 
-  it("has nothing to press: models and the GPU's settings are the admin's", async () => {
+  it("has nothing to press but the theme: models and the GPU's settings are the admin's", async () => {
     renderPage();
     await screen.findByTestId("installed-models");
 
     expect(screen.queryAllByRole("button")).toEqual([]); // no Download, Update, Remove
     expect(screen.queryAllByRole("combobox")).toEqual([]); // no list of models to choose from
-    expect(screen.queryAllByRole("radio")).toEqual([]); // no "Sharing the GPU"
+    // No "Sharing the GPU": the only choice is the theme, this browser's own
+    expect(screen.queryAllByRole("radio").map((r) => r.getAttribute("name"))).toEqual(["theme", "theme", "theme"]);
     expect(screen.queryAllByRole("checkbox")).toEqual([]);
     expect(screen.getByText(/Only an admin can download, remove or choose models/)).toBeTruthy();
     expect(screen.queryByText(/or now with Download/)).toBeNull();

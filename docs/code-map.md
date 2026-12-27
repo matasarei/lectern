@@ -172,13 +172,13 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | | `L93-239` | `TurnManager`: `send`, `_start`, `_new_run` |
 | | `L243-471` | Follow-ups: `after_session`, `resume_follow_ups`, `run_follow_up_now`, `_hold`, `_follow_up` |
 | | `L478-551` | `decide` (card answer), `stop_tool`, `stop`, `stop_project` |
-| `web/src/project/chat.tsx` (997L) | `L35-360` | `ChatTab` (message input, `@file` autocomplete, Image toggle, attachments, transcript kept at its bottom) |
-| | `L363-610` | `groupReplies`, `Transcript`, `FinishedActions` (export buttons & OCR step links) |
-| | `L617-880` | `UserMessage`, `ToolLine`, `Progress`, `ScriptCode`, `CardFields`, `ConfirmCard` |
-| | `L883-997` | `LiveReply`, `PinnedStrip`, `UsageLine`, `CompactionNote`, `ModelWait` |
-| `web/src/routes/settings/models.tsx` (890L) | `L52-295` | `ModelsPage`, `runsOnItsBuild`, `cleansWithTheChats` |
-| | `L296-624` | `RoleRow` (role selector + download/licence prompt), `InstalledCard` (update/remove) |
-| | `L625-890` | `MemoryGauge`, `SettingsCard` (MLX toggle), `WebSearchCard`, `BraveKey`, `HeldFor` |
+| `web/src/project/chat.tsx` (1291L) | `L47-448` | `ChatTab` (message input, `@file` autocomplete, Image toggle, attachments, transcript kept at its bottom) |
+| | `L452-742` | `groupReplies`, `Transcript`, `FinishedActions` (export buttons & OCR step links) |
+| | `L744-1174` | `UserMessage`, `ToolLine`, `Progress`, `ScriptCode`, `CardFields`, `ConfirmCard` |
+| | `L1176-1291` | `LiveReply`, `PinnedStrip`, `UsageLine`, `CompactionNote`, `ModelWait` |
+| `web/src/routes/settings/models.tsx` (905L) | `L55-306` | `ModelsPage`, `runsOnItsBuild`, `cleansWithTheChats` |
+| | `L308-638` | `RoleRow` (role selector + download/licence prompt), `InstalledCard` (update/remove) |
+| | `L640-905` | `MemoryGauge`, `SettingsCard` (MLX toggle), `WebSearchCard`, `BraveKey`, `HeldFor` |
 
 ## 3. HTTP & WebSocket routes
 
@@ -334,6 +334,8 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 | `/settings/users` | `web/src/routes/settings/users.tsx` | `/api/users` | `web/src/routes/settings/users.test.tsx` |
 | Tab: Overview | `web/src/project/overview.tsx` | `/api/projects/{id}/items`, `web/src/api/upload.ts` | `web/src/project/overview.test.tsx` |
 | Tab: Chat session | `web/src/project/chat.tsx` | `useSessionEvents.ts`, `useStickToBottom.ts`, `web/src/project/file-picker.tsx` | `web/src/project/chat.test.tsx` |
+| Theme: System, Light, Dark | `web/src/theme.ts`, `web/src/appearance-card.tsx`, `web/public/theme.js` | `localStorage` `lectern.theme`, other tabs followed from `web/src/main.tsx` (`themeFollowsOtherTabs`); the colours in `web/src/index.css` | `web/src/theme.test.ts`, `web/src/appearance-card.test.tsx`, `web/src/theme-contrast.test.ts` |
+| Depth: the light behind the page, shadows, glow, the sheet a chat lies on | `web/src/index.css` (`--open`, `--depth`, `body::before`, `.open-light`, `.chat-sheet`), `web/src/project/chat.tsx` (`chat-sheet`, `started`), `web/src/open-light.tsx` (`OpenLight`, `EmptyNote`: empty chat, Projects with 0 to 4) | — | `web/src/open-light.test.tsx`, `web/src/theme-contrast.test.ts` |
 | Read aloud (chat replies) | `web/src/voice/read-aloud.tsx`, `player.ts`, `speech-text.ts`, `use-auto-read.ts` | `/api/voice/language`, `/api/voice/speak`, Web Audio | `web/src/voice/*.test.ts(x)` |
 | Tab: OCR session | `web/src/project/ocr.tsx` | `web/src/project/ocr-api.ts`, `ocr-steps.tsx`, `ocr-line.tsx` | `web/src/project/ocr.test.tsx` |
 | Tab: OCR review | `web/src/project/review.tsx` | `PUT /doubts/{id}`, `POST /doubts/{id}/others` | `web/src/project/review.test.tsx` |

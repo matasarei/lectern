@@ -9,12 +9,14 @@ import { createRoot } from "react-dom/client";
 import { initToken } from "./api/client";
 import { followOtherTabs, keepInStep } from "./api/session";
 import { router } from "./router";
+import { themeFollowsOtherTabs } from "./theme";
 
 initToken();
 
 const queryClient = new QueryClient();
 keepInStep(queryClient);
 followOtherTabs();
+themeFollowsOtherTabs(); // every page, the sign-in page and first run too
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
