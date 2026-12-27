@@ -30,8 +30,8 @@ Languages, the password page, the sign-in page and its error, Users, and first r
 |---|---|
 | The theme follows the device | System in a light device: paper `#f6f8f7`; in a dark one `#141816` |
 | The choice is kept, and the page does not flash at reload | Dark chosen, reloaded: the first paint is already dark (`web/public/theme.js` runs before the CSS) |
-| Another tab follows | Light chosen in one tab: the other turns light without a reload |
-| Text contrast, both themes | `web/src/theme-contrast.test.ts`: every text pair at least 4.5:1, edges and icons 3:1, on the sheet and the message box too |
+| Other tabs follow | Dark chosen in Models & memory: a tab on Projects and a tab in a chat turn dark without a reload; System chosen, and the site's storage cleared, both turn back. (Before the fix in this branch only a tab showing the Appearance card followed.) |
+| Text contrast, both themes | `web/src/theme-contrast.test.ts`: the text pairs in use (found in the components' classes, hover fills and the main button under the pointer included) at least 4.5:1, edges and icons 3:1, on the sheet and the message box too |
 | Contrast over the light behind the page | The painted background's worst pixel, light and dark, 1280 and 390 px: muted text 4.90 (light) and 5.82 (dark), field edges 3.45 and 3.84 |
 | Contrast on an empty page's light | Under the open book and its line: ink 14.4 or more (light) and 11.8 or more (dark); the book 5.5 and 7.6 |
 | A long reply streams | It sticks to the bottom (gap 0 px while following); scrolled up, it stays put; scrolled back down, it follows again. As before the change |

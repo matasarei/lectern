@@ -27,7 +27,9 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// Text, and what it sits on: 4.5:1 (AA for normal text).
+// The text pairs in use, and what each sits on: 4.5:1 (AA for normal text). Found by going
+// through the components' classes (fills and hover fills with the text inside them); a colour
+// a parent sets is not seen that way, so a new fill needs its pairs added here by hand.
 const TEXT: [string, string][] = [
   ["ink", "paper"],
   ["ink", "surface"],
@@ -35,6 +37,7 @@ const TEXT: [string, string][] = [
   ["ink", "accent-soft"],
   ["ink", "hover"],
   ["ink", "doubt-soft"],
+  ["muted", "doubt-soft"], // the voice's notes in its licence question (voices-card.tsx)
   ["ink", "danger-soft"],
   ["muted", "paper"],
   ["muted", "surface"],
@@ -97,12 +100,33 @@ describe("the colour table", () => {
     for (const name of new Set([...TEXT, ...NON_TEXT].flat())) expect(colours[name], name).toBeDefined();
   });
 
-  it.each(["light", "dark"] as const)("meets WCAG AA for every text pair in %s", (theme) => {
+  it.each(["light", "dark"] as const)("meets WCAG AA for the text pairs in use in %s", (theme) => {
     const i = theme === "light" ? 0 : 1;
     const failing = TEXT.map(([fg, bg]) => [fg, bg, contrast(colours[fg][i], colours[bg][i])] as const)
       .filter(([, , ratio]) => ratio < 4.5)
       .map(([fg, bg, ratio]) => `${fg} on ${bg}: ${ratio.toFixed(2)}`);
     expect(failing).toEqual([]);
+  });
+
+  // .btn-primary under the pointer: brightness-110 over the accent. Browsers brighten in sRGB;
+  // in linear light it would come out brighter still, so both are checked.
+  it.each(["light", "dark"] as const)("keeps a main button's label readable under the pointer in %s", (theme) => {
+    const i = theme === "light" ? 0 : 1;
+    expect(css).toMatch(/\.btn-primary \{[^}]*hover:brightness-110/);
+    const brighter = (hex: string, linear: boolean) => {
+      const channels = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255);
+      const out = channels.map((c) => {
+        if (!linear) return Math.min(1, c * 1.1);
+        const lin = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        const up = Math.min(1, lin * 1.1);
+        return up <= 0.0031308 ? up * 12.92 : 1.055 * up ** (1 / 2.4) - 0.055;
+      });
+      return `#${out.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
+    };
+    for (const linear of [false, true]) {
+      const ratio = contrast(colours["on-accent"][i], brighter(colours.accent[i], linear));
+      expect(ratio, `${linear ? "linear" : "sRGB"}: ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it.each(["light", "dark"] as const)("keeps edges and marks at 3:1 in %s", (theme) => {

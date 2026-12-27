@@ -146,7 +146,9 @@ Two choices are kept in the browser instead (`localStorage`), each person's own 
 reading replies aloud, and the theme (System, Light or Dark, in the Appearance card of Models &
 memory). The theme is put on the page before its first paint by `web/public/theme.js`, a file
 of its own because the CSP runs no inline script; with System nothing is stored and the
-stylesheet follows the device (`color-scheme`, `light-dark()` in `web/src/index.css`).
+stylesheet follows the device (`color-scheme`, `light-dark()` in `web/src/index.css`). A
+change made in one tab reaches the others, whatever page they show: `main.tsx` listens for it
+once (`themeFollowsOtherTabs` in `web/src/theme.ts`).
 
 ## Installing
 

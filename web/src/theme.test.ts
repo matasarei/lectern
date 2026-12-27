@@ -1,9 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 
 import indexHtml from "../index.html?raw";
 import themeScript from "../public/theme.js?raw";
-import { THEME_KEY, useTheme } from "./theme";
+import mainSource from "./main.tsx?raw";
+import { THEME_KEY, themeFollowsOtherTabs, useTheme } from "./theme";
 
 const shown = () => document.documentElement.dataset.theme;
 
@@ -36,7 +37,9 @@ describe("useTheme", () => {
   });
 
   it("takes a change made in another tab, and leaves other keys alone", () => {
+    const stop = themeFollowsOtherTabs();
     const { result } = renderHook(() => useTheme());
+    onTestFinished(stop);
     window.localStorage.setItem(THEME_KEY, "light");
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "lectern.voice.autoread" })));
     expect(result.current[0]).toBe("system");
@@ -57,6 +60,38 @@ describe("useTheme", () => {
     } finally {
       Storage.prototype.setItem = setItem;
     }
+  });
+});
+
+describe("a change made in another tab", () => {
+  const fromOtherTab = (key: string | null) =>
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+
+  // Every page, not only Models & memory: Projects, a chat, sign-in and first run have no
+  // Appearance card, so nothing there calls useTheme.
+  it("reaches a page without the Appearance card: dark, back to System, and storage cleared", () => {
+    const stop = themeFollowsOtherTabs();
+    onTestFinished(stop);
+
+    window.localStorage.setItem(THEME_KEY, "dark");
+    fromOtherTab(THEME_KEY);
+    expect(shown()).toBe("dark");
+
+    window.localStorage.removeItem(THEME_KEY); // System chosen there
+    fromOtherTab(THEME_KEY);
+    expect(shown()).toBeUndefined();
+
+    window.localStorage.setItem(THEME_KEY, "light");
+    fromOtherTab(THEME_KEY);
+    window.localStorage.clear(); // the site's data cleared: the event has no key
+    fromOtherTab(null);
+    expect(shown()).toBeUndefined();
+  });
+
+  it("is listened for once, for the whole app, before it renders", () => {
+    const call = mainSource.indexOf("themeFollowsOtherTabs()");
+    expect(call).toBeGreaterThan(-1);
+    expect(call).toBeLessThan(mainSource.indexOf("createRoot("));
   });
 });
 
