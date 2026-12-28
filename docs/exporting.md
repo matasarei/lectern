@@ -42,7 +42,9 @@ them, ask to "read it with OCR to keep the layout", and export that.
 - **Questions you left open are marked,** as comments in Word and ODT and in the text in
   Markdown. Lectern never picks an answer for you.
 - **Compare it with the scan before you send it,** the amounts first. In our tests a number was
-  sometimes printed twice, and some words came out bold that weren't.
+  sometimes printed twice, and some words came out bold that weren't. A line with a smudge on it
+  takes the look of the lines around it, so a smudged bold line alone in its paragraph comes out
+  plain.
 - **Fonts become Arial or Times New Roman,** whichever is nearer. Decorative and handwritten
   fonts aren't copied.
 - **Signatures, stamps and logos are pictures,** cut out of the scan. A very pale mark can be

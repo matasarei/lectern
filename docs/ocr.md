@@ -146,8 +146,37 @@ second a page):
 - **Lines.** Each line's words are drawn again in Arial and Times New Roman (or Liberation's,
   which are as wide), regular, bold and italic, as wide as the line is on the scan, and laid over
   it. The best match gives the page's family and each line's size, weight, slant and letter
-  spacing. On a page in some other font, how thick the strokes are tells the weight. With none of
-  these fonts installed, only the size is told, from the line's height.
+  spacing. A line too short to tell its weight, or as near bold as not, takes the weight of the
+  rest of its paragraph, or in a table of the rest of its row; of its column instead where more
+  cells look alike down a column than across a row (bold labels beside plain values, rather than
+  a bold header or total row). A size near one that other lines of the page have is taken as
+  that one; a size only one line has (counting the lines near it) is that line's alone, and no
+  other line takes it. On a page in some other font, how thick the strokes are tells the weight.
+  With none of these fonts installed, only the size is told, from the line's height.
+- **Smudged lines.** A smudge is measured with the letters under it: it thickens them to bold,
+  greys them, or hides the end of the line, which then looks smaller. On a page in a font Lectern
+  has, a line that matches it 0.25 worse than the page's lines do (their median) has a smudge or
+  words read wrong, smudged or not. It casts no vote for its row's or paragraph's weight, unless
+  no other line there is sure of its own (then all of them vote, as before), and:
+  - in a table, it takes what the other clean lines of its own cell agree on, and for each of
+    size, weight, slant and colour they don't settle, what the other cells of its row and of its
+    column agree on (each cell a vote for what its clean lines all have; a tie says nothing).
+    Where row and column differ, or one has no clean cell, or the cell spans more than one, that
+    property keeps what was measured: a bold label beside a plain value stays bold where the
+    other labels are bold too, and so does a bold total row;
+  - elsewhere, it takes the size, weight, slant and colour most of the well-matched lines of its
+    paragraph (at its edge) have, by their letters. A line of body text with none of those takes
+    the look of the page's body text, if its box is about as tall (within a quarter). Any other
+    keeps what was measured: a title, a heading, a signature.
+
+  With its neighbours' size it takes their letter spacing too. Not caught: a smudge too small to
+  spoil the match (the line keeps its smudged look, and an odd line beside it may take it), a
+  page in a font Lectern doesn't have, a smudged one-line cell in a one-column or one-row table
+  or a merged one (it keeps what was measured), a smudged bold, small or coloured
+  line alone in its paragraph, which becomes body text, and a smudged one-line bold label whose
+  other labels are plain, which becomes plain: its row and its column agree on plain, as for a
+  smudged plain label. A clean line read wrong is odd too, and loses a look of its own the same
+  way.
 - **Tables.** Column and row edges are the ruled lines between the cells, or the middle of the gap
   where there are none; each cell keeps which of its sides are ruled, and its shading.
 - **Colours** of letters, and of a block's background when it isn't the page's.
