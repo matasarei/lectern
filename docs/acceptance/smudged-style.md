@@ -165,9 +165,10 @@ The Windows sizes above pass that comparison; a header cell or "page 1 of 2" a f
 off than the clean page reads it fails it (both are tests of their own), and so does the test with
 what keeps a title's, a heading's or "page 1 of 2"'s size switched off, both of its parts: a size
 only one line has is that line's, and a line takes a size of the page only when it is near (the
-title then comes out 11.5 pt). With either part alone switched off the test passes on the Mac. When the test fails it prints, for both pages, each line's size before it was rounded
-and the page's sizes with their lines, so that the next Windows log says why. The new test has
-not run on Windows yet.
+title then comes out 11.5 pt). With either part alone switched off the test passes on the Mac.
+When the test fails it prints, for both pages, each line's size before it was rounded and the
+page's sizes with their lines, so that the next Windows log says why. The new test has not run on
+Windows yet.
 
 A first version counted the lines of each half point apart: clean lines of one size read off a
 little apart (11.0, 11.3, 10.7) each kept their own, not rounded. Drawn clean pages of two and
