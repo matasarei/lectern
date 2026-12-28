@@ -145,6 +145,29 @@ a heading or "page 1 of 2", stays that line's. With this the test passes on that
 smudged line's 10.5; they count with 11.5, which has more letters, so 10.5 stays the smudged
 line's alone. Whether this is what failed on Windows is not confirmed.
 
+It wasn't what failed there: with these two rules (6c640ce, and df5ef5c after it) GitHub's Windows
+runner failed the same test with the same sizes as at 4604d10. Against the sizes the lease is
+drawn at, 11 pt for the header and 9.5 for "page 1 of 2", it is the clean page that is further
+off on Windows: "When", "Amount, EUR" and "page 1 of 2" read 11.5, 10 and 10 pt clean (0.5, 1
+and 0.5 off) and 10.5, 10.5 and 9.5 smudged (0.5, 0.5 and 0 off). The title (18), the heading
+(12.5 for 13) and "Payment" (11.5) were alike on both. Why Windows reads the clean page so isn't
+measured: nothing in its log gives the sizes before they were rounded. On the Mac, from the Mac's
+own readings, the clean page gives the same sizes as Windows if "Eleanor Whitfield…" (drawn at 11,
+read 10.48 here) reads 0.3 to 0.5 pt lower, and the header and "page 1 of 2" as here or up
+to 0.2 pt higher (8 of 385 such shifts tried): on the clean page it is not odd, its 10 pt becomes a
+size of the page, and "Amount, EUR" and "page 1 of 2" take it; on the smudged page it is odd and
+has no vote. That shows it can happen so; it doesn't show that it does.
+
+So the test now compares each kept line's size with the size it was drawn at, not with the clean
+page's: smudged, it may be no further off than the clean page reads it, or else half a point at
+most, one step in Word. Bold, slant and colour are still compared with the clean page, exactly.
+The Windows sizes above pass that comparison; a header cell or "page 1 of 2" a full point further
+off than the clean page reads it fails it (both are tests of their own), and so does the test with
+the rule that a size only one line has stays that line's switched off (the title then comes out
+11.5 pt). When the test fails it prints, for both pages, each line's size before it was rounded
+and the page's sizes with their lines, so that the next Windows log says why. The new test has
+not run on Windows yet.
+
 A first version counted the lines of each half point apart: clean lines of one size read off a
 little apart (11.0, 11.3, 10.7) each kept their own, not rounded. Drawn clean pages of two and
 three lines, 672 of them (7 texts, 6 sizes, Arial and Times), measured on the Mac: on main, no page
@@ -157,17 +180,19 @@ way, the clean "1.1. The lease runs…" matches 0.563 and is odd. Taking a line 
 alone in body text for smudged too was tried on the 49 saved pages: on a page in a font Lectern
 has, it would also take the service agreement's clean "Contact: office@…" (9 pt, 0.807), so it
 wasn't done. This is the smudge too small to spoil the match (below, Not caught). On Windows' own
-fonts the paragraph test passed at 4604d10, the commit before these rules; they haven't run
-there yet.
+fonts the paragraph test passed at 4604d10, the commit before these rules, and with them.
 
 | Setup | `tests/modules/ocr/test_style.py` |
 |---|---|
-| Mac: Arial and Times New Roman 5.01, FreeType's layout | 44 passed |
-| Linux container: Liberation 2.1.5, HarfBuzz (as GitHub's Linux runner) | 44 passed |
-| Linux container: the Mac's Arial and Times New Roman, HarfBuzz | 44 passed |
-| Mac: Liberation 2.1.5, FreeType's layout (nearest to Windows) | 43 passed; the paragraph test fails, as above |
-| GitHub's Windows runner, its own fonts, at 4604d10 | 1 failed: only the title, heading, header row and small print test; the paragraph test passed |
-| GitHub's Windows runner, with these two rules | not run yet |
+| Mac: Arial and Times New Roman 5.01, FreeType's layout | 53 passed |
+| Linux container: Liberation 2.1.5, HarfBuzz (as GitHub's Linux runner) | 53 passed |
+| Linux container: the Mac's Arial and Times New Roman, HarfBuzz | 53 passed |
+| Mac: Liberation 2.1.5, FreeType's layout (nearest to Windows) | 52 passed; the paragraph test fails, as above |
+| GitHub's Windows runner, its own fonts, at 4604d10 and with these two rules (df5ef5c) | 1 failed: only the title, heading, header row and small print test, comparing with the clean page; the paragraph test passed |
+| GitHub's Windows runner, the test comparing with the drawn sizes | not run yet |
+
+53 is 44 and the 9 added with the comparison by drawn sizes (the Windows sizes, and the sizes a
+point further off). Measured on 2026-12-28; the 44 before them are as they were.
 
 The 49 saved pages, measured on the Mac with these two rules and without them: 3 lines changed
 their size, all on the invoice, whose body text is 10 pt. Each had snapped to 11 pt, a size only

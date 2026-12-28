@@ -35,6 +35,7 @@ class Page:
         self.image = Image.new("RGB", size, paper)
         self.draw = ImageDraw.Draw(self.image)
         self.lines: list[SpottedLine] = []
+        self.drawn: dict[int, float] = {}  # the size each line was written at, by its number
 
     def write(
         self,
@@ -57,6 +58,7 @@ class Page:
         box = (min(b[0] for b in boxes), min(b[1] for b in boxes),
                max(b[2] for b in boxes), max(b[3] for b in boxes))  # fmt: skip
         self.lines.append(SpottedLine(text=text, box=box))
+        self.drawn[len(self.lines) - 1] = size
         return len(self.lines) - 1
 
     def measured(self, tmp_path: Path, *parts: PagePart, fonts: InstalledFonts | None = None):  # noqa: ANN201
@@ -421,16 +423,77 @@ def test_a_smudged_table_label_looks_like_the_rest_of_its_row(tmp_path, fonts):
     assert [label, *others] == [others[0]] * 3
 
 
-def test_smudges_leave_the_title_heading_header_row_and_small_print_as_they_are(tmp_path, fonts):
+def _as_near_as_clean(drawn: float, clean: float, smudged: float) -> bool:
+    """A smudge elsewhere leaves a line's size as near to what was drawn as the clean page reads
+    it, or within half a point, one step in Word: the two pages are two readings, and either may
+    snap to a size of its own page."""
+    return abs(smudged - drawn) <= max(abs(clean - drawn), 0.5)
+
+
+class _Readings:
+    """The sizes measuring saw before it rounded them, and the page's common sizes with their
+    lines, of the page measured last."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.sizes: dict[int, float] = {}
+        self.common: dict[float, list[int]] = {}
+        page_size = style._page_size
+
+        def recorded(n: int, size: float, text: str, common: dict[float, set[int]]) -> float:
+            self.sizes[n] = round(size, 2)
+            self.common = {usual: sorted(held) for usual, held in common.items()}
+            return page_size(n, size, text, common)
+
+        monkeypatch.setattr(style, "_page_size", recorded)
+
+    def taken(self) -> str:
+        seen, self.sizes, self.common = f"raw {self.sizes}; common {self.common}", {}, {}
+        return seen
+
+
+def test_smudges_leave_the_title_heading_header_row_and_small_print_as_they_are(
+    tmp_path, fonts, monkeypatch
+):
+    readings = _Readings(monkeypatch)
     clean = Lease(fonts, smudged=False).measured(tmp_path, smudge=0).lines
+    clean_seen = readings.taken()
     smudged_lease = Lease(fonts)
     smudged = smudged_lease.measured(tmp_path).lines
+    seen = f"clean: {clean_seen}\nsmudged: {readings.taken()}"
     kept = [0, smudged_lease.heading, *smudged_lease.rows[0], smudged_lease.small]
-    assert [_look(smudged[n]) for n in kept] == [_look(clean[n]) for n in kept]
+    drawn = smudged_lease.page.drawn
+    sizes = [(n, drawn[n], clean[n].style.size, smudged[n].style.size) for n in kept]
+    assert all(_as_near_as_clean(*size) for _, *size in sizes), f"{sizes}\n{seen}"
+    assert [_look(smudged[n])[1:] for n in kept] == [_look(clean[n])[1:] for n in kept]
     title, heading, *header, small = (_look(smudged[n]) for n in kept)
     body = _look(smudged[smudged_lease.notice])
     assert title[:2] == (18, True) and heading[1] and heading[0] > body[0]
     assert all(cell[1] for cell in header) and small[0] < body[0]
+
+
+# "When", "Amount, EUR" and "page 1 of 2" on GitHub's Windows runner at 4604d10: drawn, clean,
+# smudged. The clean page is the one further off.
+WINDOWS = [(11, 11.5, 10.5), (11, 10.0, 10.5), (9.5, 10.0, 9.5)]
+
+
+@pytest.mark.parametrize("sizes", WINDOWS)
+def test_the_windows_readings_are_as_near_as_the_clean_page(sizes):
+    assert _as_near_as_clean(*sizes)
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [
+        (11, 11.0, 10.0),  # on the Mac the clean page reads it right
+        (11, 10.5, 9.5),
+        (11, 11.5, 10.0),  # Windows' "When", a point further off than the clean page
+        (11, 10.0, 9.0),  # and its "Amount, EUR"
+        (9.5, 10.0, 8.5),  # and "page 1 of 2"
+        (9.5, 9.5, 10.5),
+    ],
+)
+def test_a_smudge_that_moves_a_size_a_point_further_than_the_clean_page_is_caught(sizes):
+    assert not _as_near_as_clean(*sizes)
 
 
 def _fit(match: float, strokes: float, scanned: float) -> style._Fit:
