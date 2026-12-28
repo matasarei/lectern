@@ -252,8 +252,11 @@ Docker it's `docker compose -f packaging/docker/compose.yaml exec lectern lecter
   there. Tell the people you add.
 
 `lectern user list` shows who has an account; `lectern user disable <name>` stops someone
-signing in and signs them out, keeping their projects, and `enable` undoes it. On a Mac it's
-all the same, with the same paths.
+signing in and signs them out, keeping their projects, and `enable` undoes it.
+`lectern user child <name> --on` (or `user add <name> --child`) makes an account a child's: the
+models are told to answer it as a young reader, and only this command changes it
+([what it does and doesn't promise](docs/accounts.md#a-childs-account)). On a Mac it's all the
+same, with the same paths.
 
 ### Reaching it from other computers
 

@@ -213,3 +213,19 @@ def test_a_draft_that_is_the_persons_own_words_is_given_once():
     text = handle.requests[0]["messages"][1]["content"]
     assert text.startswith("The request: a red barn in snow\n")
     assert "The person asked" not in text
+
+
+def test_for_a_childs_account_the_instructions_end_with_its_rules_and_for_others_nothing():
+    import dataclasses
+
+    from lectern.agent.prompts import CHILD_RULES
+    from lectern.core.auth import LOCAL_USER
+
+    plain, child = FakeHandle([reply("A cat.")]), FakeHandle([reply("A cat.")])
+    _gate(plain, user=LOCAL_USER)
+    _gate(child, user=dataclasses.replace(LOCAL_USER, child=True))
+
+    instructions = plain.requests[0]["messages"][0]["content"]
+    assert instructions == prompt_gate.INSTRUCTIONS.format(guide=GUIDE)  # as before
+    assert child.requests[0]["messages"][0]["content"] == f"{instructions}\n\n{CHILD_RULES}"
+    assert child.requests[0]["messages"][1:] == plain.requests[0]["messages"][1:]

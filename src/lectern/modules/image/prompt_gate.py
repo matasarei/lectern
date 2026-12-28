@@ -10,6 +10,9 @@ chat's model. The reply is plain text, not held to a schema, so it works on MLX 
 The gate never stands in the way of a picture: when it fails (no model, an error, a timeout,
 an empty reply) the draft stays as it was and the card says why. The person can change the
 prompt on the card either way.
+
+For a child's account the instructions end with CHILD_RULES (lectern.agent.prompts): the
+prompt is text the card shows, and what the picture is drawn from.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from dataclasses import dataclass
 import httpx2
 from PIL import Image
 
+from lectern.agent.prompts import child_rules
+from lectern.core.auth import User
 from lectern.modules.image.generate import Reference
 from lectern.runtime.supervisor import ModelRuntime, NotAvailable, Priority
 
@@ -92,14 +97,19 @@ async def rewrite(
     references: Sequence[Shown] = (),
     can_take_references: bool = True,
     asked: str | None = None,
+    user: User | None = None,
 ) -> Gated:
     """The draft rewritten by the image model's guide, from what the person `asked` (their
-    message) when it is known; or the draft and why it was kept."""
+    message) when it is known; or the draft and why it was kept. `user`: whom it is written
+    for (a child's account gets its rules)."""
     if runtime is None:
         return Gated(draft, "no model could rewrite it here")
     see = any(r.picture is not None for r in references)
     messages = [
-        {"role": "system", "content": INSTRUCTIONS.format(guide=guide or GENERAL_GUIDE)},
+        {
+            "role": "system",
+            "content": INSTRUCTIONS.format(guide=guide or GENERAL_GUIDE) + child_rules(user),
+        },
         # Decoding and encoding the pictures is Pillow's work: not on the event loop
         {
             "role": "user",

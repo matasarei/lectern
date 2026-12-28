@@ -3,6 +3,10 @@
 The M0 chat has no history or projects: it proves the runtime. It streams the runner's
 OpenAI-style chunks as `{"type": "delta", "text": ...}` events and ends with
 `{"type": "done", "ttft": seconds, "tps": tokens per second, "tokens": n}`.
+
+For a child's account the messages end their system part with CHILD_RULES
+(lectern.agent.prompts): the caller's own system messages first, joined into one, since a
+chat template takes only one, at the start.
 """
 
 from __future__ import annotations
@@ -16,7 +20,10 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from lectern.agent.prompts import child_rules
+from lectern.api.projects import CurrentUser
 from lectern.api.sse import encode
+from lectern.core.auth import User
 from lectern.downloads.fetch import DownloadError
 from lectern.runners.base import RunnerError
 from lectern.runtime.supervisor import NotAvailable, Priority
@@ -36,9 +43,21 @@ class ChatRequest(BaseModel):
     thinking: bool = False
 
 
-def _body(req: ChatRequest) -> dict:
+def _messages(req: ChatRequest, user: User) -> list[dict]:
+    """The messages as sent; for a child's account, with one system message first that ends
+    with the child's rules, whatever system messages the caller sent and wherever."""
+    messages = [m.model_dump() for m in req.messages]
+    rules = child_rules(user)
+    if not rules:
+        return messages
+    theirs = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    system = {"role": "system", "content": (theirs + rules).lstrip()}
+    return [system, *(m for m in messages if m["role"] != "system")]
+
+
+def _body(req: ChatRequest, user: User) -> dict:
     return {
-        "messages": [m.model_dump() for m in req.messages],
+        "messages": _messages(req, user),
         "max_tokens": req.max_tokens,
         "temperature": req.temperature,
         "stream": True,
@@ -48,7 +67,7 @@ def _body(req: ChatRequest) -> dict:
 
 
 @router.post("/chat")
-async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
+async def chat(req: ChatRequest, request: Request, user: CurrentUser) -> StreamingResponse:
     runtime = request.app.state.runtime
 
     async def stream() -> AsyncIterator[bytes]:
@@ -60,7 +79,7 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
             async with runtime.lease("main", Priority.CHAT) as lease:
                 yield encode({"type": "model", "model_id": lease.model_id, "ctx": lease.plan.ctx})
                 async with lease.client.stream(
-                    "POST", "/v1/chat/completions", json=_body(req)
+                    "POST", "/v1/chat/completions", json=_body(req, user)
                 ) as response:
                     if response.status_code != 200:
                         detail = (await response.aread()).decode(errors="replace")[:500]

@@ -61,10 +61,10 @@ def _argv(tmp_path) -> list[str]:  # noqa: ANN001
     return json.loads((tmp_path / "bin" / "argv.json").read_text())
 
 
-async def _send(manager, project, text, force, approve=True, attachments=()):  # noqa: ANN001, ANN202
+async def _send(manager, project, text, force, approve=True, attachments=(), user=LOCAL_USER):  # noqa: ANN001, ANN202
     """Send, approve the picture's card when one comes, and wait for the turn."""
     key = (project.id, 1)
-    await manager.send(project, LOCAL_USER, 1, text, list(attachments), force)
+    await manager.send(project, user, 1, text, list(attachments), force)
     for _ in range(500):
         card = next((e for e in manager.channel(key).events if e["type"] == "confirm"), None)
         if card is not None:
@@ -128,6 +128,42 @@ def test_the_toggle_makes_one_picture_after_its_card_from_a_prompt_held_to_a_sch
     assert roles[2][1].startswith("Made images/")
     assert roles[3][1] == "Here it is."
     assert (project_images := project.root / "images").is_dir() and any(project_images.iterdir())
+
+
+@pytest.mark.parametrize("child", [True, False])
+def test_the_arguments_the_prompt_and_the_reply_get_the_rules_for_a_child_only(
+    chat, tmp_path, child
+):
+    """The model writing the prompt, the gate rewriting it for the card, and the reply after
+    the picture: for a child's account each call ends its system message with the child's
+    rules; for anyone else none of them holds any line of the rules."""
+    import dataclasses
+
+    from lectern.agent.prompts import CHILD_RULES
+
+    from ...agent.test_child_rules import holds_none_of_the_rules
+
+    manager, project, handle = chat(
+        [
+            json_reply({"prompt": "a lighthouse in fog"}),
+            gate_reply("A white lighthouse in thick fog, soft grey light."),
+            text_reply("Here it is."),
+        ]
+    )
+    user = dataclasses.replace(LOCAL_USER, child=child)
+
+    status = asyncio.run(_send(manager, project, "a lighthouse", IMAGE, user=user))
+
+    assert status == "done"
+    arguments, gate, reply = handle.requests
+    assert "response_format" in arguments and "tools" in reply
+    assert "image model is given" in gate["messages"][0]["content"]  # the gate's own call
+    for request in (arguments, gate, reply):
+        assert request["messages"][0]["role"] == "system"
+        if child:
+            assert request["messages"][0]["content"].endswith(f"\n\n{CHILD_RULES}")
+        else:
+            assert holds_none_of_the_rules(request)
 
 
 def test_the_card_says_what_downloads_first_and_declining_makes_nothing(chat, store, tmp_path):

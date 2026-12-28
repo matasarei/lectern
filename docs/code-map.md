@@ -8,17 +8,17 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | File | Lines | Purpose | Key symbols |
 |---|---:|---|---|
 | `src/lectern/app.py` | 201 | FastAPI app factory, lifespan, middleware, `/health` | `create_app` |
-| `src/lectern/cli.py` | 753 | `lectern` CLI (`serve`, `url`, `user *`, `doctor`, `chat`, `bench`, `dev *`) | `serve`, `url`, `user_init`, `user_add`, `LecternServer`, `doctor`, `bench` |
+| `src/lectern/cli.py` | 877 | `lectern` CLI (`serve`, `url`, `user *`, `doctor`, `chat`, `bench`, `dev *`) | `serve`, `url`, `user_init`, `user_add`, `LecternServer`, `doctor`, `bench` |
 | `src/lectern/config.py` | 64 | `LECTERN_HOME` and data/model/runner paths | `Paths`, `lectern_home`, `get_paths` |
 | `src/lectern/web.py` | 31 | Serves built SPA (`src/lectern/web_dist/`) | `mount_web` |
 | `src/lectern/core/security.py` | 392 | Host, Origin, `X-Lectern-Token`/WS subprotocol guard, CSP headers | `LocalGuard`, `load_or_create_token`, `parse_public_urls`, `login_cookie` |
 | `src/lectern/core/secret_files.py` | 30 | Secrets in files of their own (the Brave Search key), owner-readable | `read_secret`, `write_secret` |
-| `src/lectern/core/auth.py` | 49 | Route dependencies for signed-in and admin users | `User`, `LOCAL_USER`, `current_user`, `require_admin` |
-| `src/lectern/core/accounts.py` | 345 | Users, sign-in rate-limit/backoff, login cookies (`logins` table) | `init_admin`, `add_user`, `sign_in`, `open_login`, `end_login`, `Logins` |
+| `src/lectern/core/auth.py` | 52 | Route dependencies for signed-in and admin users | `User`, `LOCAL_USER`, `current_user`, `require_admin` |
+| `src/lectern/core/accounts.py` | 377 | Users, sign-in rate-limit/backoff, login cookies (`logins` table) | `init_admin`, `add_user`, `set_child`, `children`, `sign_in`, `open_login`, `end_login`, `Logins` |
 | `src/lectern/core/passwords.py` | 65 | Argon2id password hashing and 15-char policy | `hash_password`, `verify`, `verify_nobody`, `check_new`, `WeakPassword` |
 | `src/lectern/core/db.py` | 79 | SQLite engine setup (WAL, foreign keys) and in-process Alembic migration | `make_engine`, `migrate`, `make_sessionmaker`, `get_session` |
 | `src/lectern/core/settings.py` | 73 | Key-value settings in the app database | `get`, `update`, `put` |
-| `src/lectern/core/tables.py` | 131 | App DB ORM models (`lectern.sqlite`) | `Base`, `UserRow`, `LoginRow`, `SettingRow`, `ProjectRow`, `DownloadRow`, `ImageTimingRow` |
+| `src/lectern/core/tables.py` | 135 | App DB ORM models (`lectern.sqlite`) | `Base`, `UserRow`, `LoginRow`, `SettingRow`, `ProjectRow`, `DownloadRow`, `ImageTimingRow` |
 | `src/lectern/core/winevent.py` | 69 | Windows named-event stop signal for tray app (`serve --stop-event`) | `wait_for`, `set_event` |
 | `src/lectern/core/winloop.py` | 91 | Windows ProactorEventLoop wrapper surviving dropped accepts | `gone_before_accepted`, `new_loop` |
 | `src/lectern/api/__init__.py` | 58 | Mounts `open_api_router` (`/api/login`) and `api_router` (`current_user`) | `open_api_router`, `api_router` |
@@ -29,7 +29,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/api/runtime.py` | 112 | Runtime state, event stream/WS, unload, MLX setting | `get_runtime`, `runtime_events`, `unload`, `get_settings`, `put_settings` |
 | `src/lectern/api/firstrun.py` | 209 | First-run wizard state and llama-server download | `get_first_run`, `advance_first_run`, `download_engine` |
 | `src/lectern/api/export.py` | 90 | Document and file export endpoints | `exporters`, `export` |
-| `src/lectern/api/chat.py` | 117 | Direct single-turn `/api/chat` streaming endpoint (used by `lectern chat`) | `chat`, `ChatRequest` |
+| `src/lectern/api/chat.py` | 136 | Direct single-turn `/api/chat` streaming endpoint (used by `lectern chat`) | `chat`, `ChatRequest` |
 | `src/lectern/api/system.py` | 56 | Hardware/tier report and sandbox engine probe | `system_report`, `get_system`, `check_sandbox` |
 | `src/lectern/api/view.py` | 184 | One-time ticketed `/view/{ticket}` sandboxed HTML viewer | `ViewTickets`, `view`, `view_page`, `view_nothing` |
 | `src/lectern/api/sse.py` | 120 | Server-Sent Events stream helpers with periodic login re-check | `hub_stream`, `event_response`, `follow`, `pump` |
@@ -42,14 +42,14 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/projects/search.py` | 109 | SQLite FTS5 indexing and prefix search over `artifact_text` | `index`, `remove`, `chunks`, `match_expression`, `search` |
 | `src/lectern/projects/preview.py` | 79 | File tab preview classification and DOCX/ODT-to-Markdown conversion | `preview_kind`, `document_markdown` |
 | `src/lectern/projects/html_page.py` | 292 | Bundles a project HTML file's local CSS/images/scripts as `data:` URLs for `/view` | `inline_page` |
-| `src/lectern/agent/loop.py` | 1141 | Agent turn loop, tool execution, confirmation cards, exact-number checks | `TurnRun`, `run_turn`, `run_tool`, `call_model`, `load_history`, `maybe_compact` |
+| `src/lectern/agent/loop.py` | 1143 | Agent turn loop, tool execution, confirmation cards, exact-number checks | `TurnRun`, `run_turn`, `run_tool`, `call_model`, `load_history`, `maybe_compact` |
 | `src/lectern/agent/turns.py` | 616 | Concurrent turn manager, SSE/WS replay channels, follow-up scheduling | `TurnManager`, `Channel`, `Busy` |
 | `src/lectern/agent/core_tools.py` | 665 | Core chat tools (`project.*`, `document.*`, `artifact.*`, `session.*`, `tab.*`, `chat.*`) | `core_registry`, `asked_for_file`, `asked_to_delete`, `said_by_person` |
 | `src/lectern/agent/export_tools.py` | 234 | `export.formats` and `export.run` tools | `export_tools`, `write_export` |
 | `src/lectern/agent/followups.py` | 315 | Queued post-OCR tool calls (`task.after`) | `FollowUp`, `add`, `mark_held`, `pending`, `task_after_tool` |
-| `src/lectern/agent/context.py` | 267 | Context window assembly (pins, files, summary, turns) and token budgeting | `build`, `split_turns`, `answer_reserve`, `ContextTooSmall` |
+| `src/lectern/agent/context.py` | 274 | Context window assembly (pins, files, summary, turns) and token budgeting | `build`, `split_turns`, `answer_reserve`, `ContextTooSmall` |
 | `src/lectern/agent/compaction.py` | 123 | Summarises older turns when context exceeds 75% | `fold_point`, `write_summary`, `summary_request` |
-| `src/lectern/agent/prompts.py` | 114 | System prompt builder for chat turns | `system_prompt` |
+| `src/lectern/agent/prompts.py` | 141 | System prompt builder for chat turns; a child's account's rules | `system_prompt`, `CHILD_RULES`, `child_rules` |
 | `src/lectern/agent/numbers.py` | 41 | Extracts numbers from text/tool arguments for the exact-calculation guard | `numbers_in`, `written_numbers` |
 | `src/lectern/agent/state.py` | 118 | Chat session pins and compaction summary persistence | `ChatState`, `load`, `pin`, `unpin`, `save_summary` |
 | `src/lectern/agent/tools.py` | 198 | `AgentTool` definition (`prepare`, card fields, `card_when_forced`, `retries`), JSON schema validation, result pagination | `AgentTool`, `ToolContext`, `ToolResult`, `Registry`, `CardValue`, `page` |
@@ -86,8 +86,8 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/pdf_edit/tools.py` | 186 | `pdf.edit` and `pdf.fill` chat tools | `pdf_tools`, `EditParams`, `FillParams` |
 | `src/lectern/modules/image/generate.py` | 469 | Runs `sd-cli` per image (reference pictures with `-r`), tracks step progress, strips PNG metadata | `generate`, `Reference`, `size_settings`, `memory_flags`, `need_bytes` |
 | `src/lectern/modules/image/references.py` | 117 | Finds reference pictures among the person's files, checks them by content, rewrites them as scaled PNGs | `find`, `load`, `Found` |
-| `src/lectern/modules/image/prompt_gate.py` | 182 | Rewrites the chat's prompt by the image model's guide before the card (vision model with references) | `rewrite`, `clean`, `Shown`, `Gated` |
-| `src/lectern/modules/image/tools.py` | 418 | `image.generate` chat tool: `prepare` (references, the gate), card with prompt, pictures and shape | `GenerateParams`, `Prepared`, `shape_size`, `wait_text` |
+| `src/lectern/modules/image/prompt_gate.py` | 237 | Rewrites the chat's prompt by the image model's guide before the card (vision model with references) | `rewrite`, `clean`, `Shown`, `Gated` |
+| `src/lectern/modules/image/tools.py` | 437 | `image.generate` chat tool: `prepare` (references, the gate), card with prompt, pictures and shape | `GenerateParams`, `Prepared`, `shape_size`, `wait_text` |
 | `src/lectern/modules/web/fetch.py` | 205 | SSRF-guarded public HTTP/HTTPS fetcher with DNS-pinned IP connection | `fetch`, `check_url`, `is_public`, `FetchRefused` |
 | `src/lectern/modules/web/sources.py` | 190 | DuckDuckGo and Yahoo search engines with 30s rate-limit cooldown | `DuckDuckGo`, `Yahoo`, `ScrapedEngine` |
 | `src/lectern/modules/web/brave.py` | 68 | Brave Search API client | `BraveApi` |
@@ -134,19 +134,19 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 
 | File | Line range | Section / symbols |
 |---|---|---|
-| `src/lectern/agent/loop.py` (1141L) | `L74-186` | `TurnRun`, `History`, `load_history`, `as_openai`, `store_message`, `Reply` |
-| | `L189-393` | `call_model`, `build_context`, `maybe_compact`, `_tokenizer`, `_stream` |
-| | `L399-662` | `run_tool` (a tool's `prepare`, then its card), `_lift` (a call that worked lifts a failed one: `AgentTool.retries`), `_with_card_values`, `_run_stoppable`, `_ask` (confirmation card wait) |
-| | `L668-976` | `run_turn` (8-step loop), `_forced_call` (Image toggle), `_write_arguments` |
-| | `L979-1141` | Exact-number guards: `_may_check`, `_with_check`, `_Held`, `_unchecked`, `_with_call_check` |
+| `src/lectern/agent/loop.py` (1143L) | `L75-187` | `TurnRun`, `History`, `load_history`, `as_openai`, `store_message`, `Reply` |
+| | `L190-395` | `call_model`, `build_context`, `maybe_compact`, `_tokenizer`, `_stream` |
+| | `L401-664` | `run_tool` (a tool's `prepare`, then its card), `_lift` (a call that worked lifts a failed one: `AgentTool.retries`), `_with_card_values`, `_run_stoppable`, `_ask` (confirmation card wait) |
+| | `L670-978` | `run_turn` (8-step loop), `_forced_call` (Image toggle), `_write_arguments` |
+| | `L981-1143` | Exact-number guards: `_may_check`, `_with_check`, `_Held`, `_unchecked`, `_with_call_check` |
 | `src/lectern/modules/ocr/clean.py` (800L) | `L81-187` | `CleanBlock`, `CleanDoubt`, `CleanFix`, `CleanedPage`, `SCHEMA`, `page_message` |
 | | `L190-269` | `clean_page`, `_what_was_wrong`, `_say_loop_left_out` |
 | | `L332-504` | `keep_this_page` (neighbour-copy drop), `_narrow`, `_widen`, `_place_doubts` |
 | | `L568-790` | `restore_lookalikes`, `restore_missing_lines`, `upright_tables`, `ask_about_unmade_fixes` |
-| `src/lectern/cli.py` (753L) | `L38-165` | `serve`, `where_it_runs`, `url` |
-| | `L177-318` | `user_init`, `user_add`, `user_password`, `user_list`, `user_disable`, `user_enable` |
-| | `L328-447` | `LecternServer` (graceful shutdown & Windows stop event), `server_config`, `open_when_listening` |
-| | `L451-753` | `doctor`, `chat`, `bench`, `agent_check`, `swap_test`, `ocr_check` |
+| `src/lectern/cli.py` (877L) | `L38-168` | `serve`, `where_it_runs`, `url` |
+| | `L170-359` | `user_init`, `user_add`, `user_password`, `user_list`, `user_disable`, `user_enable`, `user_child` |
+| | `L362-484` | `LecternServer` (graceful shutdown & Windows stop event), `server_config`, `open_when_listening` |
+| | `L487-877` | `doctor`, `chat`, `bench`, `agent_check`, `swap_test`, `ocr_check` |
 | `src/lectern/modules/sandbox/tools.py` (730L) | `L46-255` | `script_stem`, `find_script`, `find_inputs`, `ensure_image`, `run_script`, `stored_run`, `describe_run` |
 | | `L261-358` | `RunParams`, `_code_run`, `code.run` tool definition |
 | | `L360-730` | `WriteParams`, `_code_write`, `_write_and_test` (3-try coder loop), `_sheet_previews`, `_runs_the_script` (its `retries`), `code.write` tool |
@@ -264,7 +264,7 @@ All `/api/*` routes except `/api/login` require `current_user` (`src/lectern/api
 | `PUT /api/voice/{code}` | `require_admin` | `src/lectern/modules/voice/api.py:67 (choose_voice)` |
 | `POST /api/voice/language` | `current_user` | `src/lectern/modules/voice/api.py:89 (reply_language)` |
 | `POST /api/voice/speak` | `current_user` | `src/lectern/modules/voice/api.py:96 (speak)` |
-| `POST /api/chat` | `current_user` | `src/lectern/api/chat.py:51 (chat)` |
+| `POST /api/chat` | `current_user` | `src/lectern/api/chat.py:70 (chat)` |
 | `POST /api/dev/swap-test`, `GET /api/dev/swap-test` | `require_admin` | `src/lectern/api/dev.py:24 (start_swap_test)`, `:48 (get_swap_test)` |
 
 ## 4. Agent tools (`24` tools)
@@ -302,12 +302,12 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 
 | Database & Alembic tree | Table name | ORM model (`file:line`) | Purpose |
 |---|---|---|---|
-| `lectern.sqlite` (`src/lectern/migrations/`) | `users` | `src/lectern/core/tables.py:38 (UserRow)` | Local user (`id=1`) and accounts (`login`, `password_hash`, `role`, `disabled`) |
-| | `logins` | `src/lectern/core/tables.py:57 (LoginRow)` | Active browser logins (`id_hash` SHA-256, per-login `token`, expiry) |
-| | `settings` | `src/lectern/core/tables.py:72 (SettingRow)` | App settings (role models, MLX toggle, web search enabled) |
-| | `projects` | `src/lectern/core/tables.py:79 (ProjectRow)` | Projects (`owner_id`, `uuid`, `name`, `root_path`, `removed_at`) |
-| | `downloads` | `src/lectern/core/tables.py:100 (DownloadRow)` | Model download status, progress, and installed Hugging Face `revision` |
-| | `image_timings` | `src/lectern/core/tables.py:117 (ImageTimingRow)` | Last generation duration per image model and pixel count |
+| `lectern.sqlite` (`src/lectern/migrations/`) | `users` | `src/lectern/core/tables.py:38 (UserRow)` | Local user (`id=1`) and accounts (`login`, `password_hash`, `role`, `disabled`, `child`, 0008) |
+| | `logins` | `src/lectern/core/tables.py:60 (LoginRow)` | Active browser logins (`id_hash` SHA-256, per-login `token`, expiry) |
+| | `settings` | `src/lectern/core/tables.py:75 (SettingRow)` | App settings (role models, MLX toggle, web search enabled) |
+| | `projects` | `src/lectern/core/tables.py:82 (ProjectRow)` | Projects (`owner_id`, `uuid`, `name`, `root_path`, `removed_at`) |
+| | `downloads` | `src/lectern/core/tables.py:104 (DownloadRow)` | Model download status, progress, and installed Hugging Face `revision` |
+| | `image_timings` | `src/lectern/core/tables.py:121 (ImageTimingRow)` | Last generation duration per image model and pixel count |
 | `project.sqlite` (`src/lectern/project_migrations/`) | `sessions` | `src/lectern/projects/tables.py:50 (SessionRow)` | Chat (`kind='chat'`) and OCR (`kind='ocr'`) sessions |
 | | `messages` | `src/lectern/projects/tables.py:66 (MessageRow)` | Chat transcript (`role`, `content`, `tool_calls`, `attachments`) |
 | | `confirmations` | `src/lectern/projects/tables.py:88 (ConfirmationRow)` | Tool confirmation cards (`pending`, `approved`, `declined`, `cancelled` with a `reason`), with their question and kind (p0012) |

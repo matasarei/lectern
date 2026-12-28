@@ -118,13 +118,16 @@ async def build(
     pins: list[tuple[str, str]] = (),  # (kind, text), in the order they were pinned
     summary: str = "",
     followups: list[str] = (),  # what's waiting for an OCR session, in words
+    closing: str = "",  # rules that end the system message, after all of the above
 ) -> Built:
     """`history` is the transcript in OpenAI message form, oldest first, ending with the
     current turn (its user message, and any tool calls made so far in it). When the chat has
-    a summary, `history` holds only the turns after it."""
+    a summary, `history` holds only the turns after it. `closing` (a child's account's
+    rules) comes after the pins, files and summary, so nothing the account wrote follows it
+    in the system message; it counts as system prompt."""
     budget = ctx - answer_reserve(ctx)
     tools_tokens = await counter.count(json.dumps(tools, ensure_ascii=False)) if tools else 0
-    system_tokens = await counter.count(system) + TOOL_OVERHEAD_TOKENS
+    system_tokens = await counter.count(system + closing) + TOOL_OVERHEAD_TOKENS
     # Pins go in whole, as many as fit a share of the context (newest first: on a small model
     # 20 of them would crowd out the chat). The summary is written to a fixed size
     # (see compaction.py).
@@ -142,8 +145,12 @@ async def build(
         raise ContextTooSmall("The system prompt and tools don't fit this model's context.")
 
     files, stubbed, files_tokens = await _pinned(attachments, int(room * PINNED_SHARE), counter)
-    # Most stable first, so the runner can reuse its cache: rules, pins, files, summary.
-    system_message = {"role": "system", "content": system + pinned + files + summarised}
+    # Most stable first, so the runner can reuse its cache: rules, pins, files, summary (and a
+    # child's rules, which must come last).
+    system_message = {
+        "role": "system",
+        "content": system + pinned + files + summarised + closing,
+    }
     room -= files_tokens
 
     turns = split_turns(history)
