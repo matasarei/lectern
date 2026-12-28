@@ -42,6 +42,7 @@ from lectern.agent.prompts import (
     HELD_BLANK,
     HELD_GUARD,
     HELD_NOTE,
+    child_rules,
     system_prompt,
 )
 from lectern.agent.state import ChatState
@@ -250,6 +251,7 @@ async def build_context(run: TurnRun, history: History, ctx: int, counter: Count
             pins=[(p.kind, p.text) for p in history.state.pinned],
             summary=history.state.summary,
             followups=[f.label for f in history.state.followups if f.tool],  # not notices
+            closing=child_rules(run.user),
         )
     except ContextTooSmall as exc:
         raise TurnFailed(str(exc)) from None

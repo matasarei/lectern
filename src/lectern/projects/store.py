@@ -141,7 +141,7 @@ class ProjectStore:
         chat's follow-up)."""
         with self.app_sessions() as session:
             row = session.get(UserRow, user_id)
-            return User(id=row.id, name=row.name, login=row.login, role=row.role)
+            return User(id=row.id, name=row.name, login=row.login, role=row.role, child=row.child)
 
     def get(self, user: User, project_id: int) -> Project:
         with self.app_sessions() as session:

@@ -208,7 +208,7 @@ def _or_say_why(action) -> None:  # noqa: ANN001
 
     refusals = (
         accounts.AlreadySetUp, accounts.NotSetUp, accounts.BadName, accounts.NameTaken,
-        accounts.NoSuchUser, accounts.LastAdmin, WeakPassword,
+        accounts.NoSuchUser, accounts.LastAdmin, accounts.AdminNotChild, WeakPassword,
     )  # fmt: skip
     try:
         action()
@@ -255,15 +255,24 @@ def user_add(
     admin: bool = typer.Option(
         False, "--admin", help="May also manage models, settings and accounts."
     ),
+    child: bool = typer.Option(
+        False, "--child", help="A child's account: the models answer it as a young reader."
+    ),
 ) -> None:
     """Add a person. They get a workspace of their own."""
     from lectern.core import accounts
 
     sessions = _accounts_or_exit()
+    if admin and child:  # said before the password is asked for, not after
+        typer.echo(accounts.ADMIN_NOT_CHILD, err=True)
+        raise typer.Exit(1)
     password = _new_password()
     made: list = []
-    _or_say_why(lambda: made.append(accounts.add_user(sessions, login, password, admin=admin)))
-    typer.echo(f"Added {made[0].login} ({made[0].role}).")
+    _or_say_why(
+        lambda: made.append(accounts.add_user(sessions, login, password, admin=admin, child=child))
+    )
+    kind = f"{made[0].role}, a child's account" if made[0].child else made[0].role
+    typer.echo(f"Added {made[0].login} ({kind}).")
 
 
 @user_app.command("password")
@@ -293,9 +302,11 @@ def user_list() -> None:
     if not accounts.accounts_on(sessions):
         typer.echo("Nobody signs in here yet. Start with: lectern user init <name>")
         return
+    children = accounts.children(sessions)
     for person in accounts.describe(sessions):
+        child = "  child" if person["login"] in children else ""
         off = "  disabled" if person["disabled"] else ""
-        typer.echo(f"{person['login']}  {person['role']}{off}")
+        typer.echo(f"{person['login']}  {person['role']}{child}{off}")
 
 
 @user_app.command("disable")
@@ -316,6 +327,32 @@ def user_enable(login: str = typer.Argument(..., help="Whose account to enable a
     sessions = _accounts_or_exit()
     _or_say_why(lambda: accounts.set_disabled(sessions, login, False))
     typer.echo(f"{login.strip().lower()} can sign in again.")
+
+
+@user_app.command("child")
+def user_child(
+    login: str = typer.Argument(..., help="Whose account."),
+    on: bool | None = typer.Option(
+        None,
+        "--on/--off",
+        help="Make it a child's account, or an ordinary one again. Neither: say which it is.",
+    ),
+) -> None:
+    """A child's account works like any other, except that every model writing for it is
+    told to answer a young reader: no mature language, and every question answered truly and
+    gently. Only this command changes it; the account itself can't."""
+    from lectern.core import accounts
+
+    sessions = _accounts_or_exit()
+    name = login.strip().lower()
+    if on is not None:
+        _or_say_why(lambda: accounts.set_child(sessions, name, on))
+    else:
+        _or_say_why(lambda: accounts.describe(sessions, name) or _no_such(name))
+    if name in accounts.children(sessions):
+        typer.echo(f"{name} is a child's account: the models answer it as a young reader.")
+    else:
+        typer.echo(f"{name} is not a child's account.")
 
 
 # The page keeps event streams open (runtime and download progress). Uvicorn's graceful

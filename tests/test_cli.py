@@ -357,6 +357,66 @@ def test_user_commands_say_why_they_refuse(paths, args, typed, says):
     assert result.exit_code == 1 and says in result.output
 
 
+def test_user_child_sets_shows_and_unsets_it_on_new_and_existing_accounts(paths):
+    from datetime import UTC, datetime
+
+    from lectern.core import accounts
+
+    noon = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)  # the commands themselves take no time
+
+    _user("init", "yevhen", typed=_twice(PASSWORD))
+    _user("add", "olena", typed=_twice(PASSWORD))
+    added = _user("add", "mia", "--child", typed=_twice(PASSWORD))
+    assert added.exit_code == 0 and "Added mia (member, a child's account)." in added.output
+
+    assert [line.split() for line in _user("list").output.strip().splitlines()] == [
+        ["yevhen", "admin"],
+        ["olena", "member"],
+        ["mia", "member", "child"],
+    ]
+    shown = _user("child", "Mia")
+    assert shown.exit_code == 0 and "mia is a child's account" in shown.output
+    assert "olena is not a child's account." in _user("child", "olena").output
+
+    # An account there already
+    assert _user("child", "olena", "--on").exit_code == 0
+    sessions = _sessions(paths)
+    assert accounts.sign_in(sessions, "olena", PASSWORD, noon).child is True
+    assert _user("child", "mia", "--off").exit_code == 0
+    assert "mia is not a child's account." in _user("child", "mia").output
+    assert accounts.sign_in(sessions, "mia", PASSWORD, noon).child is False
+    assert accounts.children(sessions) == {"olena"}
+    off = _user("child", "olena", "--off")
+    assert "olena is not a child's account." in off.output
+    assert _user("child", "olena", "--off").exit_code == 0  # twice: nothing more to do
+    assert accounts.children(sessions) == set()
+
+
+@pytest.mark.parametrize(
+    ("args", "typed", "says"),
+    [
+        (["child", "yevhen", "--on"], "", "admin's account can't be a child's"),
+        (["add", "taras", "--admin", "--child"], "", "admin's account can't be a child's"),
+        (["child", "nobody"], "", "No account"),
+        (["child", "nobody", "--on"], "", "No account"),
+    ],
+)
+def test_user_child_says_why_it_refuses(paths, args, typed, says):
+    from lectern.core import accounts
+
+    _user("init", "yevhen", typed=_twice(PASSWORD))
+    result = _user(*args, typed=typed)
+    assert result.exit_code == 1 and says in result.output
+    assert "Password" not in result.output  # refused before asking for one
+    assert accounts.children(_sessions(paths)) == set()
+    assert [p["login"] for p in accounts.describe(_sessions(paths))] == ["yevhen"]
+
+
+def test_user_child_needs_accounts(paths):
+    result = _user("child", "mia", "--on")
+    assert result.exit_code == 1 and "lectern user init" in result.output
+
+
 def test_before_accounts_are_set_up_only_init_makes_sense(paths):
     result = _user("add", "olena", typed=_twice(PASSWORD))
     assert result.exit_code == 1 and "lectern user init" in result.output

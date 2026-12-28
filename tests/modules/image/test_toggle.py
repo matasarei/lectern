@@ -61,10 +61,10 @@ def _argv(tmp_path) -> list[str]:  # noqa: ANN001
     return json.loads((tmp_path / "bin" / "argv.json").read_text())
 
 
-async def _send(manager, project, text, force, approve=True, attachments=()):  # noqa: ANN001, ANN202
+async def _send(manager, project, text, force, approve=True, attachments=(), user=LOCAL_USER):  # noqa: ANN001, ANN202
     """Send, approve the picture's card when one comes, and wait for the turn."""
     key = (project.id, 1)
-    await manager.send(project, LOCAL_USER, 1, text, list(attachments), force)
+    await manager.send(project, user, 1, text, list(attachments), force)
     for _ in range(500):
         card = next((e for e in manager.channel(key).events if e["type"] == "confirm"), None)
         if card is not None:
@@ -128,6 +128,34 @@ def test_the_toggle_makes_one_picture_after_its_card_from_a_prompt_held_to_a_sch
     assert roles[2][1].startswith("Made images/")
     assert roles[3][1] == "Here it is."
     assert (project_images := project.root / "images").is_dir() and any(project_images.iterdir())
+
+
+def test_for_a_childs_account_the_arguments_the_prompt_and_the_reply_all_get_its_rules(
+    chat, tmp_path
+):
+    """The model writing the prompt, the gate rewriting it for the card, and the reply after
+    the picture: each call ends its system message with the child's rules."""
+    import dataclasses
+
+    from lectern.agent.prompts import CHILD_RULES
+
+    manager, project, handle = chat(
+        [
+            json_reply({"prompt": "a lighthouse in fog"}),
+            gate_reply("A white lighthouse in thick fog, soft grey light."),
+            text_reply("Here it is."),
+        ]
+    )
+    child = dataclasses.replace(LOCAL_USER, child=True)
+
+    status = asyncio.run(_send(manager, project, "a lighthouse", IMAGE, user=child))
+
+    assert status == "done"
+    arguments, gate, reply = handle.requests
+    assert "response_format" in arguments and "tools" in reply
+    for request in (arguments, gate, reply):
+        assert request["messages"][0]["role"] == "system"
+        assert request["messages"][0]["content"].endswith(CHILD_RULES)
 
 
 def test_the_card_says_what_downloads_first_and_declining_makes_nothing(chat, store, tmp_path):

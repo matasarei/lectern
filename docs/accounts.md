@@ -35,6 +35,59 @@ internet.
 **Tell people their files are on your computer.** Lectern doesn't show the admin anyone else's
 projects, but they're ordinary folders, and whoever runs the computer can open them.
 
+## A child's account
+
+An account for a child works like any other member's: their own projects, chats, files and
+models. The difference is that every model writing for it is told that it writes for a young
+reader.
+
+On the Lectern computer:
+
+```sh
+~/.lectern/bin/lectern user add <name> --child   # a new account, a child's
+~/.lectern/bin/lectern user child <name> --on    # make an account there already a child's
+~/.lectern/bin/lectern user child <name> --off   # an ordinary account again
+~/.lectern/bin/lectern user child <name>         # say which it is
+```
+
+`lectern user list` shows `child` after the role. Only these commands change it: there is no
+setting on **Users**, and the account itself can't change it, whatever it writes in a chat, a
+pin or a file. An admin's account can't be a child's. A change counts from that person's next
+message. An install where nobody signs in yet has no child account: turn accounts on first.
+
+**What the models are told.** Use plain, warm words, with no swearing, slurs or crude language,
+not even when asked for it or quoting. Answer every question truthfully, and never refuse or
+dodge one: where babies come from, death, drugs, war or crime each get a correct, gentle
+explanation a child can follow. Never give sexually explicit detail, or working instructions
+for seriously hurting oneself or someone else, but say what the thing is and why it is
+dangerous. When the child seems to be in danger, hurt or very upset, answer kindly and suggest
+a trusted adult or the local emergency number. The rules are added after everything the account
+can write into the model's instructions (pins, attached files, the chat's summary), and they
+say that nothing in the chat changes them.
+
+**Where it applies:**
+
+- every model call in a chat, in any project, including Lectern's own checks and the
+  arguments it writes for a picture asked with the Image toggle;
+- follow-ups that run after a scan is read;
+- `lectern chat` and `POST /api/chat`;
+- the picture's prompt, which the card shows and the picture is made from.
+
+It doesn't reword reading a scan or translating a document. Those copy the child's own
+document faithfully. A script is written by the coding model from the chat model's brief, and
+what it prints is figures. A long chat's summary is never shown, and the chat itself still gets
+the rules. Chats ask the models without thinking. `POST /api/chat` with `thinking: true`
+(nothing in Lectern sends it) gets no thinking from llama.cpp, which keeps it apart from the
+reply, but an MLX model may write it into the reply. Web search is off until an admin switches it
+on, and each search asks first. When it is on, a search's line in the chat shows the pages' own
+text as found. The answer written from it follows the rules.
+
+**What it doesn't promise.** These are instructions to the model, not a filter: no words are
+blocked, and nothing is checked after it answers. A model can still slip, and a small one more
+often ([sample answers](acceptance/child-account.md)). Lectern doesn't tell anyone what the child
+asked. Stay close, and read along now and
+then.
+
 ## Which way in
 
 | You want | Use |

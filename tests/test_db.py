@@ -134,6 +134,30 @@ def test_accounts_are_added_to_an_install_that_had_one_local_user(tmp_path):
     engine.dispose()
 
 
+def test_accounts_from_before_child_accounts_are_not_childrens(tmp_path):
+    """0008: every account there is stays an ordinary one, and the upgrade runs once."""
+    from sqlalchemy import text
+
+    engine = make_engine(tmp_path / "app.sqlite")
+    _upgrade(engine, "0007")
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE users SET login = 'yevhen', password_hash = 'x'"))
+        connection.execute(
+            text(
+                "INSERT INTO users (name, login, role, disabled, failed_logins, created_at)"
+                " VALUES ('olena', 'olena', 'member', 0, 0, '2026-12-01 00:00:00')"
+            )
+        )
+
+    migrate(engine)
+    migrate(engine)  # and again: nothing more to do
+
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT login, child FROM users ORDER BY id")).all()
+    assert rows == [("yevhen", 0), ("olena", 0)]
+    engine.dispose()
+
+
 def test_projects_made_before_removal_existed_are_not_removed(tmp_path):
     """0005: every project there was is still a project (removed_at is empty)."""
     from sqlalchemy import text

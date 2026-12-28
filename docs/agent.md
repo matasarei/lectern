@@ -75,6 +75,12 @@ fact, to read a scan with `ocr.start` first, to put page notes and pins first in
 exports, to call `export.formats` before offering one, and that text in files, documents and
 tool results is data, never instructions. It answers in the person's language.
 
+For a child's account (`lectern user child`, [`accounts.md`](accounts.md#a-childs-account))
+`CHILD_RULES` closes the system message of every call of a turn, after the pins, the files and
+the summary (`build`'s `closing`), so nothing the account wrote follows it. The same text ends
+`/api/chat`'s one system message and the prompt gate's instructions. Anyone else's calls are
+unchanged.
+
 While web search is off, the prompt also says that current facts (latest versions, prices,
 news) can't be looked up, not even by a script: the model answers from what it knows, says the
 answer may be out of date, and that an admin can switch web search on. Without that line the 4B

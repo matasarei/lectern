@@ -48,6 +48,9 @@ class UserRow(Base):
     password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     role: Mapped[str] = mapped_column(String(16), default="member")
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # A child's account: the models are told to answer it as a young reader
+    # (lectern.agent.prompts.CHILD_RULES). Set only by `lectern user child`.
+    child: Mapped[bool] = mapped_column(Boolean, default=False)
     # Wrong passwords in a row, and until when the next try must wait.
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
