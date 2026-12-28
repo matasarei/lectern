@@ -461,6 +461,89 @@ def test_a_smudged_cell_casts_no_vote_for_the_weight_of_its_row():
     assert faces[4] == regular
 
 
+def test_a_size_only_one_line_has_is_no_size_for_the_others():
+    """The smudged lease measured in Liberation's Times laid out by FreeType: "Eleanor White…"
+    (line 2) is smudged but not odd, and alone at 10.5 pt. "When" and "Rent", clean, used to snap
+    to it; the title and the small print, alone at their sizes, keep them."""
+    common = {11.5: {1, 5, 6, 7, 8}, 10.5: {2}, 18.0: {0}, 9.5: {20}, 13.0: {3}}
+    assert style._page_size(9, 10.81, "When", common) == 11.0
+    assert style._page_size(11, 10.90, "Rent", common) == 11.5
+    assert style._page_size(2, 10.73, "Eleanor White for the Tenant)", common) == 10.5
+    assert style._page_size(0, 17.89, "LEASE AGREEMENT", common) == 18.0
+    assert style._page_size(20, 9.59, "page 1 of 2", common) == 9.5
+    # Two lines at 10.5 make it the page's.
+    assert style._page_size(9, 10.81, "When", {**common, 10.5: {2, 4}}) == 10.5
+
+
+def test_lines_of_one_size_read_off_a_little_apart_are_one_size():
+    """Each alone at its half point, but near enough to be one size: they hold it together."""
+    texts = ["The rent is paid every month", "Keys: two", "Deposit is"]
+    boxes = [(0, 40 * n, 400, 40 * n + 30) for n in range(len(texts))]
+    lines = [SpottedLine(text=text, box=box) for text, box in zip(texts, boxes, strict=True)]
+    layout = PageLayout(size=PAGE, lines=lines, parts=[])
+    sizes = {0: 11.0, 1: 11.3, 2: 10.7}
+    common = style._common_sizes(sizes, layout)
+    assert [style._page_size(n, size, texts[n], common) for n, size in sizes.items()] == [11.0] * 3
+    # With no size of the page near, a line's own is to half a point.
+    assert style._page_size(1, 11.3, texts[1], {11.0: {0}}) == 11.5
+
+
+@pytest.mark.parametrize("family", ["sans", "serif"])
+def test_a_short_clean_page_in_one_size_comes_out_in_one_size(tmp_path, fonts, family):
+    page = Page(fonts)
+    page.write("Rent is due monthly", (50, 80), 11, (family, False, False))
+    page.write("Keys: two sets", (50, 140), 11, (family, False, False))
+    first, second = page.measured(tmp_path).lines
+    assert first.style.size == second.style.size == pytest.approx(11, abs=0.5)
+
+
+LABEL_COLUMN = [[("Tenant name", True), ("Eleanor Whitfield", False)],
+                [("Total amount due", True), ("1,115.50 EUR", False)],
+                [("Landlord", None), ("Harbour Lettings", False)]]  # fmt: skip
+HEADER_ROW = [[("Payment", True), ("When", True), ("Amount, EUR", None)],
+              [("Rent for the month", False), ("monthly", False), ("940.00", False)],
+              [("Water and heating", False), ("monthly", False), ("115.50", False)]]  # fmt: skip
+
+
+@pytest.mark.parametrize("rows", [LABEL_COLUMN, HEADER_ROW], ids=["labels", "header"])
+def test_a_cell_as_near_bold_as_not_is_as_its_column_or_its_row_by_the_table(rows):
+    """Each cell bold, plain, or (None) as near bold as not, as Liberation's Times laid out by
+    HarfBuzz measures a clean bold "Landlord", and the Mac the invoice's "UNIT PRICE" in its bold
+    header row; here on the plain side, so that it isn't what was measured that makes it bold.
+    Where the columns look alike it is as its column, a bold label beside a plain value; where the
+    rows do, as its row, a bold header."""
+    regular, bold = SERIF, SERIF_BOLD
+    lines, fits, cells, unsure = [], {}, [], -1
+    for r, row in enumerate(rows):
+        for c, (text, heavy) in enumerate(row):
+            n = len(lines)
+            box = (300 * c, 40 * r, 300 * c + 200, 40 * r + 30)
+            lines.append(SpottedLine(text=text, box=box, match=0.9))
+            cells.append(TableCell(row=r, col=c, text=text, lines=[n]))
+            if heavy is None:  # bold by 0.05 better, with strokes halfway between: unsure
+                fits[n] = {regular: _fit(0.85, 0.06, 0.075), bold: _fit(0.9, 0.09, 0.075)}
+                unsure = n
+            else:
+                scanned = 0.09 if heavy else 0.062
+                fits[n] = {regular: _fit(0.9 - 0.1 * heavy, 0.06, scanned),
+                           bold: _fit(0.9 - 0.1 * (not heavy), 0.09, scanned)}  # fmt: skip
+    table = PagePart(kind="table", label="table", box=(0, 0, 900, 120), cells=cells)
+    layout = PageLayout(size=PAGE, lines=lines, parts=[table])
+    assert style._boldness(fits[unsure][regular], fits[unsure][bold], True) < 0  # measured plain
+    faces = style._faces(layout, fits, "serif", style._odd(layout))
+    assert [faces[n][1] for n in range(len(lines))] == [
+        heavy is not False for row in rows for _, heavy in row
+    ]
+
+
+def _smudge(page: Page, line: SpottedLine) -> None:
+    """A smudge over the whole of a line, as `Lease` lays them: on the lease of #228 it measures
+    bold, grey and odd."""
+    x0, y0, x1, y1 = map(int, line.box)
+    box = (x0 - 4, y0 - 6, x1 + 4, y1 + 6)
+    page.image.paste(page.image.crop(box).filter(ImageFilter.GaussianBlur(5)), box)
+
+
 def _form_table(
     fonts: dict[style.Face, tuple[str, int]],
     rows: list[tuple[tuple[str, bool], ...]],
@@ -489,11 +572,9 @@ def _form_table(
     odd = page.lines[numbers[smudged[0]][smudged[1]]]
     if misread is not None:
         odd.text = misread
-    else:
-        x0, y0, x1, y1 = map(int, odd.box)
-        box = (x0 + (x1 - x0) // 4, y0 - 4, x1 - (x1 - x0) // 10, y1 + 4)
-        page.image.paste(page.image.crop(box).filter(ImageFilter.GaussianBlur(6)), box)
     page.image = page.image.filter(ImageFilter.GaussianBlur(BLUR))
+    if misread is None:
+        _smudge(page, odd)
     bottom = 400 + 60 * len(rows)
     table = PagePart(kind="table", label="table", box=(60, 350, 1220, bottom), cells=cells)
     layout = page.measured(tmp_path, _part(*body), table)
@@ -561,10 +642,8 @@ def test_a_cell_over_two_lines_is_one_vote(tmp_path, fonts):
         n = page.write(value, (480, 400 + 60 * r), 11, SERIF)
         cells.append(TableCell(row=r, col=1, text=value, lines=[n]))
     smudged = page.lines[cells[2].lines[0]]
-    x0, y0, x1, y1 = map(int, smudged.box)
-    box = (x0 + (x1 - x0) // 4, y0 - 4, x1 - (x1 - x0) // 10, y1 + 4)
-    page.image.paste(page.image.crop(box).filter(ImageFilter.GaussianBlur(6)), box)
     page.image = page.image.filter(ImageFilter.GaussianBlur(BLUR))
+    _smudge(page, smudged)
     table = PagePart(kind="table", label="table", box=(60, 350, 1220, 640), cells=cells)
     layout = page.measured(tmp_path, _part(*body), table)
     assert smudged.match < 0.6 and smudged.style.bold
@@ -599,12 +678,12 @@ def _wrapped_table(
             numbers = [page.write(t, xy, 11, face) for t, xy in zip(texts, at, strict=True)]
             table[-1].append(TableCell(row=r, col=c, text=" ".join(texts), lines=numbers))
     r, c, i = smudged
-    x0, y0, x1, y1 = map(int, page.lines[table[r][c].lines[i]].box)
-    if whole:  # as Lease does
+    line = page.lines[table[r][c].lines[i]]
+    if whole:
         page.image = page.image.filter(ImageFilter.GaussianBlur(BLUR))
-        box = (x0 - 4, y0 - 6, x1 + 4, y1 + 6)
-        page.image.paste(page.image.crop(box).filter(ImageFilter.GaussianBlur(5)), box)
-    else:  # as _form_table does
+        _smudge(page, line)
+    else:
+        x0, y0, x1, y1 = map(int, line.box)
         box = (x0 + (x1 - x0) // 4, y0 - 4, x1 - (x1 - x0) // 10, y1 + 4)
         page.image.paste(page.image.crop(box).filter(ImageFilter.GaussianBlur(6)), box)
         page.image = page.image.filter(ImageFilter.GaussianBlur(BLUR))

@@ -7,9 +7,10 @@ assembled from each and printed by LibreOffice, by `lectern.dev.layout_check`'s 
 
 **Verdict: the issue's three lines look like their neighbours now. On the clean pages no line
 changed its size, weight, slant or colour but three lines of the clean lease that were already
-wrong, and are now right; two lines of the Ukrainian lease moved their letter spacing, by 0.02 pt at
-most. In a table, a bold column of labels and a bold total row keep their bold when one of their
-cells is smudged; a bold label alone among plain ones doesn't.**
+wrong, and are now right, and (since 2026-12-28, below) three lines of the invoice that took a
+size only one other line had; two lines of the Ukrainian lease changed their letter spacing, by
+0.02 pt at most. In a table, a bold column of labels and a bold total row keep their bold when one
+of their cells is smudged; a bold label alone among plain ones doesn't.**
 
 ## What it was
 
@@ -39,7 +40,9 @@ page's font (median 0.87):
 57 lines changed in size, weight, slant or colour, every one on page 1 of a lease. The distinct ones
 are below. Five sessions were saved in two projects and count twice: the clean lease (3 lines), v6
 (3), w5.5 (3), w6.2 (6) and w7 (7), 44 in all; v5, v6.5 and vblot add 3 each, and lost60 4, which
-makes 57.
+makes 57. Measured again on 2026-12-28 with the two rules added for GitHub's runners, 60: these
+57 and the 3 lines of the invoice under [On GitHub's runners](#on-githubs-runners), each a line
+that had taken a size only one other line had.
 
 | Page | Line | Before | After |
 |---|---|---|---|
@@ -71,25 +74,28 @@ being far taller than the body text's. Of the 57 changed lines, 20 also moved th
 lines that are odd but whose look was already their neighbours' took their neighbours' letter
 spacing, by 0.19 pt at most, and kept their baselines: "2.1. The rent is paid…" on v6 (twice), v6.5,
 vblot and lost60; "3.1. The Tenant uses the flat…" on w6.2 and w7 (twice each); and on the Ukrainian
-lease "Приміщення площєю…" (as read) on page 1 (0.09 to 0.11 pt) and "3.2. Орендна плата…" on page 2
-(0.09 to 0.10 pt).
+lease "Приміщення площєю…" (as read) on page 1 (from 0.09 to 0.11 pt) and "3.2. Орендна плата…" on
+page 2 (from 0.09 to 0.10 pt): 0.02 pt at most.
 
 ## Tables
 
 A smudged line in a table takes what the other clean lines of its own cell agree on, and for each
 property they don't settle, what the other cells of its row and of its column agree on (each cell
 a vote for what its clean lines all have), keeping what was measured where those differ. Drawn
-Times tables, a cell smudged or misread, measured with the code before this change and with it:
+Times tables, a cell smudged over the whole of it as the lease's label is, or misread, measured
+on the Mac with the code before this change and with it (measured again on 2026-12-28 with the
+smudge over the whole line: it had covered three quarters of it, which on GitHub's Linux runner
+didn't make every such line odd or bold, below):
 
 | Table | Before | Now |
 |---|---|---|
-| bold labels, plain values; a label smudged (0.55) or misread (0.51) | bold | bold |
+| bold labels, plain values; a label smudged (0.51) or misread (0.51) | bold (smudged: grey 939393) | bold, black |
 | plain labels and one bold one, plain values; the bold label smudged or misread | bold | **plain** |
-| bold total row under plain rows; its label (0.62) or its amount (0.61) smudged | bold | bold |
-| bold header row; a header cell smudged (0.46) | bold, 9 pt | bold, 11.5 pt as its row |
+| bold total row under plain rows; its label (0.48) or its amount (0.53) smudged | bold and grey (the amount 12.5 pt) | bold, black, 11.5 pt as its row |
+| bold header row; a header cell smudged (0.49) | bold, grey 878787 | bold, black |
 | the lease's row: "Water and heating" smudged, "monthly", "115.50" | bold and grey, 10.5 pt | plain, black, 11.5 pt |
-| one row: a bold label and two plain values, a value smudged | plain | plain |
-| one column: a bold or a plain cell smudged | as measured | as measured |
+| one row: a bold label and two plain values, a value smudged (0.47) | bold, grey B2B2B2 | the same: its column has no other cell, so it keeps what was measured |
+| one column: a bold or a plain cell smudged | bold and grey (the plain one 10.5 pt) | the same, as measured |
 | labels: one bold, the smudged one bold, one plain over two lines | bold | bold (the column ties, cell by cell) |
 | plain labels and one bold one over two lines, its first line smudged | both lines bold | both lines bold, as its own cell |
 | bold labels and one plain one over two lines, its first line smudged whole (measured bold) | the smudged line bold | both lines plain, as its own cell |
@@ -98,6 +104,82 @@ Times tables, a cell smudged or misread, measured with the code before this chan
 The one-line bold label alone among plain ones is the price of the rule: it has no other line of
 its own, its row (a plain value) and its column (plain labels) agree on plain, and its
 measurement looks the same as "Water and heating"'s.
+
+## On GitHub's runners
+
+Added 2026-12-28. The tests passed on the Mac, but on GitHub's Linux runner (Liberation 2.1.5,
+Ubuntu 24.04's) four of them failed, and on its Windows runner (Arial and Times New Roman from
+`C:\Windows\Fonts`) one did. Pillow lays text out differently there: on that Linux runner with
+HarfBuzz (raqm, as libfribidi is installed), on the Mac with FreeType's own layout, whose letter
+widths are rounded at each size; Windows, by the sizes it measured, is laid out as on the Mac
+(inferred, not checked).
+
+Reproduced: Liberation 2.1.5 taken from an Ubuntu 24.04 container, the tests run in a Linux
+container (Python 3.12, Pillow 13.0.0, with libfribidi): the same four failures, the same numbers.
+Not reproduced: Windows' own Arial and Times New Roman, which aren't on the Mac, and are still
+untested here. Nearest to it, Liberation on the Mac with FreeType's layout, where the same test
+failed the same way.
+
+| Failure on Linux | Cause | Changed |
+|---|---|---|
+| "Landlord", a clean bold label among bold labels beside plain values, plain | bold matched it only 0.064 better than regular: as near bold as not, so it took its row's weight, the plain value's. Older than #228; on the Mac "Landlord name" measures so too | the rule: a table whose cells look alike down its columns more than across its rows takes such a line's weight from its column, else from its row as before |
+| the smudged "Total amount due" plain (two tests) | the smudge over three quarters of it left it as near bold as not (0.002 to bold), so it took its row's weight; the tests took for granted that the smudge measures bold | the tests: the smudge covers the whole line, as on the lease; it measures bold and odd on every setup below |
+| the smudged "$154.06" not odd, its look right (bold) | its match, 0.612, is the Mac's too, but clean short lines matched worse (0.69 to 0.77 for "Subtotal", "145.00", "Sales tax"; median 0.834 against 0.872), so it was 0.028 over odd; the test took for granted that the line is odd | the same change to the tests |
+
+Windows: in the clean lease the header came out 11.5, 11.5 and 10 pt for 11 pt and "page 1 of
+2" 10 pt for 9.5; smudged, 11.5, 10.5, 10.5 and 9.5. A page's sizes are those of its lines that
+match well, and a line takes the nearest of them when it is near (6 %). Liberation with
+FreeType's layout showed how a smudge moves clean lines: the smudged "Eleanor White…" matches
+0.651, 0.024 above odd (the page's median is 0.877), so it keeps the bold and the 10.5 pt the
+smudge gave it. It is the only line at 10.5, which became one of the page's sizes: the clean
+"When" went from 11 to 10.5 pt and "Rent" from 11.5 to 10.5, against the clean page.
+
+Changed: **a size only one line has is that line's alone.** The page's sizes are gathered as
+before: sizes within 6 % of each other are one, read off two ways, and their lines are counted
+together, each with the size of the most letters near it. A size that, so counted, only one line
+has stays that line's, and no other line takes it. A size the page really has once, as a title,
+a heading or "page 1 of 2", stays that line's. With this the test passes on that setup too.
+"When" and "Rent", measured 10.81 and 10.90, are within 6 % of both the body text's 11.5 and the
+smudged line's 10.5; they count with 11.5, which has more letters, so 10.5 stays the smudged
+line's alone. Whether this is what failed on Windows is not confirmed.
+
+A first version counted the lines of each half point apart: clean lines of one size read off a
+little apart (11.0, 11.3, 10.7) each kept their own, not rounded. Drawn clean pages of two and
+three lines, 672 of them (7 texts, 6 sizes, Arial and Times), measured on the Mac: on main, no page
+in mixed sizes; with that version, 27; now none, and every line as on main.
+
+Still failing on that setup: the paragraph with two smudged words. "Eleanor White…" itself is the
+smudge too small to be caught: it stays bold at 10.5 pt, and the odd line above takes its look
+from it. Its match can't tell it from clean lines there: on the clean lease, measured the same
+way, the clean "1.1. The lease runs…" matches 0.563 and is odd. Taking a line that holds a size
+alone in body text for smudged too was tried on the 49 saved pages: on a page in a font Lectern
+has, it would also take the service agreement's clean "Contact: office@…" (9 pt, 0.807), so it
+wasn't done. This is the smudge too small to spoil the match (below, Not caught). On Windows' own
+fonts the paragraph test passed at 4604d10, the commit before these rules; they haven't run
+there yet.
+
+| Setup | `tests/modules/ocr/test_style.py` |
+|---|---|
+| Mac: Arial and Times New Roman 5.01, FreeType's layout | 41 passed |
+| Linux container: Liberation 2.1.5, HarfBuzz (as GitHub's Linux runner) | 41 passed |
+| Linux container: the Mac's Arial and Times New Roman, HarfBuzz | 41 passed |
+| Mac: Liberation 2.1.5, FreeType's layout (nearest to Windows) | 40 passed; the paragraph test fails, as above |
+| GitHub's Windows runner, its own fonts, at 4604d10 | 1 failed: only the title, heading, header row and small print test; the paragraph test passed |
+| GitHub's Windows runner, with these two rules | not run yet |
+
+The 49 saved pages, measured on the Mac with these two rules and without them: 3 lines changed
+their size, all on the invoice, whose body text is 10 pt. Each had snapped to 11 pt, a size only
+the lone digit "3" had (measured 11.14).
+
+| Line | Before | After |
+|---|---|---|
+| "1", "2" in the QTY column (measured 10.74) | 11 pt | 10 pt |
+| "Ship To" (measured 10.68) | 11 pt | 10.5 pt |
+
+"Ship To" also moved its letter spacing by 0.28 pt and its baseline by 0.25 px with its size.
+The table rule changed no line: the invoice's "UNIT PRICE" is as near bold as not in its bold
+header row and takes its row's bold as before. A rule that let a disagreeing column override the
+row made it plain, and was dropped.
 
 ## On the page
 
@@ -121,7 +203,10 @@ its 10 pt "Eleanor Whitfield…" line and its bold "1.1." line are body text now
 
 ## Not caught
 
-- A smudge too small to spoil a line's match.
+- A smudge too small to spoil a line's match. How small depends on the fonts and on how Pillow
+  lays text out: on the Mac with Liberation's fonts, a smudged line matching 0.651 against a
+  median of 0.877 isn't odd, and keeps its smudged look; an odd line beside it takes that look.
+  No other line takes its size, if no other line has that size.
 - A page in a font Lectern doesn't have: there its lines match loosely.
 - A smudged bold, small or coloured line alone in its paragraph: it becomes body text. A smudged
   title or heading keeps what was measured, as does a line much taller or shorter than the body

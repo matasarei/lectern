@@ -23,6 +23,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
@@ -188,10 +189,7 @@ def _measure_lines(
     common = _common_sizes({n: size for n, size in sizes.items() if n not in odd}, layout)
     for n, ink in inks.items():
         line = layout.lines[n]
-        size = min(common, key=lambda s: abs(s - sizes[n]), default=sizes[n])
-        # A letter or two is measured by the pixel: less has to agree for it to be a usual size.
-        near = SAME_SIZE * (2 if len(line.text) < SHORT else 1)
-        size = size if abs(size / sizes[n] - 1) <= near else round(sizes[n] * 2) / 2
+        size = _page_size(n, sizes[n], line.text, common)
         _, bold, italic = faces[n]
         line.style = Style(font=family, size=size, bold=bold, italic=italic, color=ink.colour)
 
@@ -397,8 +395,8 @@ def _faces(
     layout: PageLayout, fits: dict[int, dict[Face, _Fit]], family: Family, odd: set[int]
 ) -> dict[int, Face]:
     """Each line's weight and slant in the page's family. A line too short to tell, or as near bold
-    as not, is as the rest of its paragraph or table row. An `odd` line's weight was measured
-    with a smudge: it isn't a vote."""
+    as not, is as the rest of its paragraph, or of its table's row (its column, in a table set by
+    columns). An `odd` line's weight was measured with a smudge: it isn't a vote."""
     regular, bold, italic = (family, False, False), (family, True, False), (family, False, True)
     matches = [line.match for line in layout.lines if line.match is not None]
     known = bool(matches) and median(matches) >= KNOWN_FONT
@@ -422,7 +420,7 @@ def _faces(
     for groups, untold in (
         (texts, short),
         (columns, unsure),
-        (_table_rows(layout), short | unsure),
+        (_table_groups(layout, faces, short | unsure | odd), short | unsure),
     ):
         for group in groups:
             here = [n for n in group if n in faces]
@@ -581,13 +579,35 @@ def _boldness(regular: _Fit, bold: _Fit, known: bool) -> float:
     return bold.match - regular.match + (thicker - 0.6) / 10 - BOLDER
 
 
-def _table_rows(layout: PageLayout) -> list[list[int]]:
-    rows: list[list[int]] = []
+def _table_groups(layout: PageLayout, faces: dict[int, Face], untold: set[int]) -> list[list[int]]:
+    """Each table's rows, or its columns where more of the cells in a column look alike than in
+    a row: bold labels beside plain values, not a bold header or total row. A cell looks as its
+    lines that are told (not `untold`) all do; one over more than one row or column isn't asked."""
+    groups: list[list[int]] = []
     for part in layout.parts:
-        if part.kind == "table":
-            for r in sorted({cell.row for cell in part.cells}):
-                rows.append([n for cell in part.cells if cell.row == r for n in cell.lines])
-    return rows
+        if part.kind != "table":
+            continue
+        looks: dict[tuple[int, int], Face] = {}
+        for cell in part.cells:
+            told = {faces[n] for n in cell.lines if n in faces and n not in untold}
+            if len(told) == 1 and cell.row_span == cell.col_span == 1:
+                looks[cell.row, cell.col] = told.pop()
+        axis = 1 if _alike(looks, 1) > _alike(looks, 0) else 0
+        for key in sorted({(cell.row, cell.col)[axis] for cell in part.cells}):
+            groups.append(
+                [n for cell in part.cells if (cell.row, cell.col)[axis] == key for n in cell.lines]
+            )
+    return groups
+
+
+def _alike(looks: dict[tuple[int, int], Face], axis: int) -> float:
+    """How many of the pairs of cells in one row (axis 0) or one column (1) look alike, as a
+    share of them all."""
+    lines: dict[int, list[Face]] = {}
+    for place, face in looks.items():
+        lines.setdefault(place[axis], []).append(face)
+    pairs = [a == b for faces in lines.values() for a, b in combinations(faces, 2)]
+    return sum(pairs) / len(pairs) if pairs else 0.0
 
 
 def plain_style(line: SpottedLine, dpi: float) -> Style:
@@ -613,17 +633,37 @@ def _size(ink: _Ink, fit: _Fit | None, line: SpottedLine, dpi: float) -> float:
     return min(max(size, SIZES[0]), SIZES[1])
 
 
-def _common_sizes(sizes: dict[int, float], layout: PageLayout) -> list[float]:
-    """The sizes the page is set in, to half a point: near ones are gathered around the one with
-    the most letters."""
+def _common_sizes(sizes: dict[int, float], layout: PageLayout) -> dict[float, set[int]]:
+    """The sizes the page is set in, to half a point, each with the lines that have it: near ones
+    are gathered around the one with the most letters, and their lines with them (one size, read
+    off two ways)."""
     weight: Counter[float] = Counter()
+    held: dict[float, set[int]] = {}
     for n, size in sizes.items():
-        weight[round(size * 2) / 2] += len(layout.lines[n].text)
-    common: list[float] = []
+        half = round(size * 2) / 2
+        weight[half] += len(layout.lines[n].text)
+        held.setdefault(half, set()).add(n)
+    common: dict[float, set[int]] = {}
     for size, _ in weight.most_common():
-        if all(abs(size / c - 1) > SAME_SIZE for c in common):
-            common.append(size)
+        near = next((c for c in common if abs(size / c - 1) <= SAME_SIZE), None)
+        if near is None:
+            common[size] = set(held[size])
+        else:  # the first, which has more letters than any other near it
+            common[near] |= held[size]
     return common
+
+
+def _page_size(n: int, size: float, text: str, common: dict[float, set[int]]) -> float:
+    """Line `n`'s size: the page's size nearest to the one measured, if that is near, else the one
+    measured to half a point. A size only one line has is that line's alone: a smudged line that
+    isn't odd has one of its own, which lines that aren't smudged mustn't take."""
+    mine = [usual for usual, held in common.items() if len(held) > 1 or n in held]
+    usual = min(mine, key=lambda s: abs(s - size), default=None)
+    # A letter or two is measured by the pixel: less has to agree for it to be a usual size.
+    near = SAME_SIZE * (2 if len(text) < SHORT else 1)
+    if usual is not None and abs(usual / size - 1) <= near:
+        return usual
+    return round(size * 2) / 2
 
 
 def _set_width(
