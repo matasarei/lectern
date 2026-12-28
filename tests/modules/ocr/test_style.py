@@ -484,7 +484,7 @@ def test_the_windows_readings_are_as_near_as_the_clean_page(sizes):
 @pytest.mark.parametrize(
     "sizes",
     [
-        (11, 11.0, 10.0),  # on the Mac the clean page reads it right
+        (11, 11.0, 10.0),  # a clean page that reads it right
         (11, 10.5, 9.5),
         (11, 11.5, 9.5),  # Windows' "When", a point further off than the clean page
         (11, 10.0, 9.0),  # and its "Amount, EUR"
