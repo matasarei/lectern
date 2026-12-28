@@ -100,8 +100,10 @@ What it means:
 Run on 2026-12-28, the same command and the same 50 sentences, one model at a time on a scratch
 install. Hy-MT2 was measured again first: both sizes gave the scores above to the decimal, so the
 chat models' scores of 2026-11-08 still stand as the bar. Each run is deterministic (Hy-MT3 1.8B,
-run twice, gave the same scores). The rule was set before the run: Hy-MT3 takes Hy-MT2's place
-only if no language's mean, into and out of English, gets worse on these 50 sentences.
+run twice, gave the same scores). The rule set before the run was that Hy-MT3 takes Hy-MT2's place
+only if no language gets worse. It was read as each language's mean, into and out of English, on
+these 50 sentences; read more strictly, each direction by itself, the 7B would not pass, because
+of Spanish and Italian into English (below).
 
 | Language | Hy-MT2 1.8B | Hy-MT3 1.8B | Hy-MT2 7B | Hy-MT3 7B |
 |---|---|---|---|---|
@@ -134,8 +136,8 @@ only if no language's mean, into and out of English, gets worse on these 50 sent
   Italian's was higher, 62.05 against 61.3). Over all 150 sentences, by sacrebleu's paired
   bootstrap (2,000 samples), out of Spanish Hy-MT2 scored 60.4 and Hy-MT3 59.9 (p = 0.15), out
   of Italian Hy-MT2 62.9 and Hy-MT3 62.6 (p = 0.20). Those differences can't be told from chance.
-  By the rule, on the 50 sentences, every language's mean is higher with Hy-MT3, so it passed;
-  the two directions are lower for it on every set of sentences measured. Neither language is
+  Read as each language's mean on the 50 sentences, the rule is met: every mean is higher with
+  Hy-MT3, so it passed. The two directions are lower for it on every set of sentences measured. Neither language is
   offered either model on this tier: SalamandraTA 7B beats both.
 - **The scores file's date.** `translate-check` writes one `measured` date for the whole of
   `translation_scores.yaml`, the day of its last run: 2026-12-28. Only Hy-MT3's scores were
