@@ -112,12 +112,13 @@ were the same both times.
 - **The scanner sheet** counts one word worse, but reads better: 1.6 makes "3000" and "400" of the
   half-cut "Blue" and "Mid" at the page's edge and runs "rn m" together; 1.8 reads the cut words
   as printed ("3lue", "4id", "ight") and writes "illumination/response" without its spaces.
-- **Cyrillic** is better on every page: the lease's table header is "Період" (1.6: "Перюд"), and
-  the two-column page lost a third of the words it did.
+- **Cyrillic** is better on four of the five pages and level on the fifth: the lease's table
+  header is "Період" (1.6: "Перюд"), and the two-column page lost a third of the words it did;
+  the one-column page is the same with both (18 of 613 words missed, CER 0.4%).
 - **Places:** on the lease and the invoices the lines' corners are within 11 px of 1.6's. On the
   dense pages both are off the ink before Lectern measures the lines on the scan: one column,
-  median 14.9 mm with 1.6 and 10.3 mm with 1.8; two columns, 8.1 and 8.3 mm, at worst 12.9 and
-  15.6 mm.
+  median 14.9 mm with 1.6 and 10.3 mm with 1.8, at worst 21.4 and 13.9 mm; two columns, median
+  8.1 and 8.3 mm, at worst 12.9 and 15.6 mm.
 - **Tables:** the same cells but the Morgan Maxwell invoice's SUBTOTAL row, which 1.6 spans over
   three columns and 1.8 doesn't (the row has no ruled cells, so either holds).
 - **The generated page** of the real-model test: CER 1.5% with 1.6, 0.2% with 1.8, same speed.
