@@ -163,8 +163,9 @@ page's: smudged, it may be no further off than the clean page reads it, or else 
 most, one step in Word. Bold, slant and colour are still compared with the clean page, exactly.
 The Windows sizes above pass that comparison; a header cell or "page 1 of 2" a full point further
 off than the clean page reads it fails it (both are tests of their own), and so does the test with
-the rule that a size only one line has stays that line's switched off (the title then comes out
-11.5 pt). When the test fails it prints, for both pages, each line's size before it was rounded
+what keeps a title's, a heading's or "page 1 of 2"'s size switched off, both of its parts: a size
+only one line has is that line's, and a line takes a size of the page only when it is near (the
+title then comes out 11.5 pt). With either part alone switched off the test passes on the Mac. When the test fails it prints, for both pages, each line's size before it was rounded
 and the page's sizes with their lines, so that the next Windows log says why. The new test has
 not run on Windows yet.
 
