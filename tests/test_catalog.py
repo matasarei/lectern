@@ -438,6 +438,28 @@ def test_every_shipped_translation_model_says_what_it_translates_and_is_no_defau
         assert entry.translate.covers("en", "uk")
 
 
+@pytest.mark.parametrize(
+    ("newer", "why"),
+    [
+        ("no-such-model", "no other translation model"),
+        ("qwen3.5-4b", "no other translation model"),  # not a translation model
+        ("test-translate", "no other translation model"),  # itself
+        ("hy-mt2-1.8b", "itself superseded"),
+    ],
+)
+def test_a_translation_model_is_superseded_only_by_another_current_one(newer, why):
+    entry = _translate_entry()
+    entry["translate"] = {**entry["translate"], "superseded_by": newer}
+    with pytest.raises(ValidationError, match=why):
+        _with(entry)
+
+
+def test_a_superseded_translation_model_names_its_newer_version():
+    entry = _translate_entry()
+    entry["translate"] = {**entry["translate"], "superseded_by": "hy-mt3-1.8b"}
+    assert _with(entry).get("test-translate").translate.superseded_by == "hy-mt3-1.8b"
+
+
 def test_a_translation_model_needs_its_translate_block():
     with pytest.raises(ValidationError, match="needs a `translate:` block"):
         _with(_translate_entry(translate=None))

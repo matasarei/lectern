@@ -13,7 +13,8 @@ the VAE, so each of those files may name its own `repo` and `revision`.
 
 A translation model (the `translate` role) is a language's own: an admin adds a language and picks
 its model on the Languages page (lectern.modules.translate). So it is never a default, whatever its
-licence: nothing picks one unasked.
+licence: nothing picks one unasked. One `superseded_by` a newer version stays listed, so that a
+language that has it on disk goes on translating with it, but isn't offered any more.
 
 A voice (`format: piper`, the `voice` role) reads the chat's replies aloud
 (lectern.modules.voice). It is a language's own too: a Piper voice file and its config, run on the
@@ -159,6 +160,9 @@ class TranslateSettings(BaseModel):
 
     languages: list[str] = Field(min_length=2)
     prompt: str = Field(min_length=1)
+    # A newer version of this model, in the catalog: a language that has this one goes on
+    # translating with it, and the Languages page offers the newer one instead.
+    superseded_by: str | None = None
 
     @field_validator("languages")
     @classmethod
@@ -392,6 +396,21 @@ class Catalog(BaseModel):
             if language in seen:
                 raise ValueError(f"two default voices for {language}: {seen[language]}, {entry.id}")
             seen[language] = entry.id
+        return self
+
+    @model_validator(mode="after")
+    def _a_newer_version_is_a_translation_model_here(self) -> Catalog:
+        for entry in self.models:
+            newer_id = entry.translate.superseded_by if entry.translate else None
+            if newer_id is None:
+                continue
+            newer = self.get(newer_id)
+            if newer is None or newer.translate is None or newer_id == entry.id:
+                raise ValueError(
+                    f"{entry.id}: superseded by {newer_id!r}, no other translation model"
+                )
+            if newer.translate.superseded_by is not None:
+                raise ValueError(f"{entry.id}: superseded by {newer_id}, itself superseded")
         return self
 
     @model_validator(mode="after")

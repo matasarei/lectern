@@ -650,7 +650,13 @@
     "score": "Scores {{score}} for translating to and from English (higher is better).",
     "scoreVsChat": "Scores {{score}} for translating to and from English, where the chat model scores {{chat}} (higher is better).",
     "untested": "Not tested on this computer yet, so no model is offered for them: {{languages}}.",
-    "notOffered": "No longer offered on this computer: the chat model translates this language as well now, or the model is more than this computer is meant for. It still translates for this language."
+    "notOffered": {
+      "superseded": "{{newer}}, a newer version, replaces this model: pick it in the list to move to it. Until then, and until it has downloaded, this one goes on translating this language.",
+      "supersededMember": "{{newer}}, a newer version, replaces this model; an admin can move this language to it. Until then, and until it has downloaded, this one goes on translating this language.",
+      "supersededNoNewer": "A newer version replaces this model in Lectern, but this computer isn't offered it for this language. This one goes on translating it.",
+      "tier": "No longer offered on this computer: the model is more than this computer is meant for. It still translates for this language.",
+      "chatModel": "No longer offered on this computer: it isn't measured translating this language better than the chat model. It still translates for this language."
+    }
   },
   "voice": {
     "readAloud": "Read aloud",

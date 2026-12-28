@@ -446,6 +446,7 @@ models:
       languages: [ar, bn, bo, cs, de, en, es, fa, fr, gu, he, hi, id, it, ja, kk, km, ko, mn, mr, ms, my, nl, pl, pt, ru, ta, te, th, tl, tr, ug, uk, ur, vi, yue, zh]
       # The English default prompt from its model card; it names only the target language.
       prompt: "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
+      superseded_by: hy-mt3-1.8b
 
   - id: hy-mt2-7b
     title: Hy-MT2 7B
@@ -463,6 +464,47 @@ models:
       mmproj: null
     translate:
       languages: [ar, bn, bo, cs, de, en, es, fa, fr, gu, he, hi, id, it, ja, kk, km, ko, mn, mr, ms, my, nl, pl, pt, ru, ta, te, th, tl, tr, ug, uk, ur, vi, yue, zh]
+      prompt: "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
+      superseded_by: hy-mt3-7b
+
+  # Hy-MT3 (Hugging Face API, 2026-12-28): its card's 102 languages, less the ones
+  # catalog/languages.py has no name for; its English default prompt is Hy-MT2's. It took Hy-MT2's
+  # place where it translated no language worse (docs/acceptance/translate.md); Hy-MT2 stays listed
+  # for the languages that have it.
+  - id: hy-mt3-1.8b
+    title: Hy-MT3 1.8B
+    quant: Q4_K_M
+    roles: [translate]
+    format: gguf
+    repo: tencent/Hy-MT3-1.8B-GGUF
+    revision: 02969629feae5b30a9c084179517a5de188f8862
+    licence: Apache-2.0
+    permissive: true
+    ctx: {below_minimum: 4096, minimum: 4096, recommended: 4096, comfortable: 4096}
+    files:
+      model:
+        - {path: Hy-MT3-1.8B-Q4_K_M.gguf, size: 1348432160, sha256: bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942}
+      mmproj: null
+    translate:
+      languages: [ar, bg, bn, bo, ca, cs, cy, da, de, el, en, es, et, eu, fa, fi, fr, ga, gl, gu, he, hi, hr, hu, id, is, it, ja, kk, km, ko, lt, lv, mn, mr, ms, mt, my, nb, nl, nn, pl, pt, ro, ru, sk, sl, sr, sv, ta, te, th, tl, tr, ug, uk, ur, vi, yue, zh]
+      prompt: "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
+
+  - id: hy-mt3-7b
+    title: Hy-MT3 7B
+    quant: Q4_K_M
+    roles: [translate]
+    format: gguf
+    repo: tencent/Hy-MT3-7B-GGUF
+    revision: 4447cb3fa166b0a9b7219fe942a7fa979ac46423
+    licence: Apache-2.0
+    permissive: true
+    ctx: {recommended: 4096, comfortable: 4096}
+    files:
+      model:
+        - {path: Hy-MT3-7B-Q4_K_M.gguf, size: 5145531232, sha256: e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9}
+      mmproj: null
+    translate:
+      languages: [ar, bg, bn, bo, ca, cs, cy, da, de, el, en, es, et, eu, fa, fi, fr, ga, gl, gu, he, hi, hr, hu, id, is, it, ja, kk, km, ko, lt, lv, mn, mr, ms, mt, my, nb, nl, nn, pl, pt, ro, ru, sk, sl, sr, sv, ta, te, th, tl, tr, ug, uk, ur, vi, yue, zh]
       prompt: "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
 
   - id: salamandrata-7b

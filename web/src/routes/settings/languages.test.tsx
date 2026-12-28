@@ -43,6 +43,7 @@ function option(
     best: false,
     open_licence: false,
     offered: true,
+    not_offered: null,
     score: id === "salamandrata-2b" ? 54 : 58.5,
     download: {
       model_id: id,
@@ -419,6 +420,7 @@ describe("Languages", () => {
             options: [
               option("salamandrata-2b", {
                 offered: false,
+                not_offered: { reason: "chat_model", newer: null },
                 score: null,
                 download: {
                   model_id: "salamandrata-2b",
@@ -435,11 +437,79 @@ describe("Languages", () => {
     );
     renderPage();
     const uk = await row("uk");
-    expect(uk.getByTestId("option-help").textContent).toContain("No longer offered on this computer");
+    expect(uk.getByTestId("option-help").textContent).toContain(
+      "No longer offered on this computer: it isn't measured translating this language better than the chat model.",
+    );
     expect(uk.getByTestId("option-help").textContent).not.toContain("Scores");
     fireEvent.click(uk.getByRole("button", { name: "Download SalamandraTA 2B" }));
     await waitFor(() =>
       expect(sent[0]?.body).toEqual({ model_id: "salamandrata-2b", accept_licence: false }),
     );
+  });
+  /** Ukrainian, on its own model SalamandraTA 2B, which isn't offered for the reason given. */
+  async function whyNotOfferedFor(
+    why: NonNullable<LanguageOption["not_offered"]>,
+  ): Promise<string> {
+    languages = languages.map((l) =>
+      l.code === "uk"
+        ? {
+            ...l,
+            options: [
+              option("translategemma-4b"),
+              option("salamandrata-2b", { offered: false, not_offered: why }),
+            ],
+          }
+        : l,
+    );
+    renderPage();
+    return (await row("uk")).getByTestId("option-help").textContent ?? "";
+  }
+
+  it("names the newer version that replaces a language's model, and says the old one goes on", async () => {
+    const help = await whyNotOfferedFor({
+      reason: "superseded",
+      newer: { id: "translategemma-4b", title: "TranslateGemma 4B" },
+    });
+    expect(help).toContain(
+      "TranslateGemma 4B, a newer version, replaces this model: pick it in the list to move to it.",
+    );
+    expect(help).toContain("this one goes on translating this language");
+    expect(help).not.toContain("No longer offered on this computer");
+  });
+
+  it("tells a member, who has no list to pick from, that an admin can move the language", async () => {
+    setSession({ accounts: true, user: { login: "olena", role: "member" } });
+    const help = await whyNotOfferedFor({
+      reason: "superseded",
+      newer: { id: "translategemma-4b", title: "TranslateGemma 4B" },
+    });
+    expect(help).toContain(
+      "TranslateGemma 4B, a newer version, replaces this model; an admin can move this language to it.",
+    );
+    expect(help).not.toContain("pick it");
+  });
+
+  it("names no newer version this computer isn't offered for the language", async () => {
+    const help = await whyNotOfferedFor({ reason: "superseded", newer: null });
+    expect(help).toContain(
+      "A newer version replaces this model in Lectern, but this computer isn't offered it for this language.",
+    );
+    expect(help).not.toContain("pick it");
+  });
+
+  it("says when a language's model is more than this computer is meant for", async () => {
+    const help = await whyNotOfferedFor({ reason: "tier", newer: null });
+    expect(help).toContain(
+      "No longer offered on this computer: the model is more than this computer is meant for.",
+    );
+    expect(help).not.toContain("better than the chat model");
+    expect(help).not.toContain("newer version");
+  });
+
+  it("says when a language's model isn't measured better than the chat model", async () => {
+    const help = await whyNotOfferedFor({ reason: "chat_model", newer: null });
+    expect(help).toContain("it isn't measured translating this language better than the chat model");
+    expect(help).not.toContain("meant for");
+    expect(help).not.toContain("newer version");
   });
 });

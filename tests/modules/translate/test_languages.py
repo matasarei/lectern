@@ -109,3 +109,26 @@ def test_no_scores_file_means_nothing_is_offered(monkeypatch, tmp_path):
         assert languages.scores() == {}
     finally:
         languages.scores.cache_clear()
+
+
+def test_a_model_with_a_newer_version_is_not_offered_the_newer_one_is(monkeypatch, chat):
+    scored(
+        monkeypatch,
+        {"hy-mt2-1.8b": {"uk": 58.0}, "hy-mt3-1.8b": {"uk": 61.0}, "qwen3.5-4b": {"uk": 51.0}},
+    )
+    assert catalog.load().get("hy-mt2-1.8b").translate.superseded_by == "hy-mt3-1.8b"
+    assert [o.entry.id for o in options("uk", Tier.MINIMUM, chat)] == ["hy-mt3-1.8b"]
+
+
+def test_a_language_that_has_the_older_version_on_disk_goes_on_translating_with_it():
+    """Someone who added Ukrainian on Hy-MT2 before Hy-MT3 came keeps translating with what
+    is on disk: the older version stays in the catalog, only no longer offered."""
+    on_disk = {"hy-mt2-1.8b"}
+    added = (("uk", "hy-mt2-1.8b", None),)
+
+    def downloaded(entry: catalog.CatalogEntry) -> bool:
+        return entry.id in on_disk
+
+    assert languages.language_model(added[0], downloaded).id == "hy-mt2-1.8b"
+    choice = languages.choose("en", "uk", added, downloaded)
+    assert (choice.entry.id, choice.why, choice.waiting) == ("hy-mt2-1.8b", None, False)

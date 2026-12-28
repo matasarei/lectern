@@ -32,6 +32,10 @@ Each says how it scored against your chat model, higher being better.
 A language that isn't offered is one your chat model already handles as well, or one we haven't
 measured yet. It still gets translated.
 
+A language's model that isn't offered any more goes on translating it, and its row says why: a
+newer version replaces it, which an admin can move the language to; the model is more than this
+computer is meant for; or it isn't measured translating better than your chat model.
+
 ## Good to know
 
 - **Have someone who knows the language read anything that matters.** A small model makes small

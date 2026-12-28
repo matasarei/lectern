@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { SlidersHorizontal } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -267,7 +268,9 @@ function LanguageRow({
             )}
           </span>
         )}
-        {option && <Help option={option} chatScore={language.chat_score} />}
+        {option && (
+          <Help option={option} chatScore={language.chat_score} admin={admin} />
+        )}
         {previous && state?.status !== "done" && (
           <span className="block text-muted">
             {t("languagesPage.previousTranslates", { title: previous.title })}
@@ -382,13 +385,34 @@ function LanguageRow({
   );
 }
 
+/** Why the language's own model isn't offered any more: a newer version is named only where
+ * the language is offered it, so the page never points to a model that can't be picked. */
+function whyNotOffered(
+  why: NonNullable<LanguageOption["not_offered"]>,
+  admin: boolean,
+  t: TFunction,
+): string {
+  if (why.reason === "superseded") {
+    if (!why.newer) return t("languagesPage.notOffered.supersededNoNewer");
+    // Only an admin has the list to pick it from.
+    return admin
+      ? t("languagesPage.notOffered.superseded", { newer: why.newer.title })
+      : t("languagesPage.notOffered.supersededMember", { newer: why.newer.title });
+  }
+  return why.reason === "tier"
+    ? t("languagesPage.notOffered.tier")
+    : t("languagesPage.notOffered.chatModel");
+}
+
 /** Under the dropdown: what the option picked is, and why one would pick it. */
 function Help({
   option,
   chatScore,
+  admin,
 }: {
   option: LanguageOption;
   chatScore: number | null;
+  admin: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -396,8 +420,8 @@ function Help({
       {option.best && (
         <span className="block">{t("languagesPage.bestWhy")}</span>
       )}
-      {!option.offered && (
-        <span className="block">{t("languagesPage.notOffered")}</span>
+      {option.not_offered && (
+        <span className="block">{whyNotOffered(option.not_offered, admin, t)}</span>
       )}
       {option.score !== null && (
         <span className="block">
