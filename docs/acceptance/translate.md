@@ -86,7 +86,8 @@ The small ones (above) suit this tier too, and are compared against the 9B here.
 
 What it means:
 - On an 8 GB card a translation model does help. SalamandraTA 7B beats the 9B by 1.1 to 2.3
-  points in nine languages, all but Chinese; it is GPL-3.0, so it is offered as restricted.
+  points in eight languages, all but Japanese (51.1 against 51.5) and Chinese (level); it is
+  GPL-3.0, so it is offered as restricted.
   Hy-MT2 7B (Apache-2.0) beats it in Czech, German and Japanese, so those three languages have
   an open-licence option too. Chinese gets nothing: no model is a point ahead.
 - The small models lose to the 9B everywhere, so they aren't offered on this tier.
