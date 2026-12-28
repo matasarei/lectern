@@ -38,9 +38,10 @@ first, through Lectern's own manager into the scratch home.
 #### MacBook Pro, Apple M4 Max, 48 GB, macOS 27.0 · llama.cpp b11236
 
 Run on 2026-11-08 (Hy-MT3 replaced Hy-MT2 on 2026-12-28,
-[below](#hy-mt3-against-hy-mt2--same-mac-llamacpp-b11236)). The scores depend on the model and its
-quant, not on the computer: the tiers decide only which models a computer is offered. Each cell is chrF into the language
-(from English) / out of it (into English), and their mean, which the page compares.
+[below](#hy-mt3-against-hy-mt2--same-mac-llamacpp-b11236)). The scores depend on the model and
+its quant, not on the computer: the tiers decide only which models a computer is offered. Each
+cell is chrF into the language (from English) / out of it (into English), and their mean, which
+the page compares.
 
 **Minimum tier (4 GB):** the two small translation models against Qwen3.5-4B, the chat model.
 
@@ -138,10 +139,11 @@ direction, the 7B would not pass (below).
   too small to tell from chance, but lower on every set of sentences measured.
 - **Offered:** on a 4 GB card Hy-MT3 1.8B is offered for Ukrainian, Polish, Czech, Japanese and
   Chinese (Hy-MT2 1.8B for Czech alone). On an 8 GB card Hy-MT3 7B is the open-licence option in
-  seven languages (Hy-MT2 7B in three), and the best of all in Polish, Czech, German, Japanese
-  and Chinese, which had no option before. Neither 7B is offered for Spanish or Italian: neither
-  beats the 9B by a point (Hy-MT3 7B 60.55 against 60.05, and 62.75 against 62.7). Hy-MT2 stays
-  in the catalog for the languages that have it, and isn't offered any more.
+  seven languages (Hy-MT2 7B in three), and the best of all in Polish, Czech, German, Japanese and
+  Chinese, which had no option before. Neither Hy-MT 7B model is offered for Spanish or Italian;
+  SalamandraTA 7B is. Neither Hy-MT 7B beats the 9B by a point there (Hy-MT3 7B 60.55 against
+  60.05, and 62.75 against 62.7). Hy-MT2 stays in the catalog for the languages that have it, and
+  isn't offered any more.
 - **The scores file's date,** 2026-12-28, is the day `translate-check` last wrote it. Hy-MT3 was
   measured that day, and Hy-MT2 again with the same result; the other models' scores date from
   2026-11-08. The file holds the first 50 sentences only.
