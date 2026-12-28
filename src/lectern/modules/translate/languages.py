@@ -160,13 +160,17 @@ def options(code: str, tier: Tier, chat: CatalogEntry | None) -> list[Option]:
     measured translating it better than the chat model, by MARGIN at least: the best first,
     each tagged the best of them, and the best with an open licence. A model nobody measured
     isn't offered, and against a chat model nobody measured (the comfortable tier's, or one
-    chosen outside the defaults) none is: there's nothing to show it would help."""
+    chosen outside the defaults) none is: there's nothing to show it would help. Nor is one
+    superseded by a newer version: a language that has it keeps it (`_kept` in the API)."""
     measured = scores()
     baseline = chat_score(code, chat)
     found = [
         (entry, measured[entry.id][code])
         for entry in catalog.load().choices_for(TRANSLATE_ROLE)
-        if entry.translate.covers(code) and entry.suits(tier) and code in measured.get(entry.id, {})
+        if entry.translate.superseded_by is None
+        and entry.translate.covers(code)
+        and entry.suits(tier)
+        and code in measured.get(entry.id, {})
     ]
     better = sorted(
         ((e, score) for e, score in found if baseline is not None and score >= baseline + MARGIN),

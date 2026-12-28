@@ -91,11 +91,12 @@ into and out of English, on 50 sentences of FLORES-200 devtest, in
 `src/lectern/catalog/translation_scores.yaml` (written by `lectern dev translate-check`,
 results in [`acceptance/translate.md`](acceptance/translate.md)). A model nobody measured isn't
 offered, nor is anything against a chat model nobody measured. The page lists the languages
-where none beats the chat model, and the ones not measured yet. On a 4 GB card the chat model
-is about as good as the small translation models: two languages are offered there, Czech and
-Spanish. On an 8 GB card SalamandraTA 7B (restricted licence) beats the 9B in nine of the ten
-measured languages, all but Chinese; with an open licence, Hy-MT2 7B beats it in Czech, German
-and Japanese. Each option is marked as the best results, the best with an open licence, or with a
+where none beats the chat model, and the ones not measured yet. On a 4 GB card six of the ten
+measured languages are offered a model: Hy-MT3 1.8B for Ukrainian, Polish, Czech, Japanese and
+Chinese, SalamandraTA 2B for Spanish; in the other four the chat model is as good. On an 8 GB
+card SalamandraTA 7B (restricted licence) beats the 9B in nine of the ten measured languages, all
+but Chinese; with an open licence, Hy-MT3 7B beats it in seven (all but French, Spanish and
+Italian), and gives the best results of all in Polish, Czech, German, Japanese and Chinese. Each option is marked as the best results, the best with an open licence, or with a
 restricted licence, and its help says what that means and how it scored. A new language starts
 on the open-licence option, so a restricted one is only ever taken with a click, and its
 licence is accepted before the download, as on Models & memory.
@@ -103,9 +104,12 @@ licence is accepted before the download, as on Models & memory.
 A translation model is never a default, whatever its licence (the catalog refuses one). Its
 `translate:` block lists its languages and the prompt it was trained on (`{source}`,
 `{target}`, `{text}`). The catalog has SalamandraTA 2B (Apache-2.0, 35 European languages),
-Hy-MT2 1.8B and 7B (Apache-2.0, 33 languages from Arabic to Ukrainian), and SalamandraTA 7B v3
-(GPL-3.0, 40 languages). The 1.8B and the 2B suit every tier, the 7B models the recommended and
-comfortable ones. Changing a language's model keeps the one it had translating until the new
+Hy-MT3 1.8B and 7B (Apache-2.0, listed for the 60 of its 102 languages Lectern has a name for),
+and SalamandraTA 7B v3 (GPL-3.0, 40 languages). The 1.8B and the 2B suit every tier, the 7B
+models the recommended and comfortable ones. Hy-MT2 1.8B and 7B, which Hy-MT3 replaced, stay in
+the catalog with `superseded_by` in their `translate:` block: a language that has one goes on
+translating with it, and its row shows it beside the options, but it isn't offered to a language
+any more. Changing a language's model keeps the one it had translating until the new
 one is on disk; removing a language leaves its model on disk, for Models & memory to remove.
 Translation models run on llama-server, MLX or not.
 

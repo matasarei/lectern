@@ -83,7 +83,7 @@ def test_every_language_a_model_translates_is_listed_with_its_options(app):
     ukrainian = _language(body, "uk")
     assert ukrainian["added"] is None
     option, other = ukrainian["options"]  # the best first
-    assert (option["id"], other["id"]) == (SALAMANDRA, "hy-mt2-1.8b")
+    assert (option["id"], other["id"]) == (SALAMANDRA, "hy-mt3-1.8b")
     assert (option["score"], other["score"], ukrainian["chat_score"]) == (60.0, 55.0, 50.0)
     assert other["best"] is False and other["open_licence"] is False
     assert option["best"] is True and option["open_licence"] is True
@@ -96,7 +96,7 @@ def test_the_best_and_the_open_licence_option_are_marked(app, translator):
     marks = {o["id"]: (o["best"], o["open_licence"], o["licence_notice"]) for o in options}
     assert marks == {
         SALAMANDRA: (True, True, False),
-        "hy-mt2-1.8b": (False, False, False),
+        "hy-mt3-1.8b": (False, False, False),
         "other-mt": (False, False, True),
     }
 
@@ -244,3 +244,26 @@ def test_a_languages_model_no_longer_offered_still_shows_and_can_download_again(
 def test_options_on_offer_say_so(app):
     options = _language(_local(app).get("/api/languages").json(), "uk")["options"]
     assert all(o["offered"] for o in options)
+
+
+def test_a_language_on_an_older_version_keeps_it_and_is_offered_the_newer_one(app):
+    """Hy-MT2 is superseded by Hy-MT3: a language added on Hy-MT2 still lists it, as its own
+    and not on offer, beside Hy-MT3 on offer, and keeps it until another is picked."""
+    settings.put(
+        app.state.sessions,
+        settings.LANGUAGES_KEY,
+        {"added": {"uk": {"model": "hy-mt2-1.8b", "previous": None}}},
+    )
+    app.state.on_disk = {"hy-mt2-1.8b"}
+    client = _local(app)
+
+    ukrainian = _language(client.get("/api/languages").json(), "uk")
+    shown = {o["id"]: o["offered"] for o in ukrainian["options"]}
+    assert shown["hy-mt2-1.8b"] is False
+    assert shown["hy-mt3-1.8b"] is True
+    assert ukrainian["added"] == {"model": "hy-mt2-1.8b", "previous": None}
+
+    # Moving to the newer one keeps the older translating until it is downloaded.
+    moved = client.put("/api/languages/uk", json={"model_id": "hy-mt3-1.8b"})
+    assert moved.status_code == 200
+    assert _stored(app)["uk"] == {"model": "hy-mt3-1.8b", "previous": "hy-mt2-1.8b"}
