@@ -83,14 +83,14 @@ Two findings carry into M2b regardless:
 Run on 2026-12-28 on the developer's Mac (Apple M4 Max, 48 GB), llama.cpp b11236, on a scratch
 install, one model at a time. 1.8 (`PaddlePaddle/PaddleOCR-VL-1.8-GGUF` at `160d75a`, the same
 1.8 GB and architecture as 1.6) loaded and read every page. The rule was set before the run: 1.8
-replaces 1.6 only if no page gets worse. **One page did, so the default stays 1.6, and 1.8 isn't
-in the catalog.**
+replaces 1.6 only if no page gets worse, counted in words missed. **Two pages did, so the default
+stays 1.6, and 1.8 isn't in the catalog.**
 
 Nine pages, read the way a session reads them (the layout model, each line with its place, tables
-apart): the four sample pages above, two dense Ukrainian pages of known text (11 pt in one column,
-9 pt in two), and the three pages of the Ukrainian lease used for [the exact Word
-copy](exact-word.md), its references corrected by hand. Each model read them twice: the texts
-were the same both times.
+apart): the four sample pages above, two dense Ukrainian pages of known text (one in one column,
+one in two), and the three pages of the Ukrainian lease used for [the exact Word
+copy](exact-word.md), its references corrected by hand. 1.6 read them three times and 1.8 twice;
+each gave the same text every time.
 
 | Page | Words missed, 1.6 | Words missed, 1.8 | CER, 1.6 | CER, 1.8 |
 |---|---|---|---|---|
@@ -105,23 +105,23 @@ were the same both times.
 | lease, page 3 | 3 of 43 | 0 of 43 | 1.2% | 0.0% |
 | **All nine** | 6.2% | 3.7% | 2.6% | 1.8% |
 
-- **Worse: the low-resolution invoice.** 1.8 reads the script title "Invoice" and the note in the
-  logo, which 1.6 missed, but loses the sideways sidebar: the invoice's number and its date
-  ("NO. 123", "ISSUED ON SEPTEMBER 1, 2021"), which 1.6 read. On the three copies of this invoice
-  in sample-12 each model reads one sidebar line: 1.6 the date, 1.8 the number.
-- **The scanner sheet** counts one word worse, but reads better: 1.6 makes "3000" and "400" of the
-  half-cut "Blue" and "Mid" at the page's edge and runs "rn m" together; 1.8 reads the cut words
-  as printed ("3lue", "4id", "ight") and writes "illumination/response" without its spaces.
-- **Cyrillic** is better on four of the five pages and level on the fifth: the lease's table
-  header is "Період" (1.6: "Перюд"), and the two-column page lost a third of the words it did;
-  the one-column page is the same with both (18 of 613 words missed, CER 0.4%).
-- **Places:** on the lease and the invoices the lines' corners are within 11 px of 1.6's. On the
-  dense pages both are off the ink before Lectern measures the lines on the scan: one column,
-  median 14.9 mm with 1.6 and 10.3 mm with 1.8, at worst 21.4 and 13.9 mm; two columns, median
-  8.1 and 8.3 mm, at worst 12.9 and 15.6 mm.
+- **Worse by words missed: two pages.**
+  - The low-resolution invoice, 15 to 19 of 90: 1.8 reads the script title "Invoice", which 1.6
+    missed, but loses the sideways sidebar, the invoice's number and date ("NO. 123", "ISSUED ON
+    SEPTEMBER 1, 2021"), which 1.6 read. On the three copies of this invoice in sample-12, 1.6
+    reads the date and 1.8 the number.
+  - The scanner sheet, 10 to 11 of 108, though with fewer wrong characters (CER 15.8% to
+    11.5%): 1.6 makes "3000" and "400" of the half-cut "Blue" and "Mid" at the page's edge,
+    where 1.8 writes "3lue" and "4id", and "ight" for "Light".
+- **Cyrillic:** better on four of the five pages, level on the one-column page. The lease's
+  table header is "Період" (1.6: "Перюд").
+- **Places:** where both read the same line on the lease, the invoices and the scanner sheet,
+  its corners are within 11 px. On the dense pages both are off the ink: one column, median
+  14.9 mm with 1.6 and 10.3 mm with 1.8, at worst 21.4 and 13.9 mm; two columns, median 8.1 and
+  8.3 mm, at worst 12.9 and 15.6 mm.
 - **Tables:** the same cells but the Morgan Maxwell invoice's SUBTOTAL row, which 1.6 spans over
   three columns and 1.8 doesn't (the row has no ruled cells, so either holds).
-- **The generated page** of the real-model test: CER 1.5% with 1.6, 0.2% with 1.8, same speed.
+- **The generated page** of the real-model test: CER 1.5% with 1.6, 0.2% with 1.8, 1.63 s each.
 
 ## Not done yet
 - **Your real pages:** Cyrillic print, handwriting and poor scans. The same command scores them once they're in the folder with corrected references. That run decides the defaults.

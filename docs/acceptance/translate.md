@@ -37,8 +37,9 @@ first, through Lectern's own manager into the scratch home.
 
 #### MacBook Pro, Apple M4 Max, 48 GB, macOS 27.0 · llama.cpp b11236
 
-Run on 2026-11-08 (Hy-MT3 replaced Hy-MT2 on 2026-12-28, [below](#hy-mt3-against-hy-mt2--same-mac-llamacpp-b11236)). The scores depend on the model and its quant, not on the computer: the
-tiers decide only which models a computer is offered. Each cell is chrF into the language
+Run on 2026-11-08 (Hy-MT3 replaced Hy-MT2 on 2026-12-28,
+[below](#hy-mt3-against-hy-mt2--same-mac-llamacpp-b11236)). The scores depend on the model and its
+quant, not on the computer: the tiers decide only which models a computer is offered. Each cell is chrF into the language
 (from English) / out of it (into English), and their mean, which the page compares.
 
 **Minimum tier (4 GB):** the two small translation models against Qwen3.5-4B, the chat model.
@@ -86,7 +87,7 @@ The small ones (above) suit this tier too, and are compared against the 9B here.
 
 What it means:
 - On an 8 GB card a translation model does help. SalamandraTA 7B beats the 9B by 1.1 to 2.3
-  points in eight languages, all but Japanese (51.1 against 51.5) and Chinese (level); it is
+  points in eight languages, all but Japanese (51.15 against 51.5) and Chinese (level); it is
   GPL-3.0, so it is offered as restricted.
   Hy-MT2 7B (Apache-2.0) beats it in Czech, German and Japanese, so those three languages have
   an open-licence option too. Chinese gets nothing: no model is a point ahead.
@@ -98,30 +99,29 @@ What it means:
 #### Hy-MT3 against Hy-MT2 · same Mac, llama.cpp b11236
 
 Run on 2026-12-28, the same command and the same 50 sentences, one model at a time on a scratch
-install. Hy-MT2 was measured again first: both sizes gave the scores above to the decimal, so the
-chat models' scores of 2026-11-08 still stand as the bar. Each run is deterministic (Hy-MT3 1.8B,
-run twice, gave the same scores). The rule set before the run was that Hy-MT3 takes Hy-MT2's place
-only if no language gets worse. It was read as each language's mean, into and out of English, on
-these 50 sentences; read more strictly, each direction by itself, the 7B would not pass, because
-of Spanish and Italian into English (below).
+install. Hy-MT2 was measured again first and gave its stored scores to the decimal. Runs are
+deterministic: Hy-MT3 1.8B, run twice, gave the same scores; the other models ran once. The rule
+set before the run was that Hy-MT3 takes Hy-MT2's place only if no language gets worse. It was
+read as each language's mean, into and out of English, on these 50 sentences; read per
+direction, the 7B would not pass (below).
 
 | Language | Hy-MT2 1.8B | Hy-MT3 1.8B | Hy-MT2 7B | Hy-MT3 7B |
 |---|---|---|---|---|
 | uk | 54.3 / 63.9 (59.1) | 57.4 / 65.2 (61.3) | 57.5 / 66.0 (61.8) | 59.5 / 68.0 (63.8) |
-| ru | 56.4 / 61.1 (58.8) | 58.4 / 63.2 (60.8) | 60.5 / 64.0 (62.2) | 60.4 / 65.3 (62.9) |
+| ru | 56.4 / 61.1 (58.8) | 58.4 / 63.2 (60.8) | 60.5 / 64.0 (62.2) | 60.4 / 65.3 (62.8) |
 | pl | 52.7 / 59.3 (56.0) | 55.2 / 59.8 (57.5) | 56.1 / 62.2 (59.2) | 58.3 / 63.2 (60.8) |
 | cs | 58.5 / 63.8 (61.1) | 61.1 / 65.7 (63.4) | 61.7 / 67.8 (64.8) | 61.9 / 68.7 (65.3) |
-| de | 60.1 / 66.1 (63.1) | 63.6 / 67.8 (65.7) | 66.2 / 70.2 (68.2) | 66.1 / 72.0 (69.1) |
+| de | 60.1 / 66.1 (63.1) | 63.6 / 67.8 (65.7) | 66.2 / 70.2 (68.2) | 66.1 / 72.0 (69.0) |
 | fr | 68.5 / 67.2 (67.8) | 70.1 / 70.3 (70.2) | 71.9 / 69.8 (70.8) | 73.4 / 70.6 (72.0) |
-| es | 56.4 / 60.9 (58.6) | 56.5 / 61.0 (58.8) | 57.5 / 61.8 (59.6) | 59.4 / 61.7 (60.6) |
-| it | 58.1 / 59.6 (58.9) | 60.9 / 62.4 (61.7) | 60.4 / 64.0 (62.2) | 61.9 / 63.6 (62.8) |
-| ja | 43.1 / 56.4 (49.8) | 44.2 / 58.9 (51.6) | 46.2 / 59.6 (52.9) | 47.0 / 59.2 (53.1) |
-| zh | 39.6 / 59.6 (49.6) | 41.5 / 60.8 (51.2) | 44.3 / 60.9 (52.6) | 45.7 / 61.3 (53.5) |
+| es | 56.4 / 60.9 (58.6) | 56.5 / 61.0 (58.8) | 57.5 / 61.8 (59.6) | 59.4 / 61.7 (60.5) |
+| it | 58.1 / 59.6 (58.9) | 60.9 / 62.4 (61.6) | 60.4 / 64.0 (62.2) | 61.9 / 63.6 (62.8) |
+| ja | 43.1 / 56.4 (49.8) | 44.2 / 58.9 (51.5) | 46.2 / 59.6 (52.9) | 47.0 / 59.2 (53.1) |
+| zh | 39.6 / 59.6 (49.6) | 41.5 / 60.8 (51.1) | 44.3 / 60.9 (52.6) | 45.7 / 61.3 (53.5) |
 
-- **Hy-MT3 1.8B** is better in every language, both ways: 0.1 to 3.5 points.
-- **Hy-MT3 7B** is better in every language's mean, but five directions came out lower, by 0.1 to
-  0.4: into German and Russian, and out of Spanish, Italian and Japanese. Both models translated
-  the next 100 sentences (51 to 150) of those five languages:
+- **Hy-MT3 1.8B** is better in every language, both ways, by 0.1 to 3.5 points.
+- **Hy-MT3 7B** has a higher mean in every language, but five directions are lower, by 0.1 to
+  0.4: into German and Russian, and out of Spanish, Italian and Japanese. Both 7B models, once
+  each, translated sentences 51 to 150 of those five languages:
 
   | Language | Hy-MT2 7B | Hy-MT3 7B |
   |---|---|---|
@@ -131,24 +131,20 @@ of Spanish and Italian into English (below).
   | it | 60.3 / 62.3 | 62.0 / 62.1 |
   | ja | 42.6 / 59.2 | 42.9 / 59.9 |
 
-  Three of the five dips were gone. Hy-MT3 7B translated Spanish and Italian into English worse
-  again, and Spanish's mean on these 100 sentences was lower too (57.95 against Hy-MT2's 58.1;
-  Italian's was higher, 62.05 against 61.3). Over all 150 sentences, by sacrebleu's paired
-  bootstrap (2,000 samples), out of Spanish Hy-MT2 scored 60.4 and Hy-MT3 59.9 (p = 0.15), out
-  of Italian Hy-MT2 62.9 and Hy-MT3 62.6 (p = 0.20). Those differences can't be told from chance.
-  Read as each language's mean on the 50 sentences, the rule is met: every mean is higher with
-  Hy-MT3, so it passed. The two directions are lower for it on every set of sentences measured. Neither language is
-  offered either model on this tier: SalamandraTA 7B beats both.
-- **The scores file's date.** `translate-check` writes one `measured` date for the whole of
-  `translation_scores.yaml`, the day of its last run: 2026-12-28. Only Hy-MT3's scores were
-  measured that day; every other model's date from 2026-11-08 (Hy-MT2's were measured again on
-  2026-12-28 and came out the same). The 100 further sentences and the bootstrap above aren't in
-  the file, which holds the first 50 only.
-- **So both sizes replace Hy-MT2.** On a 4 GB card Hy-MT3 1.8B is offered for Ukrainian, Polish,
-  Czech, Japanese and Chinese (Hy-MT2 1.8B was offered for Czech alone). On an 8 GB card Hy-MT3 7B
-  is the open-licence option in seven languages (Hy-MT2 7B in three), the best of all in Polish,
-  Czech, German, Japanese and Chinese; Chinese had no option before. Hy-MT2 stays in the catalog
-  for the languages that have it, and isn't offered any more.
+  German, Russian and Japanese were no longer lower. Spanish and Italian into English were lower
+  again, and so was Spanish's mean (57.95 against 58.1; Italian's was higher). Over all 150
+  sentences, by sacrebleu's paired bootstrap (1,000 resamples), Spanish into English is 60.4
+  with Hy-MT2 and 59.9 with Hy-MT3 (p = 0.15), Italian into English 62.9 and 62.6 (p = 0.20):
+  too small to tell from chance, but lower on every set of sentences measured.
+- **Offered:** on a 4 GB card Hy-MT3 1.8B is offered for Ukrainian, Polish, Czech, Japanese and
+  Chinese (Hy-MT2 1.8B for Czech alone). On an 8 GB card Hy-MT3 7B is the open-licence option in
+  seven languages (Hy-MT2 7B in three), and the best of all in Polish, Czech, German, Japanese
+  and Chinese, which had no option before. Neither 7B is offered for Spanish or Italian: neither
+  beats the 9B by a point (Hy-MT3 7B 60.55 against 60.05, and 62.75 against 62.7). Hy-MT2 stays
+  in the catalog for the languages that have it, and isn't offered any more.
+- **The scores file's date,** 2026-12-28, is the day `translate-check` last wrote it. Hy-MT3 was
+  measured that day, and Hy-MT2 again with the same result; the other models' scores date from
+  2026-11-08. The file holds the first 50 sentences only.
 
 **Comfortable tier:** not measured. Its chat model (Qwen3.5-35B-A3B) has no scores, so a
 comfortable computer is offered nothing until it is.

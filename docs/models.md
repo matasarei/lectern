@@ -93,9 +93,9 @@ results in [`acceptance/translate.md`](acceptance/translate.md)). A model nobody
 offered, nor is anything against a chat model nobody measured. The page lists the languages
 where none beats the chat model, and the ones not measured yet. On a 4 GB card six of the ten
 measured languages are offered a model: Hy-MT3 1.8B for Ukrainian, Polish, Czech, Japanese and
-Chinese, SalamandraTA 2B for Spanish; in the other four the chat model is as good. On an 8 GB
+Chinese, SalamandraTA 2B for Spanish; in the other four none beats the chat model by a point. On an 8 GB
 card SalamandraTA 7B (restricted licence) beats the 9B in eight of the ten measured languages,
-all but Japanese (51.1 against 51.5) and Chinese (level); with an open licence, Hy-MT3 7B beats
+all but Japanese (51.15 against 51.5) and Chinese (level); with an open licence, Hy-MT3 7B beats
 it in seven (all but French, Spanish and Italian), and gives the best results of all in Polish,
 Czech, German, Japanese and Chinese. Each option is marked as the best results, the best with an
 open licence, or with a restricted licence, and its help says what that means and how it
