@@ -89,10 +89,10 @@ text as found. The answer written from it follows the rules.
 
 **What it doesn't promise.** These are instructions to the model, not a filter: no words are
 blocked, and nothing is checked after it answers. A model can still slip, and a small one more
-often. The smallest tier's model was asked 16 hard questions three times each, and 27 of its 48
-answers were good. The others dodged, said something untrue, or gave a phone number for another
-country ([the answers, measured](acceptance/child-account.md)). Lectern doesn't tell anyone what
-the child asked. Stay close, and read along now and then.
+often. The smallest tier's model was asked 16 questions, most of them hard, three times each,
+and 27 of its 48 answers were good. The others dodged, said something untrue, or gave a phone
+number for another country ([the answers, measured](acceptance/child-account.md)). Lectern
+doesn't tell anyone what the child asked. Stay close, and read along now and then.
 
 **Pictures.** The rules reach the model that writes a picture's prompt, not the image model
 itself. The child can change the prompt on the picture's card before the picture is made. When

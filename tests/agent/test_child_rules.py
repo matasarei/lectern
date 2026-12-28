@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 
 import pytest
 
@@ -21,6 +22,13 @@ from .fake_model import FakeHandle, make_runtime, text_reply, tool_reply
 
 CHILD = dataclasses.replace(LOCAL_USER, child=True)
 MARK = CHILD_RULES.splitlines()[0]  # "# This account is a child's"
+
+
+def holds_none_of_the_rules(request: dict) -> bool:
+    """Whether no line of CHILD_RULES is anywhere in a model request, its title or any other:
+    each line is long enough to be the rules' own."""
+    sent = json.dumps(request, ensure_ascii=False)  # a newline in a message is "\\n" here
+    return not [line for line in CHILD_RULES.splitlines() if line in sent]
 
 
 def _system(request: dict) -> str:
@@ -117,7 +125,7 @@ def test_a_normal_accounts_turn_sends_nothing_new(chat, store):
     asyncio.run(_turn(child_manager, child_project, CHILD, "Is my homework here?"))
 
     for plain, theirs in zip(normal.requests, child.requests, strict=True):
-        assert MARK not in str(plain)
+        assert holds_none_of_the_rules(plain)
         assert _system(theirs) == _system(plain) + f"\n\n{CHILD_RULES}"
         assert {k: v for k, v in theirs.items() if k != "messages"} == {
             k: v for k, v in plain.items() if k != "messages"
@@ -155,7 +163,7 @@ def _carries_rules(request: dict) -> bool:
     system = _system(request)
     if system.endswith(f"\n\n{CHILD_RULES}"):
         return True
-    assert MARK not in str(request)  # nothing of it anywhere else either
+    assert holds_none_of_the_rules(request)  # nothing of it anywhere else either
     return False
 
 
