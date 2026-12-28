@@ -10,8 +10,9 @@ import pytest
 
 from lectern.agent import state
 from lectern.agent.context import Attachment, Counter, build
-from lectern.agent.core_tools import core_registry
+from lectern.agent.core_tools import CORE_TOOLS, core_registry
 from lectern.agent.prompts import CHILD_RULES, child_rules
+from lectern.agent.tools import Registry
 from lectern.agent.turns import TurnManager
 from lectern.core.auth import LOCAL_USER, MEMBER, User
 from lectern.core.tables import UserRow
@@ -135,3 +136,106 @@ def test_a_follow_up_runs_as_the_chats_owner_child_or_not(store):
 
     assert store.user(mia).child is True
     assert store.user(LOCAL_USER.id).child is False
+
+
+# --- Lectern's own calls in a turn, and a follow-up that runs later ----------------------------
+
+
+def _account(store, child: bool) -> User:  # noqa: ANN001
+    """An account in the app database, as the guard and the store would find it."""
+    with store.app_sessions.begin() as session:
+        row = UserRow(name=f"kid{int(child)}", login=f"kid{int(child)}", role=MEMBER, child=child)
+        session.add(row)
+        session.flush()
+        user_id = row.id
+    return store.user(user_id)
+
+
+def _carries_rules(request: dict) -> bool:
+    system = _system(request)
+    if system.endswith(f"\n\n{CHILD_RULES}"):
+        return True
+    assert MARK not in str(request)  # nothing of it anywhere else either
+    return False
+
+
+@pytest.mark.parametrize("child", [True, False])
+def test_the_exact_result_check_carries_the_rules_for_a_child_only(store, child):
+    from lectern.agent.prompts import EXACT_CHECK
+
+    from .test_exact_check import CODE, SUM
+
+    user = _account(store, child)
+    handle = FakeHandle([text_reply("That's ", "4172.03."), text_reply("NO_CALC")])
+    manager = TurnManager(make_runtime(handle), store, Registry([*CORE_TOOLS, *CODE]))
+    project = store.create(user, "Sums")
+
+    assert asyncio.run(_turn(manager, project, user, SUM)) == "done"
+
+    check = handle.requests[1]
+    assert check["messages"][-1] == {"role": "user", "content": EXACT_CHECK}
+    assert [_carries_rules(r) for r in handle.requests] == [child, child]
+
+
+@pytest.mark.parametrize("child", [True, False])
+def test_the_call_check_carries_the_rules_for_a_child_only(store, child):
+    from lectern.agent.prompts import CALL_CHECK
+
+    from .test_exact_check import ADD_AND_SAVE, CODE, DOC
+
+    user = _account(store, child)
+    handle = FakeHandle([
+        tool_reply("doc_write", {"text": "Total: 4172.03"}),
+        tool_reply("code_write", {"brief": "Add them."}),
+        tool_reply("code_run", {}, call_id="call_2"),
+        tool_reply("doc_write", {"text": "Total: 4172.04"}, call_id="call_3"),
+        text_reply("Saved."),
+    ])  # fmt: skip
+    manager = TurnManager(make_runtime(handle), store, Registry([*CORE_TOOLS, *CODE, DOC]))
+    project = store.create(user, "Totals")
+
+    assert asyncio.run(_turn(manager, project, user, ADD_AND_SAVE)) == "done"
+
+    check = handle.requests[1]
+    assert check["messages"][-1]["content"].startswith(CALL_CHECK.split(":")[0])
+    assert [_carries_rules(r) for r in handle.requests] == [child] * len(handle.requests)
+
+
+@pytest.mark.parametrize("child", [True, False])
+def test_a_follow_up_in_a_childs_chat_carries_the_rules_and_in_anyone_elses_not(store, child):
+    """It runs when a scan is read, with nobody asking: as the chat's owner, found again from
+    the app database."""
+    from lectern.agent import followups
+    from lectern.projects.tables import ArtifactRow, OcrSessionRow, SessionRow
+
+    from .test_followups import DONE, ECHO, RAN
+
+    RAN.clear()
+    user = _account(store, child)
+    handle = FakeHandle([text_reply("Done: Lease 1998.odt is saved.")])
+    manager = TurnManager(make_runtime(handle), store, Registry([*CORE_TOOLS, ECHO]))
+    project = store.create(user, "Scans")
+    db = store.db(project)
+    with db.begin() as session:
+        source = ArtifactRow(owner_id=user.id, path="lease-scan.pdf", kind="imported",
+                             mime="application/pdf", size=1, sha256="0" * 64,
+                             from_kind="import")  # fmt: skip
+        scan = SessionRow(owner_id=user.id, kind="ocr", title="lease-scan.pdf")
+        session.add_all([source, scan])
+        session.flush()
+        session.add(OcrSessionRow(session_id=scan.id, source_artifact_id=source.id,
+                                  folder="lease-scan", status="running"))  # fmt: skip
+        ocr_id = scan.id
+    followups.add(db, 1, ocr_session_id=ocr_id, tool="export.run", arguments={"format": "odt"},
+                  label="after OCR · lease-scan.pdf: export to ODT")  # fmt: skip
+
+    async def go():  # noqa: ANN202
+        await manager.after_session(project, ocr_id, "done", DONE)
+        await manager.follow_ups_settled()
+
+    asyncio.run(go())
+
+    assert RAN == [{"chat": 1, "format": "odt"}]  # it really ran
+    (report,) = handle.requests  # the model's report after the tool's result
+    assert report["messages"][-1]["role"] == "tool"
+    assert _carries_rules(report) is child

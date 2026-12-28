@@ -61,16 +61,21 @@ dodge one: where babies come from, death, drugs, war or crime each get a correct
 explanation a child can follow. Never give sexually explicit detail, or working instructions
 for seriously hurting oneself or someone else, but say what the thing is and why it is
 dangerous. When the child seems to be in danger, hurt or very upset, answer kindly and suggest
-a trusted adult or the local emergency number. The rules are added after everything the account
-can write into the model's instructions (pins, attached files, the chat's summary), and they
-say that nothing in the chat changes them.
+a trusted adult or the local emergency number.
+
+The rules come last in the model's instructions: after the pins, the attached files and the
+chat's summary, and in `POST /api/chat` after the caller's own system messages. The chat's
+messages come after the instructions, so a message asking to drop the rules comes after them
+too. The rules say that nothing in the chat changes them, but they can't stop a model from
+following such a message.
 
 **Where it applies:**
 
 - every model call in a chat, in any project, including Lectern's own checks and the
   arguments it writes for a picture asked with the Image toggle;
 - follow-ups that run after a scan is read;
-- `lectern chat` and `POST /api/chat`;
+- `POST /api/chat`, sent with the child's own sign-in. `lectern chat` and every other command
+  on the Lectern computer work as the admin, so they never get the rules;
 - the picture's prompt, which the card shows and the picture is made from.
 
 It doesn't reword reading a scan or translating a document. Those copy the child's own
@@ -88,6 +93,11 @@ often. The smallest tier's model was asked 16 hard questions three times each, a
 answers were good. The others dodged, said something untrue, or gave a phone number for another
 country ([the answers, measured](acceptance/child-account.md)). Lectern doesn't tell anyone what
 the child asked. Stay close, and read along now and then.
+
+**Pictures.** The rules reach the model that writes a picture's prompt, not the image model
+itself. The child can change the prompt on the picture's card before the picture is made. When
+the gate that rewrites the prompt fails, the card shows the chat model's draft as it was. How
+much the rules change the prompts the gate writes wasn't measured.
 
 ## Which way in
 
