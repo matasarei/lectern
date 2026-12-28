@@ -82,10 +82,12 @@ page 2 (from 0.09 to 0.10 pt): 0.02 pt at most.
 A smudged line in a table takes what the other clean lines of its own cell agree on, and for each
 property they don't settle, what the other cells of its row and of its column agree on (each cell
 a vote for what its clean lines all have), keeping what was measured where those differ. Drawn
-Times tables, a cell smudged over the whole of it as the lease's label is, or misread, measured
-on the Mac with the code before this change and with it (measured again on 2026-12-28 with the
-smudge over the whole line: it had covered three quarters of it, which on GitHub's Linux runner
-didn't make every such line odd or bold, below):
+Times tables, a cell smudged or misread, measured on the Mac with the code before this change and
+with it. All but one of them smudge the whole line, as the lease's label is (measured again on
+2026-12-28 so: the smudge had covered about two thirds of it, from a quarter in to a tenth from
+its end, which on GitHub's Linux runner didn't make every such line odd or bold, below). The
+exception, the bold label over two lines among plain ones, still has its first line smudged that
+way:
 
 | Table | Before | Now |
 |---|---|---|
@@ -123,7 +125,7 @@ failed the same way.
 | Failure on Linux | Cause | Changed |
 |---|---|---|
 | "Landlord", a clean bold label among bold labels beside plain values, plain | bold matched it only 0.064 better than regular: as near bold as not, so it took its row's weight, the plain value's. Older than #228; on the Mac "Landlord name" measures so too | the rule: a table whose cells look alike down its columns more than across its rows takes such a line's weight from its column, else from its row as before |
-| the smudged "Total amount due" plain (two tests) | the smudge over three quarters of it left it as near bold as not (0.002 to bold), so it took its row's weight; the tests took for granted that the smudge measures bold | the tests: the smudge covers the whole line, as on the lease; it measures bold and odd on every setup below |
+| the smudged "Total amount due" plain (two tests) | the smudge over about two thirds of it left it as near bold as not (0.002 to bold), so it took its row's weight; the tests took for granted that the smudge measures bold | the tests: the smudge covers the whole line, as on the lease; it measures bold and odd on every setup below |
 | the smudged "$154.06" not odd, its look right (bold) | its match, 0.612, is the Mac's too, but clean short lines matched worse (0.69 to 0.77 for "Subtotal", "145.00", "Sales tax"; median 0.834 against 0.872), so it was 0.028 over odd; the test took for granted that the line is odd | the same change to the tests |
 
 Windows: in the clean lease the header came out 11.5, 11.5 and 10 pt for 11 pt and "page 1 of
@@ -160,10 +162,10 @@ there yet.
 
 | Setup | `tests/modules/ocr/test_style.py` |
 |---|---|
-| Mac: Arial and Times New Roman 5.01, FreeType's layout | 41 passed |
-| Linux container: Liberation 2.1.5, HarfBuzz (as GitHub's Linux runner) | 41 passed |
-| Linux container: the Mac's Arial and Times New Roman, HarfBuzz | 41 passed |
-| Mac: Liberation 2.1.5, FreeType's layout (nearest to Windows) | 40 passed; the paragraph test fails, as above |
+| Mac: Arial and Times New Roman 5.01, FreeType's layout | 44 passed |
+| Linux container: Liberation 2.1.5, HarfBuzz (as GitHub's Linux runner) | 44 passed |
+| Linux container: the Mac's Arial and Times New Roman, HarfBuzz | 44 passed |
+| Mac: Liberation 2.1.5, FreeType's layout (nearest to Windows) | 43 passed; the paragraph test fails, as above |
 | GitHub's Windows runner, its own fonts, at 4604d10 | 1 failed: only the title, heading, header row and small print test; the paragraph test passed |
 | GitHub's Windows runner, with these two rules | not run yet |
 
