@@ -234,6 +234,7 @@ def test_a_languages_model_no_longer_offered_still_shows_and_can_download_again(
         False,
         60.0,
     )
+    assert kept["not_offered"] == {"reason": "chat_model", "newer": None}
     again = client.put("/api/languages/uk", json={"model_id": SALAMANDRA})
     assert again.status_code == 200
     assert app.state.started == [SALAMANDRA, SALAMANDRA]
@@ -244,6 +245,63 @@ def test_a_languages_model_no_longer_offered_still_shows_and_can_download_again(
 def test_options_on_offer_say_so(app):
     options = _language(_local(app).get("/api/languages").json(), "uk")["options"]
     assert all(o["offered"] for o in options)
+    assert all(o["not_offered"] is None for o in options)
+
+
+def _kept_option(app, code: str, model_id: str) -> dict:  # noqa: ANN001
+    """The option `model_id` shows as, on a language added on it (on a 4 GB card)."""
+    settings.put(
+        app.state.sessions,
+        settings.LANGUAGES_KEY,
+        {"added": {code: {"model": model_id, "previous": None}}},
+    )
+    language = _language(_local(app).get("/api/languages").json(), code)
+    return next(o for o in language["options"] if o["id"] == model_id)
+
+
+def test_a_model_too_big_for_this_computer_says_so(app):
+    # SalamandraTA 7B suits 8 GB cards and up; this one has 4 GB.
+    kept = _kept_option(app, "uk", "salamandrata-7b")
+    assert kept["not_offered"] == {"reason": "tier", "newer": None}
+
+
+def test_an_older_version_names_the_newer_one_the_language_is_offered(app):
+    # Czech on Hy-MT2 1.8B still beats the chat model (61.15 against 59.8): the reason it
+    # isn't offered is Hy-MT3 1.8B, which Czech is offered.
+    kept = _kept_option(app, "cs", "hy-mt2-1.8b")
+    assert kept["offered"] is False
+    assert kept["not_offered"] == {
+        "reason": "superseded",
+        "newer": {"id": "hy-mt3-1.8b", "title": catalog.load().get("hy-mt3-1.8b").title},
+    }
+
+
+def test_an_older_version_whose_newer_one_isnt_offered_names_none(app, monkeypatch):
+    from lectern.modules.translate import languages
+
+    # Hy-MT3 1.8B measured worse in Czech than the chat model: Czech isn't offered it, and
+    # Hy-MT2 1.8B, which still beats the chat model, is left out only for being superseded.
+    measured = languages.scores()
+    worse = {**measured, "hy-mt3-1.8b": {**measured["hy-mt3-1.8b"], "cs": 50.0}}
+    monkeypatch.setattr(languages, "scores", lambda: worse)
+    kept = _kept_option(app, "cs", "hy-mt2-1.8b")
+    assert kept["not_offered"] == {"reason": "superseded", "newer": None}
+
+
+def test_an_older_version_too_big_for_this_computer_says_that(app):
+    # Hy-MT2 7B and its newer version, Hy-MT3 7B, both suit 8 GB cards and up.
+    kept = _kept_option(app, "cs", "hy-mt2-7b")
+    assert kept["not_offered"] == {"reason": "tier", "newer": None}
+
+
+def test_an_older_version_the_chat_model_now_matches_says_that(app, monkeypatch):
+    from lectern.modules.translate import languages
+
+    measured = languages.scores()
+    better_chat = {**measured, "qwen3.5-4b": dict.fromkeys(measured["qwen3.5-4b"], 99.0)}
+    monkeypatch.setattr(languages, "scores", lambda: better_chat)
+    kept = _kept_option(app, "cs", "hy-mt2-1.8b")
+    assert kept["not_offered"] == {"reason": "chat_model", "newer": None}
 
 
 def test_a_language_on_an_older_version_keeps_it_and_is_offered_the_newer_one(app):
@@ -261,6 +319,8 @@ def test_a_language_on_an_older_version_keeps_it_and_is_offered_the_newer_one(ap
     shown = {o["id"]: o["offered"] for o in ukrainian["options"]}
     assert shown["hy-mt2-1.8b"] is False
     assert shown["hy-mt3-1.8b"] is True
+    older = next(o for o in ukrainian["options"] if o["id"] == "hy-mt2-1.8b")
+    assert older["not_offered"]["newer"]["id"] == "hy-mt3-1.8b"
     assert ukrainian["added"] == {"model": "hy-mt2-1.8b", "previous": None}
 
     # Moving to the newer one keeps the older translating until it is downloaded.

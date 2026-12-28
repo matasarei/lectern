@@ -236,9 +236,16 @@ export interface LanguageOption {
   best: boolean;
   /** The best of the options with an open licence. */
   open_licence: boolean;
-  /** False: the language's own model, no longer offered on this computer (the chat model, the
-   * tier or the scores changed). It is still the language's, and can be downloaded again. */
+  /** False: the language's own model, no longer offered on this computer; `not_offered` says
+   * why. It is still the language's, and can be downloaded again. */
   offered: boolean;
+  /** Null: offered. Else why not: a newer version replaces it (`newer`, when this language is
+   * offered that one), it's more than this computer is meant for, or it isn't measured
+   * translating the language better than the chat model. */
+  not_offered: {
+    reason: "superseded" | "tier" | "chat_model";
+    newer: { id: string; title: string } | null;
+  } | null;
   download: DownloadState;
 }
 

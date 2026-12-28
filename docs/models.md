@@ -103,16 +103,19 @@ A new language starts on the open-licence option, so a restricted one is only ev
 click, and its licence is accepted before the download, as on Models & memory.
 
 A translation model is never a default, whatever its licence (the catalog refuses one). Its
-`translate:` block lists its languages and the prompt it was trained on (`{source}`,
-`{target}`, `{text}`). The catalog has SalamandraTA 2B (Apache-2.0, 35 European languages),
-Hy-MT3 1.8B and 7B (Apache-2.0, listed for the 60 of its 102 languages Lectern has a name for),
-and SalamandraTA 7B v3 (GPL-3.0, 40 languages). The 1.8B and the 2B suit every tier, the 7B
-models the recommended and comfortable ones. Hy-MT2 1.8B and 7B, which Hy-MT3 replaced, stay in
-the catalog with `superseded_by` in their `translate:` block: a language that has one goes on
-translating with it, and its row shows it beside the options, but it isn't offered to a language
-any more. Changing a language's model keeps the one it had translating until the new
-one is on disk; removing a language leaves its model on disk, for Models & memory to remove.
-Translation models run on llama-server, MLX or not.
+`translate:` block lists its languages and the prompt it was trained on (`{source}`, `{target}`,
+`{text}`). The catalog has SalamandraTA 2B (Apache-2.0, 35 European languages), Hy-MT3 1.8B and
+7B (Apache-2.0, listed for the 60 of its 102 languages Lectern has a name for), and SalamandraTA
+7B v3 (GPL-3.0, 40 languages). The 1.8B and the 2B suit every tier, the 7B models the
+recommended and comfortable ones. Hy-MT2 1.8B and 7B, which Hy-MT3 replaced, stay in the catalog
+with `superseded_by` in their `translate:` block: a language that has one goes on translating
+with it, but it isn't offered to a language any more. A model a language has that isn't offered
+shows beside the options with the reason (`not_offered` in `modules/translate/languages.py`): a
+newer version replaces it, named only where the language is offered that one; it's more than
+this computer is meant for; or it isn't measured translating the language better than the chat
+model. Changing a language's model keeps the one it had translating until the new one is on
+disk; removing a language leaves its model on disk, for Models & memory to remove. Translation
+models run on llama-server, MLX or not.
 
 ## The layout model
 

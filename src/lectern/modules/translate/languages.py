@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
+from typing import Literal
 
 import yaml
 from sqlalchemy.orm import Session, sessionmaker
@@ -182,3 +183,33 @@ def options(code: str, tier: Tier, chat: CatalogEntry | None) -> list[Option]:
         Option(e, score, best=e.id == best, open_licence=e.id == open_licence)
         for e, score in better
     ]
+
+
+@dataclass(frozen=True)
+class NotOffered:
+    """Why a language's own model isn't among its options on this computer any more."""
+
+    # superseded: a newer version replaces it; tier: it's more than this computer is meant
+    # for; chat_model: it isn't measured translating the language better than the chat model
+    reason: Literal["superseded", "tier", "chat_model"]
+    newer: CatalogEntry | None  # the newer version, only when this language is offered it
+
+
+def not_offered(
+    entry: CatalogEntry, code: str, tier: Tier, chat: CatalogEntry | None, offered: list[Option]
+) -> NotOffered:
+    """Why `entry`, a model the language has, isn't among `offered`. A superseded model names
+    its newer version only where the language is offered that one; elsewhere it gets the reason
+    that holds for it, and "superseded" alone only when nothing else keeps it off the list."""
+    newer_id = entry.translate.superseded_by if entry.translate else None
+    newer = next((o.entry for o in offered if o.entry.id == newer_id), None)
+    if newer is not None:
+        return NotOffered("superseded", newer)
+    if not entry.suits(tier):
+        return NotOffered("tier", None)
+    score = scores().get(entry.id, {}).get(code)
+    baseline = chat_score(code, chat)
+    measured = score is not None and baseline is not None
+    if newer_id is not None and measured and score >= baseline + MARGIN:
+        return NotOffered("superseded", None)  # it would be offered, but for its newer version
+    return NotOffered("chat_model", None)
