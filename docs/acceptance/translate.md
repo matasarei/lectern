@@ -134,6 +134,11 @@ only if no language gets worse.
   59.9 (p = 0.15), out of Italian 62.9 against 62.6 (p = 0.20). That can't be told from chance,
   and both languages' means are higher with Hy-MT3, so it passed. Neither language is offered
   either model on this tier: SalamandraTA 7B beats both.
+- **The scores file's date.** `translate-check` writes one `measured` date for the whole of
+  `translation_scores.yaml`, the day of its last run: 2026-12-28. Only Hy-MT3's scores were
+  measured that day; every other model's date from 2026-11-08 (Hy-MT2's were measured again on
+  2026-12-28 and came out the same). The 100 further sentences and the bootstrap above aren't in
+  the file, which holds the first 50 only.
 - **So both sizes replace Hy-MT2.** On a 4 GB card Hy-MT3 1.8B is offered for Ukrainian, Polish,
   Czech, Japanese and Chinese (Hy-MT2 1.8B was offered for Czech alone). On an 8 GB card Hy-MT3 7B
   is the open-licence option in seven languages (Hy-MT2 7B in three), the best of all in Polish,
