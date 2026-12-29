@@ -200,6 +200,7 @@ def test_lists_the_chat_models_with_the_recommended_one_marked(paths):
         ("qwen3.5-4b", True, True),
         ("qwen3.5-9b", False, False),
         ("qwen3.5-35b-a3b", False, False),
+        ("gemma-4-12b", False, False),
     ]
     four, nine = models[0], models[1]
     assert (four["title"], four["licence"], four["download"]["status"]) == (

@@ -447,6 +447,7 @@ font), and whether asking for a translation calls `translate` with the right lan
 asking what a word means doesn't. Results:
 [`acceptance/m1b.md`](acceptance/m1b.md), [`m1c.md`](acceptance/m1c.md),
 [`m4.md`](acceptance/m4.md), [`pdf-edit.md`](acceptance/pdf-edit.md), and the roomy
-machines' chat model against a newer one, [`qwen36-chat.md`](acceptance/qwen36-chat.md), and
+machines' chat model against a newer one, [`qwen36-chat.md`](acceptance/qwen36-chat.md),
 the chat models writing their own scripts against the coding models,
-[`chat-as-coder.md`](acceptance/chat-as-coder.md).
+[`chat-as-coder.md`](acceptance/chat-as-coder.md), and Gemma 4 12B against the 9B,
+[`gemma4-12b-chat.md`](acceptance/gemma4-12b-chat.md).

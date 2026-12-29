@@ -138,7 +138,7 @@ def test_a_change_unloads_the_roles_idle_model(api):
 
 # --- the model that cleans up scanned pages: a choice of its own, not a catalog role ---------
 
-CHAT_MODELS = ["qwen3.5-4b", "qwen3.5-9b", "qwen3.5-35b-a3b"]
+CHAT_MODELS = ["qwen3.5-4b", "qwen3.5-9b", "qwen3.5-35b-a3b", "gemma-4-12b"]
 
 
 def test_the_list_says_which_model_cleans_pages_and_what_each_choice_can_be(api):
