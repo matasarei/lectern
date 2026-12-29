@@ -117,11 +117,12 @@ def scores() -> dict[str, dict[str, float]]:
 
 def chat_model(runtime) -> CatalogEntry | None:  # noqa: ANN001
     """The chat model this computer translates with when a language has no model of its own:
-    the one chosen for the chat, else the tier's. Its GGUF entry even where the chat runs on
-    its MLX build: the same weights in another format, measured as the GGUF."""
+    the one chosen for the chat, else the tier's (a roomy machine's). Its GGUF entry even where
+    the chat runs on its MLX build: the same weights in another format, measured as the GGUF."""
     chosen = getattr(runtime, "chosen_models", None)
     try:
-        return pick("main", runtime.tier, chosen() if chosen else None)[1]
+        large = getattr(runtime, "roomy", False)
+        return pick("main", runtime.tier, chosen() if chosen else None, large)[1]
     except NotAvailable:
         return None
 
@@ -160,7 +161,7 @@ def options(code: str, tier: Tier, chat: CatalogEntry | None) -> list[Option]:
     """The translation models that translate `code`, suit this computer's tier, and were
     measured translating it better than the chat model, by MARGIN at least: the best first,
     each tagged the best of them, and the best with an open licence. A model nobody measured
-    isn't offered, and against a chat model nobody measured (the comfortable tier's, or one
+    isn't offered, and against a chat model nobody measured (a roomy machine's 35B, or one
     chosen outside the defaults) none is: there's nothing to show it would help. Nor is one
     superseded by a newer version: a language that has it keeps it (`_kept` in the API)."""
     measured = scores()

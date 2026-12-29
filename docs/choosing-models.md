@@ -29,12 +29,17 @@ choose **Download**.
 
 | Your computer | Its name in Lectern | Chat model | Download |
 |---|---|---|---|
-| 16 GB video card, or a Mac with 32 GB | Comfortable | Qwen3.5 35B | 22 GB |
+| 32 GB video card, or a Mac with 64 GB | Comfortable | Qwen3.5 35B | 22 GB |
+| 16 GB video card, or a Mac with 32 GB | Comfortable | Qwen3.5 9B | 5.7 GB |
 | 8 GB video card, or a Mac with 16 GB | Recommended | Qwen3.5 9B | 5.7 GB |
 | 4 GB video card, or a Mac with 8 GB | Minimum | Qwen3.5 4B | 2.7 GB |
 | No usable video card | Below minimum | Qwen3.5 4B, slowly | 2.7 GB |
 
 A PC with less than 14 GB of memory counts as Minimum, whatever its card.
+
+The 35B gives somewhat better answers, but it takes four times the memory of the 9B, loads and
+switches more slowly, and keeps the computer busier. So it is recommended only where it fits
+easily. With a 16 or 24 GB card, or a Mac with 32 or 48 GB, an admin can still choose it.
 
 ## Changing one
 

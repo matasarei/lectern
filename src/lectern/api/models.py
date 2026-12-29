@@ -22,7 +22,7 @@ from lectern.downloads.manager import (
     NotRemovable,
 )
 from lectern.hardware.probe import probe
-from lectern.hardware.tiers import effective_tier
+from lectern.hardware.tiers import effective_tier, roomy
 from lectern.modules.translate.languages import added_languages
 from lectern.projects.tables import iso
 from lectern.runners import mlx
@@ -39,12 +39,14 @@ def _manager(request: HTTPConnection) -> DownloadManager:
 @router.get("/models")
 def list_models(request: Request) -> dict:
     cat = catalog.load()
-    tier = effective_tier(probe())
+    hw = probe()
+    tier = effective_tier(hw)
+    large = roomy(hw, tier)
     downloads = _manager(request)
-    recommended = cat.defaults_for(tier)
+    recommended = cat.defaults_for(tier, large)
     runtime = request.app.state.runtime
     chosen = runtime.chosen_models()
-    uses = {role: pick(role, tier, chosen)[1].id for role in recommended}
+    uses = {role: pick(role, tier, chosen, large)[1].id for role in recommended}
     defaults = {role: entry.id for role, entry in recommended.items()}
     # Cleanup of scanned pages isn't a catalog role, and its default isn't a tier's: the
     # runtime says which chat model cleans when none is chosen for it.
@@ -198,7 +200,9 @@ def _recommended(request: Request, role: str) -> str | None:
     """The catalog id of the model the role, or cleanup, uses when none is chosen for it."""
     if role == settings.CLEANUP:
         return request.app.state.runtime.cleanup_default()
-    entry = catalog.load().defaults_for(effective_tier(probe())).get(role)
+    hw = probe()
+    tier = effective_tier(hw)
+    entry = catalog.load().defaults_for(tier, roomy(hw, tier)).get(role)
     return entry.id if entry is not None else None
 
 

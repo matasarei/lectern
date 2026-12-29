@@ -40,6 +40,7 @@ class FakeJobs:
 
 class FakeRuntime:
     tier = Tier.MINIMUM
+    roomy = False
 
     def __init__(self, swap: bool, missing: bool = False) -> None:
         self.swap = swap

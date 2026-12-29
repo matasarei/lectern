@@ -7,6 +7,10 @@ Defaults are GGUF models, run by llama.cpp everywhere. A model can also have an 
 same model in MLX's format, which `replaces` it on an Apple Silicon Mac when MLX is switched on
 and the build is downloaded (runtime/wiring.py). A build is never a default itself.
 
+A model's `roomy_defaults` are the roles it is the default for on a comfortable machine with room
+to spare (hardware/tiers.py `roomy`), in place of the comfortable tier's own default. That is how
+the large chat model is the default only where it fits easily.
+
 An image model (`format: sd`, the `image` role) is run by stable-diffusion.cpp, not llama.cpp.
 It has three pieces, often from three repositories: the diffusion model, the text encoder and
 the VAE, so each of those files may name its own `repo` and `revision`.
@@ -213,6 +217,8 @@ class CatalogEntry(BaseModel):
     licence: str
     permissive: bool
     defaults: dict[Role, list[Tier]] = Field(default_factory=dict)
+    # Roles it is the default for on a roomy machine, in place of the comfortable tier's.
+    roomy_defaults: list[Role] = Field(default_factory=list)
     ctx: dict[Tier, int] = Field(default_factory=dict)
     files: ModelFiles
     ocr: OcrSettings | None = None  # for models with an OCR role
@@ -258,9 +264,9 @@ class CatalogEntry(BaseModel):
 
     @model_validator(mode="after")
     def _defaults_are_permissive_and_in_role(self) -> CatalogEntry:
-        if self.defaults and not self.permissive:
+        if (self.defaults or self.roomy_defaults) and not self.permissive:
             raise ValueError(f"{self.id}: a restricted-licence model can't be a default")
-        stray = set(self.defaults) - set(self.roles)
+        stray = (set(self.defaults) | set(self.roomy_defaults)) - set(self.roles)
         if stray:
             raise ValueError(f"{self.id}: default for roles it doesn't have: {sorted(stray)}")
         reads_pages = bool(OCR_ROLES & set(self.roles))
@@ -351,7 +357,7 @@ class CatalogEntry(BaseModel):
             return self
         if self.replaces is None:
             raise ValueError(f"{self.id}: an MLX build says which model it `replaces`")
-        if self.defaults:
+        if self.defaults or self.roomy_defaults:
             raise ValueError(f"{self.id}: an MLX build can't be a default")
         # An MLX model is a folder, and the runtime takes it from the first file's place.
         if self.files.model[0].path != "config.json":
@@ -377,6 +383,13 @@ class Catalog(BaseModel):
                     if key in seen:
                         raise ValueError(f"two defaults for {key}: {seen[key]} and {entry.id}")
                     seen[key] = entry.id
+            for role in entry.roomy_defaults:
+                key = (role, "roomy")
+                if key in seen:
+                    raise ValueError(f"two defaults for {key}: {seen[key]} and {entry.id}")
+                if not entry.suits(Tier.COMFORTABLE):
+                    raise ValueError(f"{entry.id}: a roomy default needs a comfortable context")
+                seen[key] = entry.id
         return self
 
     @model_validator(mode="after")
@@ -461,14 +474,18 @@ class Catalog(BaseModel):
         """The languages some voice speaks, in catalog order."""
         return list(dict.fromkeys(m.voice.language for m in self.models if m.voice is not None))
 
-    def defaults_for(self, tier: Tier) -> dict[str, CatalogEntry]:
-        """Role → default model for this tier."""
-        return {
+    def defaults_for(self, tier: Tier, roomy: bool = False) -> dict[str, CatalogEntry]:
+        """Role → default model for this tier; on a roomy machine (hardware/tiers.py), a
+        model's `roomy_defaults` in place of the tier's."""
+        defaults = {
             role: entry
             for entry in self.models
             for role, tiers in entry.defaults.items()
             if tier in tiers
         }
+        if roomy and tier is Tier.COMFORTABLE:
+            defaults |= {role: entry for entry in self.models for role in entry.roomy_defaults}
+        return defaults
 
 
 def parse(text: str) -> Catalog:

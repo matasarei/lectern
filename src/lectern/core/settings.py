@@ -44,9 +44,10 @@ VOICE_KEY = "voice"
 # id>"}. A language with none picked speaks with its catalog default.
 VOICE_DEFAULTS: dict[str, Any] = {"chosen": {}}
 HARDWARE_KEY = "hardware"
-# The tier this computer had at the last start, to notice that its hardware changed. Never
-# used to decide anything else: the tier itself is worked out from the hardware at each start.
-HARDWARE_DEFAULTS: dict[str, Any] = {"tier": None}
+# The tier this computer had at the last start, and whether it was roomy (hardware/tiers.py), to
+# notice that its hardware, or the defaults it gets, changed. Never used to decide anything
+# else: both are worked out from the hardware at each start.
+HARDWARE_DEFAULTS: dict[str, Any] = {"tier": None, "roomy": None}
 
 
 def get(sessions: sessionmaker[Session], key: str, default: dict[str, Any]) -> dict[str, Any]:

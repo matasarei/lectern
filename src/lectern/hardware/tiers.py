@@ -27,6 +27,13 @@ THRESHOLDS: tuple[tuple[Tier, float, float], ...] = (
     (Tier.MINIMUM, 3.5, 5.0),  # 4 GB cards; 8 GB Macs
 )
 
+# Within the comfortable tier, the machines with room to spare: 32 GB cards (they report a little
+# under 32 GiB), and Macs with 64 GB (a 48 GiB budget; 48 GB Macs have 36). Only there is the
+# large chat model the default (`roomy_defaults` in catalog/models.yaml): elsewhere it would
+# crowd out the other models and keep the computer busy, so it is a choice an admin makes.
+ROOMY_MIN_VRAM_GIB = 30.0
+ROOMY_MIN_APPLE_GIB = 45.0
+
 # A PC tier assumes 16 GB of system RAM (16 GB machines report a little under 16 GiB).
 MIN_RAM_FOR_TIER_GIB = 14.0
 
@@ -34,7 +41,10 @@ TIER_SUMMARY = {
     Tier.BELOW_MINIMUM: "No usable GPU. Models run on the CPU: it works, but slowly.",
     Tier.MINIMUM: "4B chat model, one model on the GPU at a time.",
     Tier.RECOMMENDED: "9B chat model; OCR swaps with the chat model.",
-    Tier.COMFORTABLE: "Larger models; chat and OCR stay loaded together.",
+    Tier.COMFORTABLE: (
+        "9B chat model (35B with a 32 GB card or a 64 GB Mac) and larger models beside it; "
+        "chat and OCR stay loaded together."
+    ),
 }
 
 
@@ -55,6 +65,17 @@ def tier_for(hw: HardwareInfo) -> Tier:
     if not best.unified and tier is not Tier.BELOW_MINIMUM and low_ram:
         return Tier.MINIMUM
     return tier
+
+
+def roomy(hw: HardwareInfo, tier: Tier) -> bool:
+    """A comfortable machine with room to spare (ROOMY_MIN_*), where the large chat model is
+    the default. Never below the comfortable tier, so LECTERN_TIER can still try a smaller one."""
+    if tier is not Tier.COMFORTABLE or not hw.gpus:
+        return False
+    best = best_gpu(hw.gpus)
+    if best.unified:
+        return hw.gpu_budget >= ROOMY_MIN_APPLE_GIB * GIB
+    return best.memory_total >= ROOMY_MIN_VRAM_GIB * GIB
 
 
 def effective_tier(hw: HardwareInfo) -> Tier:

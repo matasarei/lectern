@@ -8,7 +8,8 @@ from lectern.catalog import catalog
 from lectern.core import settings
 from lectern.core.db import make_engine, make_sessionmaker, migrate
 from lectern.downloads.manager import DownloadManager
-from lectern.hardware.probe import GIB, Gpu, HardwareInfo
+from lectern.hardware.apple import MacInfo
+from lectern.hardware.probe import GIB, Gpu, HardwareInfo, gpu_budget
 from lectern.runners import mlx
 from lectern.runtime import planner, wiring
 from lectern.runtime.supervisor import NotAvailable
@@ -32,6 +33,41 @@ def _hw(gpu_budget=0):
         ram_available=8 * GIB,
         gpus=gpus,
         gpu_budget=gpu_budget,
+    )
+
+
+# What the cards report: a little under the size they are sold as (an RTX 5090 shows 32607 MiB).
+CARD_MIB = {4: 4096, 8: 8188, 16: 16376, 24: 24576, 32: 32607}
+
+
+def _card(gb: int) -> HardwareInfo:
+    """A PC with a `gb` GB video card and 32 GB of RAM."""
+    vram = CARD_MIB[gb] * MIB
+    gpus = [Gpu("nvidia", "RTX", vram, vram, unified=False, cuda_driver="13.0")]
+    return HardwareInfo(
+        os="linux",
+        arch="x86_64",
+        cpu="c",
+        cpu_cores=8,
+        ram_total=31 * GIB,
+        ram_available=16 * GIB,
+        gpus=gpus,
+        gpu_budget=gpu_budget(gpus),
+    )
+
+
+def _mac(gb: int) -> HardwareInfo:
+    """An Apple Silicon Mac with `gb` GB, and the GPU budget macOS gives it."""
+    ram = gb * GIB
+    return HardwareInfo(
+        os="macos",
+        arch="arm64",
+        cpu="M4",
+        cpu_cores=8,
+        ram_total=ram,
+        ram_available=ram // 2,
+        gpus=[Gpu("apple", "M4", ram, None, unified=True)],
+        gpu_budget=MacInfo("M4", True, ram, 0).gpu_budget,
     )
 
 
@@ -180,8 +216,9 @@ def test_the_engines_download_progress_reaches_the_runtime(paths, monkeypatch):
 
 @pytest.fixture
 def mac(paths, monkeypatch):
-    """The runtime of an Apple Silicon Mac with MLX installed and every model downloaded.
-    Returns (runtime, switch): switch(True) turns MLX on in the settings."""
+    """The runtime of a 64 GB Apple Silicon Mac (roomy: the chat model is the 35B) with MLX
+    installed and every model downloaded. Returns (runtime, switch): switch(True) turns MLX on
+    in the settings."""
     monkeypatch.delenv("LECTERN_BUDGET_MB", raising=False)
     engine = make_engine(paths.app_db)
     migrate(engine)
@@ -196,10 +233,10 @@ def mac(paths, monkeypatch):
         arch="arm64",
         cpu="M4",
         cpu_cores=8,
-        ram_total=48 * GIB,
-        ram_available=24 * GIB,
-        gpus=[Gpu("apple", "M4", 48 * GIB, None, unified=True)],
-        gpu_budget=36 * GIB,
+        ram_total=64 * GIB,
+        ram_available=32 * GIB,
+        gpus=[Gpu("apple", "M4", 64 * GIB, None, unified=True)],
+        gpu_budget=48 * GIB,
     )
     runtime = build_runtime(paths, DownloadManager(paths.models, sessions), hw, sessions)
 
@@ -457,23 +494,25 @@ def test_a_cleanup_choice_that_cannot_be_used_falls_back_to_the_automatic_one(ca
 
 @pytest.fixture
 def started(paths, monkeypatch):
-    """started(tier, on_disk) builds the runtime as a start on a computer of that tier would,
-    over one database, with only the models in `on_disk` downloaded. Returns
-    (runtime, the stored choices)."""
+    """started(tier, on_disk, hw) builds the runtime as a start on a computer of that tier
+    would (None: the tier `hw` has), over one database, with only the models in `on_disk`
+    downloaded. `hw` is an 8 GB card unless given. Returns (runtime, the stored choices)."""
     monkeypatch.delenv("LECTERN_BUDGET_MB", raising=False)
     engine = make_engine(paths.app_db)
     migrate(engine)
     sessions = make_sessionmaker(engine)
     monkeypatch.setattr(wiring, "_shape", lambda path: planner.ModelShape(8, 8, 1, 64, 64))
 
-    def start(tier: str, on_disk: set[str]):
-        monkeypatch.setenv("LECTERN_TIER", tier)
+    def start(tier: str | None, on_disk: set[str], hw: HardwareInfo | None = None):
+        if tier is None:
+            monkeypatch.delenv("LECTERN_TIER", raising=False)  # the tier the hardware has
+        else:
+            monkeypatch.setenv("LECTERN_TIER", tier)
         monkeypatch.setattr(
             DownloadManager, "is_downloaded", lambda self, entry: entry.id in on_disk
         )
-        runtime = build_runtime(
-            paths, DownloadManager(paths.models, sessions), _hw(int(7.4 * GIB)), sessions
-        )
+        hw = hw or _hw(int(7.4 * GIB))
+        runtime = build_runtime(paths, DownloadManager(paths.models, sessions), hw, sessions)
         return runtime, settings.get(sessions, settings.MODELS_KEY, settings.MODEL_DEFAULTS)
 
     start.sessions = sessions
@@ -505,8 +544,8 @@ def test_a_fresh_install_stores_nothing_and_asks_for_the_recommended_model(start
 
 def test_of_several_installed_models_the_largest_is_kept(started):
     on_disk = {"qwen3.5-4b", "qwen3.5-9b", "qwen3.5-9b-mlx"}
-    started("recommended", on_disk)
-    _, chosen = started("comfortable", on_disk)
+    started("recommended", on_disk, _card(32))
+    _, chosen = started("comfortable", on_disk, _card(32))  # the 35B is recommended there
     assert chosen["main"] == "qwen3.5-9b"  # and never an MLX build
 
 
@@ -514,8 +553,8 @@ def test_a_model_on_disk_only_as_its_mlx_build_is_kept_too(started):
     """A Mac set up with MLX has the build and not its GGUF: the role keeps that model, which
     runs as its build, rather than asking for the new recommendation."""
     on_disk = {"qwen3.5-9b-mlx"}
-    started("recommended", on_disk)
-    _, chosen = started("comfortable", on_disk)
+    started("recommended", on_disk, _mac(64))
+    _, chosen = started("comfortable", on_disk, _mac(64))
     assert chosen["main"] == "qwen3.5-9b"  # the model, as above; MLX runs it as its build
 
 
@@ -524,7 +563,7 @@ def test_on_the_same_computer_a_role_set_back_to_the_recommended_model_stays_the
     35B, which stores no choice. Starting again before the 35B is downloaded mustn't undo
     that: nothing about the computer changed."""
     for _ in range(2):
-        runtime, chosen = started("comfortable", {"qwen3.5-9b"})
+        runtime, chosen = started("comfortable", {"qwen3.5-9b"}, _card(32))
         assert chosen["main"] is None
         with pytest.raises(NotAvailable, match="Qwen3.5 35B-A3B isn't downloaded yet"):
             runtime.resolve("main")
@@ -535,7 +574,7 @@ def test_the_first_start_only_notes_the_computer_it_runs_on(started):
     _, chosen = started("comfortable", {"qwen3.5-9b"})
     assert set(chosen.values()) == {None}
     seen = settings.get(started.sessions, settings.HARDWARE_KEY, settings.HARDWARE_DEFAULTS)
-    assert seen == {"tier": "comfortable"}
+    assert seen == {"tier": "comfortable", "roomy": False}
 
 
 def test_a_restricted_licence_model_never_becomes_a_roles_model_by_itself(started):
@@ -564,3 +603,163 @@ def test_a_role_that_was_given_a_model_is_left_alone(started):
     started("minimum", {"qwen3.5-4b"})
     _, chosen = started("recommended", {"qwen3.5-4b"})
     assert chosen["main"] == "qwen3.5-35b-a3b"  # the person's choice, downloaded or not
+
+
+# --- the chat model each machine gets by default ------------------------------------------------
+
+
+@pytest.fixture
+def machine(paths, monkeypatch):
+    """machine(hw, mlx_on) builds the runtime of that machine, its tier the one its hardware
+    has, with every model downloaded and MLX switched on or off. Returns the runtime."""
+    monkeypatch.delenv("LECTERN_BUDGET_MB", raising=False)
+    monkeypatch.delenv("LECTERN_TIER", raising=False)
+    engine = make_engine(paths.app_db)
+    migrate(engine)
+    sessions = make_sessionmaker(engine)
+    monkeypatch.setattr(DownloadManager, "is_downloaded", lambda self, entry: True)
+    monkeypatch.setattr(wiring, "_shape", lambda path: planner.ModelShape(8, 8, 1, 64, 64))
+    monkeypatch.setattr(mlx, "read_shape", lambda folder: planner.ModelShape(8, 8, 1, 64, 64))
+    monkeypatch.setattr(mlx, "mlx_supported", lambda: True)
+    monkeypatch.setattr(mlx, "mlx_available", lambda: True)
+
+    def build(hw: HardwareInfo, mlx_on: bool = False):
+        settings.put(sessions, settings.RUNTIME_KEY, {"mlx_enabled": mlx_on})
+        return build_runtime(paths, DownloadManager(paths.models, sessions), hw, sessions)
+
+    return build
+
+
+@pytest.mark.parametrize(
+    ("gb", "expected"),
+    [
+        (4, "qwen3.5-4b"),
+        (8, "qwen3.5-9b"),
+        (16, "qwen3.5-9b"),  # comfortable, but the 35B would crowd out the other models
+        (24, "qwen3.5-9b"),
+        (32, "qwen3.5-35b-a3b"),  # roomy: it fits easily
+    ],
+)
+def test_the_default_chat_model_of_a_video_card(machine, gb, expected):
+    runtime = machine(_card(gb))
+    assert runtime.resolve("main").model_id == expected
+    assert wiring.role_model(runtime, "main").id == expected
+
+
+@pytest.mark.parametrize(
+    ("gb", "expected"),
+    [
+        (8, "qwen3.5-4b"),
+        (16, "qwen3.5-9b"),
+        (24, "qwen3.5-9b"),
+        (32, "qwen3.5-9b"),  # comfortable, but the 35B would crowd out the other models
+        (48, "qwen3.5-9b"),
+        (64, "qwen3.5-35b-a3b"),  # roomy: it fits easily
+    ],
+)
+@pytest.mark.parametrize("mlx_on", [False, True])
+def test_the_default_chat_model_of_a_mac(machine, gb, expected, mlx_on):
+    runtime = machine(_mac(gb), mlx_on)
+    choice = runtime.resolve("main")
+    if mlx_on:
+        assert (choice.model_id, choice.format) == (f"{expected}-mlx", "mlx")
+    else:
+        assert (choice.model_id, choice.format) == (expected, "gguf")
+
+
+def test_only_the_chat_model_moves_off_the_35b(machine):
+    """The other roles keep the comfortable tier's defaults on every comfortable machine."""
+    usual, roomy = machine(_mac(32)), machine(_mac(64))
+    for role in ("ocr", "ocr.hand", "code", "image"):
+        assert wiring.role_model(usual, role) == wiring.role_model(roomy, role)
+    assert wiring.role_model(usual, "code").id == "qwen2.5-coder-14b"
+
+
+# --- an update that moves the chat default off the 35B ------------------------------------------
+
+
+def _before_the_update(started, stored: dict[str, str | None] | None = None) -> None:
+    """What a comfortable machine had stored before roomy machines: its tier and nothing more,
+    and the 35B as the chat's default."""
+    settings.put(started.sessions, settings.HARDWARE_KEY, {"tier": "comfortable"})
+    if stored:
+        settings.put(started.sessions, settings.MODELS_KEY, {**settings.MODEL_DEFAULTS, **stored})
+
+
+def test_after_the_update_a_downloaded_35b_that_was_only_the_default_goes_on_chatting(started):
+    """A 32 GB Mac used the 35B as its default and has only that downloaded. The 9B is
+    recommended now, and isn't on disk: the 35B becomes the chat's choice, so the chat works
+    as before, and Models & memory marks the 9B as the one recommended."""
+    _before_the_update(started)
+    on_disk = {"qwen3.5-35b-a3b", "qwen2.5-coder-7b"}
+    runtime, chosen = started(None, on_disk, _mac(32))
+    assert chosen["main"] == "qwen3.5-35b-a3b"
+    assert runtime.resolve("main").model_id == "qwen3.5-35b-a3b"
+    # Another role's default didn't move, so a model on disk doesn't take it over.
+    assert chosen["code"] is None
+    seen = settings.get(started.sessions, settings.HARDWARE_KEY, settings.HARDWARE_DEFAULTS)
+    assert seen == {"tier": "comfortable", "roomy": False}
+
+    # It's a choice from here on: the 9B arriving changes nothing.
+    _, chosen = started(None, {*on_disk, "qwen3.5-9b"}, _mac(32))
+    assert chosen["main"] == "qwen3.5-35b-a3b"
+
+
+def test_after_the_update_the_9b_is_used_where_it_is_on_disk(started):
+    _before_the_update(started)
+    runtime, chosen = started(None, {"qwen3.5-35b-a3b", "qwen3.5-9b"}, _card(16))
+    assert chosen["main"] is None  # nothing to keep: the recommendation is there
+    assert runtime.resolve("main").model_id == "qwen3.5-9b"
+
+
+def test_after_the_update_a_machine_with_nothing_on_disk_asks_for_the_9b(started):
+    _before_the_update(started)
+    runtime, chosen = started(None, set(), _card(24))
+    assert chosen["main"] is None
+    with pytest.raises(NotAvailable, match="Qwen3.5 9B isn't downloaded yet"):
+        runtime.resolve("main")
+
+
+def test_after_the_update_a_roomy_machine_keeps_the_35b_as_its_default(started):
+    _before_the_update(started)
+    runtime, chosen = started(None, {"qwen3.5-35b-a3b"}, _mac(64))
+    assert chosen["main"] is None  # still the default there: nothing to keep
+    assert runtime.resolve("main").model_id == "qwen3.5-35b-a3b"
+
+
+@pytest.mark.parametrize("hw", [_mac(32), _mac(64), _card(16), _card(32)])
+@pytest.mark.parametrize("admin_chose", ["qwen3.5-35b-a3b", "qwen3.5-4b", "qwen3.5-9b"])
+def test_an_admins_choice_survives_the_update(started, hw, admin_chose):
+    _before_the_update(started, {"main": admin_chose, "code": "qwen2.5-coder-7b"})
+    runtime, chosen = started(None, {admin_chose}, hw)
+    assert chosen["main"] == admin_chose
+    assert chosen["code"] == "qwen2.5-coder-7b"
+    assert runtime.resolve("main").model_id == admin_chose
+
+
+def test_a_machine_that_becomes_roomy_keeps_its_9b_until_the_35b_is_chosen(started):
+    """A 48 GB Mac whose GPU limit was raised: the 35B is recommended now, and only the 9B is on
+    disk, so the chat keeps the 9B."""
+    started(None, {"qwen3.5-9b"}, _mac(48))
+    raised = dataclasses.replace(_mac(48), gpu_budget=46 * GIB)
+    runtime, chosen = started(None, {"qwen3.5-9b"}, raised)
+    assert chosen["main"] == "qwen3.5-9b"
+    assert runtime.resolve("main").model_id == "qwen3.5-9b"
+
+
+def test_after_the_update_a_machine_with_only_the_4b_keeps_the_4b(started):
+    """The 35B was its default but never downloaded; the 4B is there: the chat keeps it, as
+    on a tier change, rather than asking for the 9B."""
+    _before_the_update(started)
+    runtime, chosen = started(None, {"qwen3.5-4b"}, _mac(32))
+    assert chosen["main"] == "qwen3.5-4b"
+    assert runtime.resolve("main").model_id == "qwen3.5-4b"
+
+
+def test_after_the_update_the_35b_chosen_while_it_was_recommended_follows_the_9b(started):
+    """ "Use it" on the recommended model stores no choice (api/models.py). So an admin who
+    picked the 35B while it was recommended, with the 9B on disk too, moves to the 9B."""
+    _before_the_update(started, {"main": None})
+    runtime, chosen = started(None, {"qwen3.5-35b-a3b", "qwen3.5-9b"}, _mac(48))
+    assert chosen["main"] is None
+    assert runtime.resolve("main").model_id == "qwen3.5-9b"

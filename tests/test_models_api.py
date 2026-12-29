@@ -7,10 +7,14 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+import lectern.api.models
+import lectern.app
 from lectern.app import create_app
 from lectern.catalog import catalog
 from lectern.core import settings
 from lectern.core.tables import DownloadRow
+from lectern.hardware.apple import MacInfo
+from lectern.hardware.probe import Gpu, HardwareInfo
 
 BASE = "http://127.0.0.1:8765"
 
@@ -513,3 +517,47 @@ def test_a_model_that_gives_no_places_comes_alone(api, started):
     client, headers, _ = api
     client.post("/api/models/qwen3-vl-4b/download", headers=headers)
     assert started == ["qwen3-vl-4b"]
+
+
+def _mac(gb: int) -> HardwareInfo:
+    ram = gb * 1024**3
+    return HardwareInfo(
+        os="macos",
+        arch="arm64",
+        cpu="M4",
+        cpu_cores=8,
+        ram_total=ram,
+        ram_available=ram // 2,
+        gpus=[Gpu("apple", "M4", ram, None, unified=True)],
+        gpu_budget=MacInfo("M4", True, ram, 0).gpu_budget,
+    )
+
+
+@pytest.mark.parametrize(
+    ("gb", "chat", "big_suits"),
+    [(16, "qwen3.5-9b", False), (32, "qwen3.5-9b", True), (64, "qwen3.5-35b-a3b", True)],
+)
+def test_the_page_recommends_the_chat_model_this_machine_gets(
+    paths, monkeypatch, gb, chat, big_suits
+):
+    """On a 32 GB Mac the 35B is still listed as one it can run, for an admin to choose; the
+    9B is the recommended one. Only a roomy machine recommends the 35B."""
+    monkeypatch.delenv("LECTERN_TIER", raising=False)
+    monkeypatch.setattr(lectern.app, "probe", lambda: _mac(gb))
+    monkeypatch.setattr(lectern.api.models, "probe", lambda: _mac(gb))
+    app = create_app(paths)
+    client = TestClient(app, base_url=BASE)
+    headers = {"X-Lectern-Token": app.state.token, "Origin": BASE}
+
+    body = client.get("/api/models", headers=headers).json()
+
+    assert body["defaults"]["main"] == body["chosen"]["main"] == chat
+    assert body["defaults"]["code"] == ("qwen2.5-coder-7b" if gb == 16 else "qwen2.5-coder-14b")
+    suits = {m["id"]: m["suits_tier"] for m in body["models"]}
+    assert suits["qwen3.5-35b-a3b"] is big_suits
+    first_run = client.get("/api/first-run", headers=headers).json()["chat_models"]
+    assert [m["id"] for m in first_run if m["recommended"]] == [chat]
+
+    # The admin's choice is what the chat uses; the recommendation stays.
+    chosen = _choose(client, headers, "main", "qwen3.5-4b").json()
+    assert (chosen["defaults"]["main"], chosen["chosen"]["main"]) == (chat, "qwen3.5-4b")

@@ -8,6 +8,7 @@ import textwrap
 import pytest
 
 from lectern.catalog import catalog
+from lectern.catalog.languages import LANGUAGE_NAMES
 from lectern.hardware.tiers import Tier
 from lectern.modules.translate import languages
 from lectern.modules.translate.languages import chat_score, options
@@ -132,3 +133,36 @@ def test_a_language_that_has_the_older_version_on_disk_goes_on_translating_with_
     assert languages.language_model(added[0], downloaded).id == "hy-mt2-1.8b"
     choice = languages.choose("en", "uk", added, downloaded)
     assert (choice.entry.id, choice.why, choice.waiting) == ("hy-mt2-1.8b", None, False)
+
+
+class _Comfortable:
+    """A comfortable computer's runtime, roomy or not, with no chat model chosen."""
+
+    tier = Tier.COMFORTABLE
+
+    def __init__(self, roomy: bool) -> None:
+        self.roomy = roomy
+
+    def chosen_models(self) -> dict:
+        return {}
+
+
+def _offered(runtime) -> list[str]:  # noqa: ANN001
+    """The languages offered a translation model, from the shipped scores file."""
+    chat = languages.chat_model(runtime)
+    return [code for code in sorted(LANGUAGE_NAMES) if options(code, runtime.tier, chat)]
+
+
+def test_a_comfortable_computer_that_isnt_roomy_is_offered_translation_models():
+    """It chats with the 9B, which was measured: the models better than it are offered."""
+    runtime = _Comfortable(roomy=False)
+    assert languages.chat_model(runtime).id == "qwen3.5-9b"
+    offered = _offered(runtime)
+    assert offered == ["cs", "de", "es", "fr", "it", "ja", "pl", "ru", "uk", "zh"]
+
+
+def test_a_roomy_computer_is_offered_none():
+    """It chats with the 35B, which nobody measured: nothing shows a model would help."""
+    runtime = _Comfortable(roomy=True)
+    assert languages.chat_model(runtime).id == "qwen3.5-35b-a3b"
+    assert _offered(runtime) == []

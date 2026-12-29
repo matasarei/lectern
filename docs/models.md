@@ -37,15 +37,32 @@ through psutil. The tier comes from the largest GPU (`hardware/tiers.py`):
 
 | Tier | PC: GPU memory | Mac: GPU budget | Chat model | Chat context |
 |---|---|---|---|---|
-| Comfortable | ≥ 15 GiB | ≥ 20 GiB (32 GB Macs and up) | Qwen3.5-35B-A3B | 32k |
+| Comfortable | ≥ 15 GiB | ≥ 20 GiB (32 GB Macs and up) | Qwen3.5-9B; Qwen3.5-35B-A3B when roomy | 32k |
 | Recommended | ≥ 7.5 GiB | ≥ 10 GiB (16 GB Macs) | Qwen3.5-9B | 16k |
 | Minimum | ≥ 3.5 GiB | ≥ 5 GiB (8 GB Macs) | Qwen3.5-4B | 8k |
 | Below minimum | no usable GPU | | Qwen3.5-4B on the CPU | 8k |
 
+A comfortable machine with room to spare is *roomy*: a card with ≥ 30 GiB (32 GB cards) or a
+Mac budget of ≥ 45 GiB (64 GB Macs and up; `ROOMY_MIN_*` in `hardware/tiers.py`). Only there is
+Qwen3.5-35B-A3B the chat's default. On the other comfortable machines it is the 9B: Lectern is a
+chatbot first, and the 9B loads and switches fast and leaves memory, power and heat for OCR,
+the coding model and the rest of the computer. An admin can still choose the 35B there; it is
+listed as suiting the machine. Being roomy changes the chat's default only, never another
+role's.
+
 A PC with less than 14 GiB of RAM is held at the minimum tier. `LECTERN_TIER` overrides the
-detected tier, for testing a small tier on a big machine. When the tier changes, the
-*recommended* marks move, and a role without a chosen model keeps the largest suitable model
-already on disk.
+detected tier, for testing a small tier on a big machine (a machine held below comfortable is
+never roomy). When the tier changes, the *recommended* marks move, and a role without a chosen
+model keeps the largest suitable model already on disk. The same happens to the chat when only
+roomy changes, and on the first start after the update that made the 9B the default on
+comfortable machines that aren't roomy: one that used the 35B as its default and has it on disk
+but not the 9B keeps the 35B, now as its choice, and Models & memory marks the 9B as
+recommended (with only the 4B on disk, it keeps the 4B). Where the 9B is on disk the chat moves
+to it, and so do cleanup of scanned pages and translation, which follow the chat model; such a
+machine is then offered the translation models measured better than the 9B. A role an admin
+gave another model than the recommended one keeps it. Choosing the recommended model stores no
+choice, so an admin who chose the 35B while it was recommended, with the 9B on disk too, moves
+to the 9B.
 
 ## The catalog
 
@@ -55,7 +72,7 @@ context per tier and which tiers it is the default for. Defaults:
 
 | Role | Below minimum / Minimum | Recommended | Comfortable |
 |---|---|---|---|
-| `main` | Qwen3.5-4B Q4_K_M (2.7 GB) | Qwen3.5-9B Q4_K_M (5.7 GB) | Qwen3.5-35B-A3B Q4_K_M (22 GB) |
+| `main` | Qwen3.5-4B Q4_K_M (2.7 GB) | Qwen3.5-9B Q4_K_M (5.7 GB) | same; roomy: Qwen3.5-35B-A3B Q4_K_M (22 GB) |
 | `ocr` | PaddleOCR-VL-1.6 F16 (1.8 GB), 8k context | same | same |
 | `ocr.hand` | Qwen3-VL-4B Q4_K_M (3.0 GB) | Qwen3-VL-8B Q4_K_M (5.8 GB) | same, 8k context |
 | `code` | Qwen2.5-Coder-1.5B Q4_K_M (1.1 GB) | Qwen2.5-Coder-7B (4.7 GB) | Qwen2.5-Coder-14B (9.0 GB) |
@@ -68,7 +85,7 @@ licence is shown, and has to be accepted, before any download. The catalog also 
 builds of the three Qwen3.5 chat models (see [MLX](#mlx)), and Z-Image-Turbo (Q4_K, 6.7 GB) as
 a second image model to choose.
 
-Qwen3.6-35B-A3B was measured against the comfortable tier's Qwen3.5-35B-A3B and isn't in the
+Qwen3.6-35B-A3B was measured against the roomy machines' Qwen3.5-35B-A3B and isn't in the
 catalog. It is as fast, but calls `code.run` and `translate` less often, so it did worse on
 the chat's checks ([acceptance/qwen36-chat.md](acceptance/qwen36-chat.md)).
 

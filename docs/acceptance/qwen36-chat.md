@@ -1,7 +1,8 @@
-# Qwen3.6-35B-A3B against Qwen3.5-35B-A3B, the comfortable tier's chat model
+# Qwen3.6-35B-A3B against Qwen3.5-35B-A3B, then the comfortable tier's chat model
 
-Qwen3.6-35B-A3B was measured as a replacement for Qwen3.5-35B-A3B, the comfortable tier's
-`main` model. **It isn't adopted**: on the chat's own checks it uses its tools less. It works
+Qwen3.6-35B-A3B was measured as a replacement for Qwen3.5-35B-A3B, at the time the comfortable
+tier's `main` model (since then the 9B is, and the 35B only on roomy machines: 32 GB cards,
+64 GB Macs). **It isn't adopted**: on the chat's own checks it uses its tools less. It works
 out sums in its head and translates by itself instead of calling `translate`. The catalog is
 unchanged.
 
