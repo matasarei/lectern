@@ -30,13 +30,22 @@ Each model ran the whole suite twice:
 `web` was left out: it answers from live pages, so the two models wouldn't see the same input.
 Memory was sampled every second (`ps` RSS of each llama-server, `vm_stat`, swap).
 
-**The rule, set before the runs:** Qwen3.6 goes in only if nothing gets worse.
-- Every set: Qwen3.6's sum over its two runs is at least Qwen3.5's. One run moves by about
-  three prompts at the chat's temperature of 0.6, so a single run doesn't decide.
+**The rule:** Qwen3.6 goes in only if nothing gets worse.
+- Every set: Qwen3.6's sum over its two runs is at least Qwen3.5's.
 - Speed: no more than 10% lower.
 - First token after a load: no more than 10% slower.
 - Peak memory: no more than 0.5 GB higher.
 - Swap: grows by less than 1 GB during the runs.
+
+**When it was set:** the rule was written before the first run, then amended twice after Qwen3.5
+runs. It was fixed before any Qwen3.6 run, which began at 06:08.
+- **Amended at about 02:11**, after the discarded first attempt: the code role went to the 1.5B,
+  `calc` came back in, and the swap limit became growth during the runs rather than swap in use.
+  The attempt had left 7.3 GB in swap.
+- **Amended between 03:01:35 and 03:01:48**, after Qwen3.5's first full run ended and before its
+  second began: two runs per model, decided on their sums. Until then a single run decided, with
+  one more run for a set that came out one or two prompts lower. One run moves by a few prompts
+  at the chat's temperature of 0.6: Qwen3.5's `calc` gave 18, then 21.
 
 ## Results
 
@@ -57,9 +66,11 @@ Prompts passed, run 1 + run 2:
 | First token after a load, median of six | 1.87 s | 2.13 s (+14%) |
 | Peak RSS of the chat's llama-server, run 1 / run 2 | 24.2 / 26.7 GB | 24.7 / 26.8 GB |
 | Lowest free + inactive memory | 3.9 GB | 3.3 GB |
-| Swap during the runs | 2.90 → 2.82 GB | 2.45 → 2.42 GB |
+| Swap, start → end of the runs (highest) | 2.90 → 2.82 GB (3.14 GB) | 2.45 → 2.42 GB (2.45 GB) |
 
-The speed was the same, and both fitted without swapping. Each model's first load from disk
+The speed was the same. Neither model's runs left more in swap than they started with.
+Qwen3.5's run 1 rose to 3.14 GB, 0.23 GB above its start, and came back down; Qwen3.6's runs
+never went above their start. Each model's first load from disk
 was slower than the median: 10.4 s for Qwen3.5 and 4.7 s for Qwen3.6.
 
 **By the rule it is worse:** in `calc`, `tools` and `translate`, and in the first token after a
@@ -75,14 +86,18 @@ load.
 - **Translating by itself:** in both runs it answered `uk-to-en`, `ru-to-en`, `uk-to-pl` and
   `fr-to-en` with a correct translation of its own. It didn't call `translate`, which is what
   the set checks. Qwen3.5 called it every time.
-- **Better at PDFs:** 15 of 15 in one run. Its misses were a signatory change answered
-  without saving a PDF, and an edit that left an old amount in.
+- **Better at PDFs:** 15 of 15 in one run. Its misses, both in run 2:
+  - a signatory change it answered without saving a PDF;
+  - a fee change whose saved PDF didn't have the new total, "fee is EUR 1,325.00".
 
 ### `long` on this tier
 
 `long` fails for both models on "compaction ran". The set was written for the minimum tier's
-8k context ([m1c.md](m1c.md)); at 32k its 99 short turns never fill the context. Both quoted
-clause 3.3 word for word.
+8k context ([m1c.md](m1c.md)); at 32k its 99 short turns never fill the context.
+- **Quoted clause 3.3 as expected:** Qwen3.5's run 1 and both of Qwen3.6's runs. They failed only
+  because compaction never ran.
+- **Qwen3.5's run 2 failed on the answer too:** it read only the outline, said the file had no
+  block labelled `#c3.3`, and quoted nothing (right tools 0/1, right answer 0/1).
 
 ### The default code model beside the 35B
 
