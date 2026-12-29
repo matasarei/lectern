@@ -309,6 +309,7 @@ def test_script_names_are_plain_slugs(name):
 def test_a_coding_model_that_cannot_start_means_not_computed(make_ctx, failure, reason):
     class Failing:
         tier = Tier.MINIMUM
+        roomy = False
         chosen_models = staticmethod(dict)  # nothing chosen: the recommended coding model
 
         def lease(self, role, priority):  # noqa: ANN001

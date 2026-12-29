@@ -107,7 +107,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/export_odt/__init__.py` | 122 | ODT exporter module (`export-odt`, odfdo) | `OdtExporter`, `OdtModule` |
 | `src/lectern/runtime/supervisor.py` | 767 | Model lease supervisor, LRU eviction, memory budget, image reservations, shared-context room | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
 | `src/lectern/runtime/planner.py` | 161 | Estimates model + KV-cache memory and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `FitPlan`, `DoesNotFit` |
-| `src/lectern/runtime/wiring.py` | 338 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `choices`, `cleanup_model`, `build_runtime` |
+| `src/lectern/runtime/wiring.py` | 371 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `choices`, `cleanup_model`, `build_runtime` |
 | `src/lectern/runtime/gguf_header.py` | 91 | Fast GGUF header metadata reader (skips tokenizer arrays) | `read_metadata` |
 | `src/lectern/runners/base.py` | 62 | Runner protocol and spec types | `Runner`, `RunnerHandle`, `RunnerSpec`, `MeasuredMemory` |
 | `src/lectern/runners/llamacpp.py` | 292 | Spawns and monitors `llama-server` processes on `127.0.0.1` | `LlamaCppRunner`, `LlamaCppHandle`, `InstallingLlamaCppRunner` |
@@ -116,7 +116,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/runners/mlx_text_server.py` | 95 | Auth-guarded wrapper around `mlx_lm.server` | `guard`, `main` |
 | `src/lectern/runners/sdcpp.py` | 225 | Pinned `stable-diffusion.cpp` (`sd-cli`) release installer | `SdCppInstaller`, `select_variant`, `SD_CPP_BUILD` |
 | `src/lectern/hardware/probe.py` | 184 | Unified GPU/RAM hardware probe (NVIDIA, Vulkan, Apple Silicon, CPU) | `probe`, `HardwareInfo`, `Gpu`, `best_gpu`, `gpu_budget` |
-| `src/lectern/hardware/tiers.py` | 70 | Classifies hardware into `comfortable`, `recommended`, `minimum`, `below_minimum` | `Tier`, `tier_for`, `effective_tier` |
+| `src/lectern/hardware/tiers.py` | 91 | Classifies hardware into `comfortable`, `recommended`, `minimum`, `below_minimum`, and whether a comfortable machine is roomy (the 35B chat default) | `Tier`, `tier_for`, `roomy`, `effective_tier` |
 | `src/lectern/hardware/nvidia.py` | 61 | NVML GPU memory and CUDA version probe | `probe`, `cuda_version` |
 | `src/lectern/hardware/vulkan.py` | 101 | Parses `llama-server --list-devices` for AMD/Intel/UMA GPUs | `list_devices`, `parse_devices`, `gpus_from_devices` |
 | `src/lectern/hardware/apple.py` | 56 | macOS `sysctl` Apple Silicon unified memory probe | `probe`, `MacInfo` |

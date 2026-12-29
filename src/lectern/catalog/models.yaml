@@ -30,7 +30,7 @@ models:
     licence: Apache-2.0
     permissive: true
     defaults:
-      main: [recommended]
+      main: [recommended, comfortable]
     ctx: {recommended: 16384, comfortable: 32768}
     files:
       model:
@@ -46,8 +46,10 @@ models:
     revision: bc014a17be43adabd7066b7a86075ff935c6a4e2
     licence: Apache-2.0
     permissive: true
-    defaults:
-      main: [comfortable]
+    # The chat default only where it fits easily: 32 GB cards, 64 GB Macs (hardware/tiers.py
+    # `roomy`). On other comfortable machines it is an admin's choice, and the 9B the default:
+    # it loads and switches fast and leaves room for the other models.
+    roomy_defaults: [main]
     ctx: {comfortable: 32768}
     files:
       model:
