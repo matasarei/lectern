@@ -45,8 +45,8 @@ through psutil. The tier comes from the largest GPU (`hardware/tiers.py`):
 A comfortable machine with room to spare is *roomy*: a card with ≥ 30 GiB (32 GB cards) or a
 Mac budget of ≥ 45 GiB (64 GB Macs and up; `ROOMY_MIN_*` in `hardware/tiers.py`). Only there is
 Qwen3.5-35B-A3B the chat's default. On the other comfortable machines it is the 9B: Lectern is a
-chatbot first, and the 9B loads and switches fast and leaves memory, power and heat for OCR,
-the coding model and the rest of the computer. An admin can still choose the 35B there; it is
+chatbot first, and the 9B loads and switches fast and leaves memory, power and heat for OCR
+and the rest of the computer. An admin can still choose the 35B there; it is
 listed as suiting the machine. Being roomy changes the chat's default only, never another
 role's.
 
@@ -75,13 +75,23 @@ context per tier and which tiers it is the default for. Defaults:
 | `main` | Qwen3.5-4B Q4_K_M (2.7 GB) | Qwen3.5-9B Q4_K_M (5.7 GB) | same; roomy: Qwen3.5-35B-A3B Q4_K_M (22 GB) |
 | `ocr` | PaddleOCR-VL-1.6 F16 (1.8 GB), 8k context | same | same |
 | `ocr.hand` | Qwen3-VL-4B Q4_K_M (3.0 GB) | Qwen3-VL-8B Q4_K_M (5.8 GB) | same, 8k context |
-| `code` | Qwen2.5-Coder-1.5B Q4_K_M (1.1 GB) | Qwen2.5-Coder-7B (4.7 GB) | Qwen2.5-Coder-14B (9.0 GB) |
+| `code` | the chat's model: nothing more | same | same |
 | `image` | FLUX.2 klein 4B Q4_0 (5.2 GB) | FLUX.2 klein 4B Q8_0 (7.0 GB) | same |
 
 Sizes include the vision models' projector files, and an image model's text encoder and VAE. Every default has a permissive licence
 (Apache-2.0); the catalog refuses to load otherwise. Two models with restricted licences can
 be chosen but are never a default: Chandra OCR 2 for handwriting and Qwen2.5-Coder-3B. The
-licence is shown, and has to be accepted, before any download. The catalog also has MLX
+licence is shown, and has to be accepted, before any download.
+
+The `code` role, which writes `code.write`'s scripts, has no default of its own: it gets the
+chat's model, whichever that is, and writes on the chat's server, so no second model is loaded
+or downloaded for it ([writing the scripts](agent.md#writing-the-scripts)). The Qwen2.5-Coders (1.5B,
+3B, 7B and 14B) are in the catalog for an admin to choose, and then load beside the chat model.
+On an install that had one as its default, the scripts move to the chat model at the update,
+the coder on disk included: a coder there doesn't become the role's choice, and keeping an
+installed model for a role on a tier change leaves this role alone. A coder an admin chose
+stays. Nothing is deleted: **Installed models** marks a coder nothing uses as not needed, for
+an admin to remove. The catalog also has MLX
 builds of the three Qwen3.5 chat models (see [MLX](#mlx)), and Z-Image-Turbo (Q4_K, 6.7 GB) as
 a second image model to choose.
 
@@ -93,7 +103,8 @@ The three Qwen3.5 chat models were measured writing their own scripts in place o
 `code` role's Qwen2.5-Coder on the calc set
 ([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)). The 4B against Coder-1.5B and the
 35B against Coder-14B did at least as well; the 9B, against Coder-7B and against Coder-14B,
-passed only within the rule's noise allowance. The defaults are unchanged.
+passed only within the rule's noise allowance, which was accepted: a second model costs 4 to
+10 GB of memory. So the chat model writes the scripts on every tier now, as above.
 
 An image model is three pieces, often from three repositories, so each of its files can name
 its own repository and pinned revision: the diffusion model, the text encoder (Qwen3-4B) and
@@ -212,7 +223,8 @@ num2words wasn't used: it is LGPL, and pymorphy3 inflects the words anyway.
 Models download from Hugging Face at their pinned revision, with resumable `.part` files,
 each file checked against its SHA-256, and 1 GiB of disk always left free
 (`downloads/manager.py`). The first run downloads only the chat model and the llama.cpp
-build; the OCR and coding models download the first time they're needed, after asking. When a
+build; the OCR models, and a coding model an admin chose, download the first time they're
+needed, after asking. When a
 new Lectern pins a newer revision, the installed model shows **Update**: the new files
 download beside the old ones, which stay in use until the model is free. Models live in
 `<data>/models/`, a folder each.
@@ -346,7 +358,7 @@ isn't counted in the budget. With the 9B on an 8 GB card, a chat of 6,400 tokens
 
 On an 8 GB card the OCR reader (1.7 GiB once loaded) and the 9B chat model (estimated at 6.1 GiB)
 are over the budget together, so going from one to the other is a swap, whichever was loaded
-first. The reader does fit beside the 7B coding model.
+first.
 
 ## Leases and swapping
 
@@ -405,10 +417,11 @@ holds its prompt and the most it may answer (`hold_context` in `runtime/supervis
 arrival order, and the chat says "Waiting for its turn" (a `queue` event); one alone always
 goes. A call stopped while it waits gives up its place, and one that ends, fails or is stopped
 frees its room. An MLX model holds none: `mlx_lm.server` gives each request a cache of its own,
-with no size shared between them (`ModelChoice.shares_context`). Only the chat's own calls hold
-room so far: the plain `/api/chat` stream, OCR cleanup, translation, the image prompt check and
-`code.write`'s coding model (`_ask_coder` in `modules/sandbox/tools.py`) don't, and one of them
-beside large chats on the same model can still overflow. The runtime's state shows each
+with no size shared between them (`ModelChoice.shares_context`). Only the chat's own calls and
+`code.write`'s requests (`_ask_coder` in `modules/sandbox/tools.py`, on the chat's server where
+the chat's model writes the scripts) hold room so far: the plain `/api/chat` stream, OCR
+cleanup, translation and the image prompt check don't, and one of them beside large chats on
+the same model can still overflow. The runtime's state shows each
 model's `context`: the tokens held and the calls waiting. Checked on b11236 with Qwen3.5 4B on an M4 Max
 (`tests/agent/test_shared_context_real.py`): four chats at once on 16k, calls of 4,500 tokens,
 two waited and all four replied, where without the wait all four ended with that error; two

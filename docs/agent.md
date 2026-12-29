@@ -32,7 +32,7 @@ on.
 | `chat.pin`, `chat.unpin` | core | Pin a standing instruction or a confirmed fact, or remove one | pin: when the words aren't the person's |
 | `task.after` | core | Run a tool when an OCR session finishes | always |
 | `export.formats`, `export.run` | export modules | List the installed formats; export a Document, a PDF with text, a DOCX, an ODT or a text file as a new file; a scan's DOCX is an exact copy of its pages, or running text with `layout=flow` | export: when the format would lose something |
-| `code.write`, `code.run` | sandbox | Have the coding model write and test a script; run it | no (building the image and downloading the model ask) |
+| `code.write`, `code.run` | sandbox | Have the chat's model write and test a script; run it | no (building the image asks, and downloading a coding model an admin chose) |
 | `ocr.start`, `ocr.note` | OCR | Start an OCR session, optionally exporting when it's done; set a page note | start: yes |
 | `image.generate` | image | Make a picture from a description, and from pictures in the project, and save it to `images/` ([below](#making-pictures)) | always, on a card the person can edit, with the Image toggle too |
 | `web.search`, `wiki.lookup`, `web.fetch` | web | Search the web, look a subject up on Wikipedia, save a page into the project | yes, each time |
@@ -144,19 +144,29 @@ Podman tried first (`modules/sandbox/container.py`):
 - **Outputs:** stdout goes back to the model; files written to `/out` become project files in
   `scripts/out/`, with the script as their From. Every run is recorded.
 
-### The coding model
+### Writing the scripts
 
-The chat model doesn't write code. `code.write` takes a brief and leases the `code` role
-([Models and memory](models.md#leases-and-swapping)); when the two models don't fit together,
-that lease unloads the chat model, and the next chat call loads it again. The coding model
-gets the brief, the person's latest message, and a preview of each input (its first lines, or
-a spreadsheet's sheets, columns and first rows), not the chat.
+The chat's model writes the scripts too, in a request of their own without the chat: on every
+tier it did as well as the Qwen2.5-Coder that used to be the default, and it is already loaded
+([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)). So the `code` role has no default
+of its own and gets the chat's model, and `code.write` leases the chat's own server (`code_key`
+in `runtime/wiring.py`): nothing more loads or downloads, on the chat's MLX build too. Its
+requests hold their share of that server's context as the chat's calls do, so scripts written by
+several chats at once wait for room rather than all failing
+([Models and memory](models.md#leases-and-swapping)), and they ask without thinking. An admin
+can choose a coding model for the role in Models & memory: `code.write` then leases the `code`
+role, and when the two models don't fit together, that lease unloads the chat model, and the
+next chat call loads it again. The coder gets the brief, the person's latest message, and a
+preview of each input (its first lines, or a spreadsheet's sheets, columns and first rows),
+not the chat. The name the chat gives the script is made a file name: lower case, no `.py`,
+and a dash for anything else, so "calc-23-percent-3718.40" is saved as
+`calc-23-percent-3718-40.py` rather than refused.
 
 The script must compile and pass a test run on the real inputs: exit 0 within the time limit,
 and print something or write a file to `/out`. Where the expected output puts a label before a
 value ("Сума: <amount>"), the output must have that label too; the value itself isn't checked,
 since the coder can't know it. It gets up to three fixes, each with the error or the output,
-while the coding model is still loaded. It's saved as `scripts/<name>.py` with a manifest
+on the same lease. It's saved as `scripts/<name>.py` with a manifest
 `scripts/<name>.json`: entry point, image, the inputs and their SHA-256, expected output, the
 brief, the model and the test run. `code.run` on the same script and inputs returns the stored
 result of the earlier successful run. A run that printed nothing and wrote no file says so on

@@ -465,7 +465,7 @@ model runner it started end with it.
 ## Models
 
 Lectern uses a model for each job: one for the chat, two for reading scanned pages (print and
-handwriting), one for writing scripts, one for making pictures. It picks them from the
+handwriting), one for making pictures; the chat's model also writes the scripts. It picks them from the
 computer it finds itself on. The first run lets you pick the chat model; everything else about
 them is on the **Models & memory** page.
 
