@@ -23,6 +23,9 @@ Counts are over three runs of 30 prompts (90); the second pair of numbers is the
 mistakes of its own. No next candidate was tested (Qwen3.5-2B, Granite 4.2, Ministral 3), because
 the chat model passed on every tier.
 
+**The switch was made after this page:** the chat model writes the scripts on every tier, on
+its own server, and no coding model is a default ([On the finished code](#on-the-finished-code)).
+
 Since #242 a comfortable machine that isn't roomy (16 and 24 GB cards, 32 and 48 GB Macs) runs
 the 9B as chat with Coder-14B as coder. That pair was measured after the first three, on the
 user's request, with its rule added before its first run.
@@ -347,3 +350,19 @@ The rule, the patch and the raw outputs are kept on the test Mac, outside the re
 - `scripts-<tier>.csv`: every `code.write` call with its brief and test output;
 - `home-cmf/`: the scratch home's database and users folder after the 9B against Coder-14B,
   without models or token.
+
+## On the finished code
+
+Measured after the switch, with the same calc set and harness, the tier's defaults and nothing
+chosen for the `code` role, the three coders on disk; its rule was written before the runs.
+llama.cpp b11236, MLX off, M4 Max with 48 GB (not roomy, so the 35B was chosen as the chat model).
+
+| Tier | Runs | Correct | Rule | Loaded |
+|---|---|---|---|---|
+| Minimum (4B) | 30, 30, 29 | **89** of 90 | ≥ 82: pass | the 4B only |
+| Recommended (9B) | 22, 22, 23 | **67** of 90 | ≥ 64: pass | the 9B only |
+| Comfortable, the 35B chosen | 30 | **30** of 30 | nothing beside it: pass | the 35B only |
+
+No swaps, and every script was written by the chat's own model. Every miss was an answer
+without `code.run`, the 9B answering from memory. On the 4B, none of the four percent-uah
+answers lost to a refused script name above came back: a name with a dot is now cleaned.
