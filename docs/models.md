@@ -99,6 +99,18 @@ Qwen3.6-35B-A3B was measured against the roomy machines' Qwen3.5-35B-A3B and isn
 catalog. It is as fast, but calls `code.run` and `translate` less often, so it did worse on
 the chat's checks ([acceptance/qwen36-chat.md](acceptance/qwen36-chat.md)).
 
+Gemma 4 12B (unsloth Q4_K_M, 7.1 GB, Apache-2.0) is in the catalog as a chat model to choose,
+with no default. Measured against Qwen3.5-9B for the comfortable tier
+([acceptance/gemma4-12b-chat.md](acceptance/gemma4-12b-chat.md)), it passed 269 of the chat's
+285 checks against 237, and ran a script for every calculation. It is a third slower. Its
+llama-server reached 22.7 GB RSS in a 100-turn chat, against 10.8 GB for the 9B there and
+12.3 GB at the 9B's peak over a whole run (measured). That most of the growth is llama.cpp's
+context checkpoints, kept for its windowed attention, is an estimate. Three things come before
+it can be the default:
+- that memory, with the checkpoints capped and measured again;
+- the planner's estimate of its KV cache (it reads every layer as full-context);
+- the defaults themselves, with the tier tables.
+
 The three Qwen3.5 chat models were measured writing their own scripts in place of the
 `code` role's Qwen2.5-Coder on the calc set
 ([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)). The 4B against Coder-1.5B and the

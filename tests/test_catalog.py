@@ -329,6 +329,7 @@ def test_the_models_a_role_can_be_given_leave_out_mlx_builds():
         "qwen3.5-4b",
         "qwen3.5-9b",
         "qwen3.5-35b-a3b",
+        "gemma-4-12b",
     ]
     assert {m.id for m in models.choices_for("ocr.hand")} == {
         "qwen3-vl-4b",
