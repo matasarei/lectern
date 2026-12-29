@@ -90,8 +90,10 @@ catalog. It is as fast, but calls `code.run` and `translate` less often, so it d
 the chat's checks ([acceptance/qwen36-chat.md](acceptance/qwen36-chat.md)).
 
 The three Qwen3.5 chat models were measured writing their own scripts in place of the
-`code` role's Qwen2.5-Coder, and did at least as well on the calc set
-([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)); the defaults are unchanged.
+`code` role's Qwen2.5-Coder on the calc set
+([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)). The 4B against Coder-1.5B and the
+35B against Coder-14B did at least as well; the 9B, against Coder-7B and against Coder-14B,
+passed only within the rule's noise allowance. The defaults are unchanged.
 
 An image model is three pieces, often from three repositories, so each of its files can name
 its own repository and pinned revision: the diffusion model, the text encoder (Qwen3-4B) and
