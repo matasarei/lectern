@@ -89,6 +89,10 @@ Qwen3.6-35B-A3B was measured against the roomy machines' Qwen3.5-35B-A3B and isn
 catalog. It is as fast, but calls `code.run` and `translate` less often, so it did worse on
 the chat's checks ([acceptance/qwen36-chat.md](acceptance/qwen36-chat.md)).
 
+The three Qwen3.5 chat models were measured writing their own scripts in place of the
+`code` role's Qwen2.5-Coder, and did at least as well on the calc set
+([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)); the defaults are unchanged.
+
 An image model is three pieces, often from three repositories, so each of its files can name
 its own repository and pinned revision: the diffusion model, the text encoder (Qwen3-4B) and
 the VAE. Its version on disk is a digest of all three revisions, so a newer pin of any piece
