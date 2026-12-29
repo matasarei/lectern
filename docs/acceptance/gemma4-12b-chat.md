@@ -48,7 +48,7 @@ MacBook Pro, Apple M4 Max, 48 GB, macOS 27, on 2026-12-29, from 20:07 to 21:20.
 `web` was left out: it answers from live pages. Each set was scored by `run_set`, which
 `lectern dev agent-check` runs. Each model had three runs, alternating 9B, Gemma, 9B, Gemma, 9B,
 Gemma, one at a time. Memory and swap were sampled every second. A guard would have stopped a
-run if swap grew by more than 1 GB, and it never fired.
+run if swap grew by more than 1 GiB (1,024 MiB), and it never fired.
 
 Before the counted runs, smoke runs checked the setup. They are kept and weren't counted. They
 showed that b11236 loads Gemma, that its tool calls work through the chat loop (`tools` 34 of
@@ -112,7 +112,7 @@ Prompts passed in runs 1, 2 and 3:
 | Planner's estimate before the load | 7.07 GB | 33.21 GB (see below) |
 | Peak RSS of the chat's llama-server, runs 1 / 2 / 3 | 12.3 / 11.7 / 12.0 GB | 22.4 / 22.5 / 22.7 GB |
 | Lowest free + inactive memory, runs 1 / 2 / 3 | 16.1 / 15.8 / 15.6 GB | 14.4 / 11.9 / 11.7 GB |
-| Swap, start → end of each run | 3.59 → 3.51, 3.51 → 3.48, 3.46 → 3.46 GB | 3.51 → 3.51, 3.48 → 3.46, 3.46 → 3.44 GB |
+| Swap (`vm.swapusage`), start → end of each run | 3,587 → 3,507, 3,507 → 3,475, 3,459 → 3,459 MiB | 3,507 → 3,507, 3,475 → 3,459, 3,459 → 3,435 MiB |
 | Time of a whole run | 10.9, 10.2, 9.7 min | 13.8, 13.7, 14.8 min |
 | `calc` set alone | 190, 236, 204 s | 322, 309, 327 s |
 
@@ -124,7 +124,7 @@ tokens/s and 1.46 s, meet the targets of 30 tokens/s and 5.0 s.
 **By the rule it is clearly better:**
 - **Prompts:** +32 of 285, with `calc`, `tools` and `translate` clearly better and none worse.
 - **Comfort, as the rule measures it:** no swap stop, and bench within the targets. Loaded, it
-  is 9.36 GB (8.72 GiB). With PaddleOCR-VL 1.6 at the planner's 2.13 GiB that makes 10.85 GiB,
+  is 9.36 GB (8.72 GiB). With PaddleOCR-VL 1.6 at the planner's 2.13 GiB that makes 10.84 GiB,
   under the 14.4 GiB of the smallest card. PaddleOCR-VL counted 2.11 GB when Gemma had it
   loaded.
 
@@ -213,17 +213,17 @@ context ([qwen36-chat.md](qwen36-chat.md#long-on-this-tier)).
 
 These are what the decision's own change needs. None of them is done here.
 
-1. **Memory beyond the loaded size.** Gemma's llama-server grew during each run, from 9.6 GB
-   after its load to 22.4–22.7 GB in the 100-turn chat. The 9B stayed at about 12 GB.
+1. **Memory beyond the loaded size.** Gemma's llama-server grew during each run, from 9.5–9.6 GB
+   when `calc` began to 22.4–22.7 GB in the 100-turn chat. The 9B stayed at about 12 GB.
    - For a model with windowed attention llama.cpp keeps context checkpoints, up to 32 per slot
      ("context checkpoints enabled, max = 32"). The largest single checkpoint in run 3's log
      is 320 MiB, at about 9,000 tokens.
    - **Saved, inside `--cache-ram`:** when a slot goes idle, its prompt is saved to the prompt
-     cache with its checkpoints. One such entry was 2,946 MiB: 4,244 tokens with 8
+     cache with its checkpoints. The largest such entry was 2,949 MiB: 4,435 tokens with 8
      checkpoints. That cache is capped at 3,072 MiB, and it was at most 3,046 MiB.
    - **Live, outside `--cache-ram`:** the checkpoints of the conversations in the slots.
-     The log gives no running total of these. That they make up most of the rest, about 10 GB
-     (22.7 GB less 9.36 GB loaded and at most 3.0 GB of cache), is an estimate, not
+     The log gives no running total of these. That they make up most of the rest, about 10.1 GB
+     (22.7 GB less 9.36 GB loaded and at most 3.19 GB of cache), is an estimate, not
      measured.
    - The runtime counts only the 9.36 GB.
    - On this 48 GB Mac free and inactive memory went down to 11.7 GB and nothing swapped. On a
@@ -233,9 +233,9 @@ These are what the decision's own change needs. None of them is done here.
      comfort is the better deal.
 2. **The planner's estimate.** `runtime/gguf_header.py` keeps only the first value of an array,
    and `planner.read_shape` takes every layer as full-context. So it puts Gemma's KV cache at
-   24 GiB for 32k with f16, where llama.cpp allocates about 1 GiB:
-   - 8 global layers with one KV head of 512;
-   - 40 windowed layers.
+   24 GiB for 32k with f16, where llama.cpp allocates 1,952 MiB (1.9 GiB), as its log shows:
+   - 512 MiB for the 8 global layers, one KV head of 512, 32,768 cells;
+   - 1,440 MiB for the 40 windowed layers, 4,608 cells.
 
    The estimate came out at 33.2 GB before each load, against 9.36 GB loaded. This Mac had room,
    so the runs got 32k with f16. On the tier's smaller machines the planner would cut it:
