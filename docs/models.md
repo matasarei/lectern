@@ -57,8 +57,12 @@ model keeps the largest suitable model already on disk. The same happens to the 
 roomy changes, and on the first start after the update that made the 9B the default on
 comfortable machines that aren't roomy: one that used the 35B as its default and has it on disk
 but not the 9B keeps the 35B, now as its choice, and Models & memory marks the 9B as
-recommended. Where the 9B is on disk the chat moves to it. A role an admin gave a model keeps
-it.
+recommended (with only the 4B on disk, it keeps the 4B). Where the 9B is on disk the chat moves
+to it, and so do cleanup of scanned pages and translation, which follow the chat model; such a
+machine is then offered the translation models measured better than the 9B. A role an admin
+gave another model than the recommended one keeps it. Choosing the recommended model stores no
+choice, so an admin who chose the 35B while it was recommended, with the 9B on disk too, moves
+to the 9B.
 
 ## The catalog
 

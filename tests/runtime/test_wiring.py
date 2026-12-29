@@ -745,3 +745,21 @@ def test_a_machine_that_becomes_roomy_keeps_its_9b_until_the_35b_is_chosen(start
     runtime, chosen = started(None, {"qwen3.5-9b"}, raised)
     assert chosen["main"] == "qwen3.5-9b"
     assert runtime.resolve("main").model_id == "qwen3.5-9b"
+
+
+def test_after_the_update_a_machine_with_only_the_4b_keeps_the_4b(started):
+    """The 35B was its default but never downloaded; the 4B is there: the chat keeps it, as
+    on a tier change, rather than asking for the 9B."""
+    _before_the_update(started)
+    runtime, chosen = started(None, {"qwen3.5-4b"}, _mac(32))
+    assert chosen["main"] == "qwen3.5-4b"
+    assert runtime.resolve("main").model_id == "qwen3.5-4b"
+
+
+def test_after_the_update_the_35b_chosen_while_it_was_recommended_follows_the_9b(started):
+    """ "Use it" on the recommended model stores no choice (api/models.py). So an admin who
+    picked the 35B while it was recommended, with the 9B on disk too, moves to the 9B."""
+    _before_the_update(started, {"main": None})
+    runtime, chosen = started(None, {"qwen3.5-35b-a3b", "qwen3.5-9b"}, _mac(48))
+    assert chosen["main"] is None
+    assert runtime.resolve("main").model_id == "qwen3.5-9b"
