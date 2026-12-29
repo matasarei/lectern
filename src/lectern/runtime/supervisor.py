@@ -134,6 +134,7 @@ class ModelRuntime:
         budget: int,
         unified: bool,
         tier: Tier,
+        roomy: bool = False,
         resolve: Callable[[str], ModelChoice],
         runner_for: Callable[[ModelChoice], Runner],
         chat_idle_resume: float = 0.0,
@@ -144,6 +145,9 @@ class ModelRuntime:
         self.budget = budget
         self.unified = unified
         self.tier = tier
+        # A comfortable machine with room to spare, where the large chat model is the default
+        # (hardware/tiers.py `roomy`).
+        self.roomy = roomy
         self.resolve = resolve
         self.runner_for = runner_for
         self.chat_idle_resume = chat_idle_resume

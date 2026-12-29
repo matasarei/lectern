@@ -148,8 +148,9 @@ direction, the 7B would not pass (below).
   measured that day, and Hy-MT2 again with the same result; the other models' scores date from
   2026-11-08. The file holds the first 50 sentences only.
 
-**Comfortable tier:** not measured. Its chat model (Qwen3.5-35B-A3B) has no scores, so a
-comfortable computer is offered nothing until it is.
+**Comfortable tier:** not measured on its own. Its chat model is the 9B, the recommended tier's,
+so it is offered what the recommended tier is. A roomy machine (32 GB cards, 64 GB Macs) chats
+with Qwen3.5-35B-A3B, which has no scores, so it is offered nothing until that is measured.
 
 ## Part 2: does the 4B call `translate`?
 

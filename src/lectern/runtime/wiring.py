@@ -13,7 +13,7 @@ from lectern.config import Paths
 from lectern.core import settings
 from lectern.downloads.manager import DownloadManager
 from lectern.hardware.probe import HardwareInfo, best_gpu, commit_available, ram_available
-from lectern.hardware.tiers import Tier, effective_tier
+from lectern.hardware.tiers import Tier, effective_tier, roomy
 from lectern.runners import mlx
 from lectern.runners.base import Runner
 from lectern.runners.binaries import LlamaCppInstaller, UnsupportedPlatform, select_variant
@@ -50,20 +50,23 @@ def budget_for(hw: HardwareInfo) -> tuple[int, str]:
 
 
 def pick(
-    key: str, tier: Tier, chosen: Mapping[str, str | None] | None = None
+    key: str,
+    tier: Tier,
+    chosen: Mapping[str, str | None] | None = None,
+    roomy: bool = False,
 ) -> tuple[str, catalog.CatalogEntry]:
     """The role and model a lease key asks for. A key is a role ("ocr"), which gets the model
-    chosen for it in Models & memory (`chosen`, role → catalog id) or else the tier's default,
-    the one recommended for this computer. Or it is a role and a model
-    ("ocr.hand@chandra-ocr-2"), which gets that model: the OCR check compares models this way,
-    and "Re-run page with…" will use it too."""
+    chosen for it in Models & memory (`chosen`, role → catalog id) or else the tier's default
+    (a roomy machine's, when it is one), the one recommended for this computer. Or it is a role
+    and a model ("ocr.hand@chandra-ocr-2"), which gets that model: the OCR check compares
+    models this way, and "Re-run page with…" will use it too."""
     role, _, model_id = key.partition("@")
     models = catalog.load()
     if not model_id:
         # A choice the catalog no longer offers for the role is as good as none.
         wanted = (chosen or {}).get(role)
         entry = next((m for m in models.choices_for(role) if m.id == wanted), None)
-        entry = entry or models.defaults_for(tier).get(role)
+        entry = entry or models.defaults_for(tier, roomy).get(role)
         if entry is None:
             raise NotAvailable(f"No model is set for the {role!r} role.")
         return role, entry
@@ -79,7 +82,7 @@ def role_model(runtime: ModelRuntime, role: str) -> catalog.CatalogEntry | None:
     """The model a role uses on this computer: the one chosen for it, else the recommended
     one. None for a role nothing fills."""
     try:
-        return pick(role, runtime.tier, runtime.chosen_models())[1]
+        return pick(role, runtime.tier, runtime.chosen_models(), runtime.roomy)[1]
     except NotAvailable:
         return None
 
@@ -97,7 +100,7 @@ def choices(role: str) -> list[catalog.CatalogEntry]:
 
 def cleans_pages(runtime: ModelRuntime) -> catalog.CatalogEntry:
     """The model that cleans up scanned pages on this computer."""
-    return pick(runtime.cleanup_key(), runtime.tier, runtime.chosen_models())[1]
+    return pick(runtime.cleanup_key(), runtime.tier, runtime.chosen_models(), runtime.roomy)[1]
 
 
 def cleanup_model(runtime: ModelRuntime) -> catalog.CatalogEntry | None:
@@ -106,27 +109,53 @@ def cleanup_model(runtime: ModelRuntime) -> catalog.CatalogEntry | None:
     return None if runtime.cleanup_key() == "main" else cleans_pages(runtime)
 
 
-def keep_installed_models(sessions, downloads: DownloadManager, tier: Tier) -> None:  # noqa: ANN001
+def keep_installed_models(
+    sessions,  # noqa: ANN001
+    downloads: DownloadManager,
+    tier: Tier,
+    roomy: bool = False,
+) -> None:
     """At start. A role nobody gave a model follows the recommendation, and a new video card
     moves the recommendation to a model that isn't downloaded. So that the role goes on
     working, the model it has becomes its choice: the largest one on disk that the catalog
     lists for this tier. Models & memory still marks the recommended one.
 
-    Only when the tier differs from the last start's. On the same computer a role without its
-    recommended model on disk was put there by a person ("Use it", before downloading), or
-    never used: neither is a reason to move it. And never a restricted-licence model: like a
-    default, a model a role takes unasked must be permissively licensed."""
-    seen = settings.get(sessions, settings.HARDWARE_KEY, settings.HARDWARE_DEFAULTS)["tier"]
-    if seen == tier.value:
-        return
-    if seen is not None:
-        _keep_what_is_installed(sessions, downloads, tier)
-    settings.put(sessions, settings.HARDWARE_KEY, {"tier": tier.value})
+    Only when the tier differs from the last start's, or, on the same tier, for the roles
+    whose recommendation moved because the machine stopped or started being roomy (or an
+    update drew that line where there was none: a comfortable machine recorded before it had
+    the roomy machine's defaults). On the same computer a role without its recommended model
+    on disk was put there by a person ("Use it", before downloading), or never used: neither
+    is a reason to move it. And never a restricted-licence model: like a default, a model a
+    role takes unasked must be permissively licensed."""
+    seen = settings.get(sessions, settings.HARDWARE_KEY, settings.HARDWARE_DEFAULTS)
+    was_roomy = seen["roomy"]
+    if was_roomy is None:
+        # Recorded before there were roomy machines: every comfortable one had their defaults.
+        was_roomy = seen["tier"] == Tier.COMFORTABLE.value
+    if seen["tier"] == tier.value:
+        if was_roomy != roomy:
+            models = catalog.load()
+            before, now = models.defaults_for(tier, was_roomy), models.defaults_for(tier, roomy)
+            moved = {
+                role for role in before.keys() | now.keys() if before.get(role) != now.get(role)
+            }
+            _keep_what_is_installed(sessions, downloads, tier, roomy, moved)
+    elif seen["tier"] is not None:
+        _keep_what_is_installed(sessions, downloads, tier, roomy)
+    settings.put(sessions, settings.HARDWARE_KEY, {"tier": tier.value, "roomy": roomy})
 
 
-def _keep_what_is_installed(sessions, downloads: DownloadManager, tier: Tier) -> None:  # noqa: ANN001
+def _keep_what_is_installed(
+    sessions,  # noqa: ANN001
+    downloads: DownloadManager,
+    tier: Tier,
+    roomy: bool,
+    roles: set[str] | None = None,
+) -> None:
+    """For each role (each of `roles`, when given) nobody gave a model and whose
+    recommendation isn't on disk: the largest suitable model that is becomes its choice."""
     models = catalog.load()
-    recommended = models.defaults_for(tier)
+    recommended = models.defaults_for(tier, roomy)
     chosen = settings.get(sessions, settings.MODELS_KEY, settings.MODEL_DEFAULTS)
 
     def on_disk(entry: catalog.CatalogEntry) -> bool:
@@ -139,6 +168,8 @@ def _keep_what_is_installed(sessions, downloads: DownloadManager, tier: Tier) ->
     kept: dict[str, str] = {}
     for role, choice in chosen.items():
         default = recommended.get(role)
+        if roles is not None and role not in roles:
+            continue
         if choice is not None or default is None or on_disk(default):
             continue
         installed = [
@@ -175,11 +206,12 @@ def build_runtime(
     paths: Paths, downloads: DownloadManager, hw: HardwareInfo, sessions
 ) -> ModelRuntime:  # noqa: ANN001
     tier = effective_tier(hw)
+    large = roomy(hw, tier)
     budget, _source = budget_for(hw)
     unified = not hw.gpus or any(g.unified for g in hw.gpus)
     shared = bool(hw.gpus) and best_gpu(hw.gpus).shared
     installer = LlamaCppInstaller(paths.runners)
-    keep_installed_models(sessions, downloads, tier)
+    keep_installed_models(sessions, downloads, tier, large)
 
     def chosen() -> dict[str, str | None]:
         return settings.get(sessions, settings.MODELS_KEY, settings.MODEL_DEFAULTS)
@@ -211,7 +243,7 @@ def build_runtime(
         its build would be the largest download there is: the minimum tier's chat model is
         used, the one cleanup was tuned and timed on. None: no chat model to clean with."""
         try:
-            _, chat = pick("main", tier, chosen())
+            _, chat = pick("main", tier, chosen(), large)
         except NotAvailable:
             return None
         if mlx_build_for("main", chat) is None:
@@ -224,7 +256,7 @@ def build_runtime(
         automatic = cleanup_default()
         if automatic is None:
             return "main"  # leased, it says what the chat would: there's no chat model
-        _, chat = pick("main", tier, chosen())
+        _, chat = pick("main", tier, chosen(), large)
         wanted = chosen().get(settings.CLEANUP)
         # A choice the catalog no longer offers for cleanup is as good as none.
         usable = wanted in {m.id for m in cleanup_choices()}
@@ -233,7 +265,7 @@ def build_runtime(
         return "main" if shares_the_chats else f"main@{model_id}"
 
     def resolve(key: str) -> ModelChoice:
-        role, entry = pick(key, tier, chosen())
+        role, entry = pick(key, tier, chosen(), large)
         entry = mlx_build_for(key, entry) or entry
         if not downloads.is_downloaded(entry):
             raise NotAvailable(
@@ -297,6 +329,7 @@ def build_runtime(
         budget=budget,
         unified=unified,
         tier=tier,
+        roomy=large,
         resolve=resolve,
         runner_for=runner_for,
         chat_idle_resume=CHAT_IDLE_RESUME

@@ -435,5 +435,5 @@ agreement and form are made at run time, `dev/pdf_files.py`, the agreement in an
 font), and whether asking for a translation calls `translate` with the right languages while
 asking what a word means doesn't. Results:
 [`acceptance/m1b.md`](acceptance/m1b.md), [`m1c.md`](acceptance/m1c.md),
-[`m4.md`](acceptance/m4.md), [`pdf-edit.md`](acceptance/pdf-edit.md), and the comfortable
-tier's chat model against a newer one, [`qwen36-chat.md`](acceptance/qwen36-chat.md).
+[`m4.md`](acceptance/m4.md), [`pdf-edit.md`](acceptance/pdf-edit.md), and the roomy
+machines' chat model against a newer one, [`qwen36-chat.md`](acceptance/qwen36-chat.md).

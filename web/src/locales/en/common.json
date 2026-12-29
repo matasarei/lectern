@@ -89,7 +89,7 @@
     },
     "comfortable": {
       "name": "Comfortable",
-      "summary": "Larger models, and chat and OCR can stay loaded together."
+      "summary": "A 9B chat model (a 35B with a 32 GB card or a 64 GB Mac) and larger models beside it. Chat and OCR can stay loaded together."
     }
   },
   "models": {

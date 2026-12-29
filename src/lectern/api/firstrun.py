@@ -59,7 +59,7 @@ def _chat_model(request: Request) -> CatalogEntry:
     """The chat role's model: the one recommended for this computer, unless another was
     chosen in Models & memory."""
     runtime = request.app.state.runtime
-    return pick("main", runtime.tier, runtime.chosen_models())[1]
+    return pick("main", runtime.tier, runtime.chosen_models(), runtime.roomy)[1]
 
 
 def _mlx(request: Request) -> dict:
@@ -111,7 +111,7 @@ def _model(request: Request, entry: CatalogEntry) -> dict:
         "quant": entry.quant,
         "size": entry.size,
         "licence": entry.licence,
-        "recommended": cat.defaults_for(runtime.tier).get("main") == entry,
+        "recommended": cat.defaults_for(runtime.tier, runtime.roomy).get("main") == entry,
         "suits_tier": entry.suits(runtime.tier),  # listed for this computer's tier
         "download": downloads.state(entry).to_dict(),
         # The same model in MLX's format, which runs in its place with MLX switched on.

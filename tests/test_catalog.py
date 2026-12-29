@@ -63,6 +63,28 @@ def test_recommended_tier_defaults_match_the_docs():
     }
 
 
+def test_comfortable_tier_defaults_match_the_docs():
+    """The 9B chats there; only a roomy machine's chat default is the 35B, and the other
+    roles are the same on both."""
+    cat = catalog.load()
+    ids = {r: e.id for r, e in cat.defaults_for(Tier.COMFORTABLE).items()}
+    assert ids == {
+        "main": "qwen3.5-9b",
+        "ocr": "paddleocr-vl-1.6",
+        "ocr.hand": "qwen3-vl-8b",
+        "code": "qwen2.5-coder-14b",
+        "image": "flux2-klein-4b-q8",
+    }
+    roomy = {r: e.id for r, e in cat.defaults_for(Tier.COMFORTABLE, roomy=True).items()}
+    assert roomy == {**ids, "main": "qwen3.5-35b-a3b"}
+
+
+@pytest.mark.parametrize("tier", [Tier.BELOW_MINIMUM, Tier.MINIMUM, Tier.RECOMMENDED])
+def test_roomy_changes_nothing_below_the_comfortable_tier(tier):
+    cat = catalog.load()
+    assert cat.defaults_for(tier, roomy=True) == cat.defaults_for(tier)
+
+
 def _raw():
     return yaml.safe_load(
         catalog.resources.files("lectern.catalog").joinpath("models.yaml").read_text()
@@ -82,6 +104,38 @@ def test_two_defaults_for_one_role_and_tier_are_rejected():
     coder7 = next(m for m in raw["models"] if m["id"] == "qwen2.5-coder-7b")
     coder7["defaults"] = {"code": ["recommended", "minimum"]}
     with pytest.raises(ValidationError, match="two defaults"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_two_roomy_defaults_for_one_role_are_rejected():
+    raw = _raw()
+    nine = next(m for m in raw["models"] if m["id"] == "qwen3.5-9b")
+    nine["roomy_defaults"] = ["main"]
+    with pytest.raises(ValidationError, match="two defaults"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_a_restricted_roomy_default_is_rejected():
+    raw = _raw()
+    coder3 = next(m for m in raw["models"] if m["id"] == "qwen2.5-coder-3b")
+    coder3["roomy_defaults"] = ["code"]
+    with pytest.raises(ValidationError, match="restricted-licence"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_a_roomy_default_for_a_role_the_model_lacks_is_rejected():
+    raw = _raw()
+    big = next(m for m in raw["models"] if m["id"] == "qwen3.5-35b-a3b")
+    big["roomy_defaults"] = ["main", "code"]
+    with pytest.raises(ValidationError, match="roles it doesn't have"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_a_roomy_default_needs_a_comfortable_context():
+    raw = _raw()
+    big = next(m for m in raw["models"] if m["id"] == "qwen3.5-35b-a3b")
+    big["ctx"] = {"recommended": 16384}
+    with pytest.raises(ValidationError, match="comfortable context"):
         catalog.Catalog.model_validate(raw)
 
 
@@ -239,6 +293,13 @@ def test_an_mlx_build_replaces_one_gguf_model_with_its_roles(replaces, why):
 def test_an_mlx_build_cant_be_a_default():
     raw, build = _raw_with_build()
     build["defaults"] = {"main": ["comfortable"]}
+    with pytest.raises(ValidationError, match="can't be a default"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_an_mlx_build_cant_be_a_roomy_default():
+    raw, build = _raw_with_build()
+    build["roomy_defaults"] = ["main"]
     with pytest.raises(ValidationError, match="can't be a default"):
         catalog.Catalog.model_validate(raw)
 
