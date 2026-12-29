@@ -33,6 +33,7 @@ from lectern.agent.context import (
     Counter,
     answer_reserve,
     build,
+    runner_tokenizer,
     split_turns,
 )
 from lectern.agent.numbers import numbers_in, written_numbers
@@ -314,25 +315,7 @@ async def maybe_compact(run: TurnRun) -> None:
 def _counter(run: TurnRun, lease) -> Counter:  # noqa: ANN001 — a runtime lease
     """A counter on the leased model's tokenizer, remembering into the chat's counts for that
     model (another model's tokenizer counts differently)."""
-    return Counter(_tokenizer(lease.client), run.token_counts.setdefault(lease.model_id, {}))
-
-
-def _tokenizer(client: httpx2.AsyncClient):  # noqa: ANN202
-    """The runner's /tokenize (llama-server); None-returning fallback when it has none."""
-    state = {"works": True}
-
-    async def tokenize(text: str) -> int:
-        if state["works"]:
-            try:
-                response = await client.post("/tokenize", json={"content": text})
-                if response.status_code == 200:
-                    return len(response.json()["tokens"])
-            except (httpx2.HTTPError, ValueError, KeyError):
-                pass
-            state["works"] = False  # e.g. MLX: estimate from here on
-        return len(text) // 3 + 1
-
-    return tokenize
+    return Counter(runner_tokenizer(lease.client), run.token_counts.setdefault(lease.model_id, {}))
 
 
 async def _stream(run: TurnRun, client: httpx2.AsyncClient, body: dict) -> Reply:

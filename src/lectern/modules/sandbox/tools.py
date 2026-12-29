@@ -16,19 +16,20 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from lectern.agent import model_download
+from lectern.agent.context import Counter, runner_tokenizer
 from lectern.agent.tools import AgentTool, ToolContext, ToolError, ToolResult, page
 from lectern.modules.sandbox.container import IMAGE, RunResult, Sandbox, SandboxError
 from lectern.projects import files
 from lectern.projects.tables import ArtifactRow, MessageRow, ScriptRunRow
 from lectern.projects.text import SPREADSHEET_EXTENSIONS
 from lectern.runners.base import RunnerError
-from lectern.runtime.supervisor import NotAvailable, Priority
-from lectern.runtime.wiring import role_model
+from lectern.runtime.supervisor import Lease, ModelRuntime, NotAvailable, Priority
+from lectern.runtime.wiring import code_key, role_model
 
 SCRIPTS = "scripts"
 OUTPUTS = "scripts/out"
@@ -357,9 +358,24 @@ CODER_SYSTEM = """You write one Python 3.12 script for a sandbox. Rules:
 - Reply with the whole script in one ```python block, and nothing else."""
 
 
+SCRIPT_NAME_CHARS = 61
+FALLBACK_NAME = "script"
+
+
+def clean_script_name(name: str) -> str:
+    """A name the model gave a script, made a file name: without a folder or the .py,
+    lower case, and every run of other characters a dash. The 4B named one
+    "calc-23-percent-3718.40", and a refusal over the dot cost the turn a call. Nothing
+    left (a name in Cyrillic): "script", which a name taken already makes "script (2)"."""
+    stem = script_stem(name.strip().casefold())
+    stem = re.sub(r"[^a-z0-9_]+", "-", stem)
+    stem = re.sub(r"^[-_]+", "", stem)[:SCRIPT_NAME_CHARS].rstrip("-_")
+    return stem or FALLBACK_NAME
+
+
 class WriteParams(BaseModel):
     name: str = Field(
-        pattern=r"^[a-z0-9][a-z0-9_-]{0,60}$",
+        pattern=rf"^[a-z0-9][a-z0-9_-]{{0,{SCRIPT_NAME_CHARS - 1}}}$",
         description='A short file name for the script, e.g. "penalty-by-due-day".',
     )
     brief: str = Field(
@@ -379,6 +395,11 @@ class WriteParams(BaseModel):
     expected_output: str = Field(
         default="", max_length=1000, description="What it should print, e.g. one line per due day."
     )
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _a_file_name(cls, value: object) -> object:
+        return clean_script_name(value) if isinstance(value, str) else value
 
 
 async def _code_write(ctx: ToolContext, params: WriteParams) -> ToolResult:
@@ -412,7 +433,10 @@ async def _write_and_test(
     messages = [{"role": "system", "content": CODER_SYSTEM}, {"role": "user", "content": request}]
     loop_time = asyncio.get_running_loop().time
     started = loop_time()
-    async with ctx.runtime.lease("code", Priority.CHAT) as lease:
+    # The chat's own server when the chat model writes the scripts, as it does unless an admin
+    # chose a coding model: nothing more loads.
+    async with ctx.runtime.lease(code_key(ctx.runtime), Priority.CHAT) as lease:
+        counter = Counter(runner_tokenizer(lease.client))
         ctx.emit(
             {
                 "type": "progress",
@@ -427,7 +451,7 @@ async def _write_and_test(
                 ctx.emit(
                     {"type": "progress", "label": f"Fixing the script ({attempt}/{MAX_FIXES})"}
                 )
-            reply = await _ask_coder(lease.client, messages)
+            reply = await _ask_coder(ctx.runtime, lease, counter, messages)
             messages.append({"role": "assistant", "content": reply})
             code = extract_code(reply)
             if code is None:
@@ -498,16 +522,25 @@ def output_labels(expected_output: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-async def _ask_coder(client, messages: list[dict]) -> str:  # noqa: ANN001
-    response = await client.post(
-        "/v1/chat/completions",
-        json={
-            "messages": messages,
-            "max_tokens": CODER_MAX_TOKENS,
-            "temperature": CODER_TEMPERATURE,
-            "stream": False,
-        },
-    )
+async def _ask_coder(
+    runtime: ModelRuntime, lease: Lease, counter: Counter, messages: list[dict]
+) -> str:
+    """One request to the coder. It holds its share of the server's context, as each chat
+    call does: on the chat's own server other chats' calls, and their scripts, draw on the
+    same context, and when the requests running outgrow it every one of them fails. Thinking
+    off: a Qwen3.5 thinks first by default, and spends the reply's tokens on it."""
+    prompt = sum([await counter.message(m) for m in messages])
+    async with runtime.hold_context(lease, prompt + CODER_MAX_TOKENS):
+        response = await lease.client.post(
+            "/v1/chat/completions",
+            json={
+                "messages": messages,
+                "max_tokens": CODER_MAX_TOKENS,
+                "temperature": CODER_TEMPERATURE,
+                "stream": False,
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        )
     if response.status_code != 200:
         raise ToolError(f"The coding model failed: {response.text[:300]}")
     return response.json()["choices"][0]["message"].get("content") or ""
@@ -675,7 +708,10 @@ def _input_path(session, item: Input) -> str:  # noqa: ANN001
 
 async def ensure_coder(ctx: ToolContext) -> None:
     """The coding model on disk: asks with a card to download it the first time, and waits
-    for the download, reporting its progress."""
+    for the download, reporting its progress. Nothing to do when the chat's model writes the
+    scripts: it is the chat's, which the chat already runs on."""
+    if code_key(ctx.runtime) == "main":
+        return
     entry = role_model(ctx.runtime, "code")
     if entry is None:
         raise ToolError("No coding model is set for this computer. Say the result is not computed.")

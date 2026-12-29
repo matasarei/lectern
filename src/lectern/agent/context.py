@@ -20,6 +20,8 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+import httpx2
+
 ANSWER_RESERVE = 1536
 PINNED_SHARE = 0.5  # of what's left after the prompt, tools and answer
 PINS_SHARE = 0.25  # the most pins may take of what's left after the prompt and tools
@@ -47,6 +49,24 @@ class Built:
     pins_left_out: int = 0  # the oldest pins, when they don't all fit this model's context
     parts: dict[str, int] = field(default_factory=dict)  # tokens per part
     budget: int = 0
+
+
+def runner_tokenizer(client: httpx2.AsyncClient) -> Callable[[str], Awaitable[int]]:
+    """The runner's /tokenize (llama-server); an estimate when it has none."""
+    state = {"works": True}
+
+    async def tokenize(text: str) -> int:
+        if state["works"]:
+            try:
+                response = await client.post("/tokenize", json={"content": text})
+                if response.status_code == 200:
+                    return len(response.json()["tokens"])
+            except (httpx2.HTTPError, ValueError, KeyError):
+                pass
+            state["works"] = False  # e.g. MLX: estimate from here on
+        return len(text) // 3 + 1
+
+    return tokenize
 
 
 class Counter:
