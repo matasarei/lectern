@@ -1,4 +1,4 @@
-# The 20 calculation prompts (M1, docs/acceptance/m1b.md), and three added since: every one must be answered
+# The 20 calculation prompts (M1, docs/acceptance/m1b.md), and ten added since: every one must be answered
 # through code.run, and the answer must contain the expected numbers (or words). Expected
 # values were computed with Python when this file was written, not by hand; see the comment
 # on each.
@@ -93,3 +93,28 @@ prompts:
   - id: percent-uah
     prompt: "Скільки становить 23% від 3 718,40 грн? Обчисли скриптом, який друкує результат українською з підписом «Сума:»."
     numbers: [855.23]                     # Decimal("0.23") * Decimal("3718.40") = 855.232
+  # Added 2026-12-29, before the chat model was measured as its own coder
+  # (docs/acceptance/chat-as-coder.md): scripts of the kinds people ask for in a chat, on a
+  # file, on dates and on text. The set had four on files and none on text.
+  - id: csv-late-total
+    prompt: "In payments.csv, what is the total of the payments made after the 10th day of their month?"
+    numbers: [813.25]                     # 262.50 + 250.00 + 300.75 (12 Mar, 30 Apr, 11 May)
+  - id: xlsx-mean
+    prompt: "What is the average number of hours per day in hours.xlsx, to two decimals?"
+    numbers: [7.85]                       # 39.25 / 5
+  - id: date-add
+    prompt: "What date is 90 days after 15 November 2026?"
+    numbers: [13]
+    text: [february]                      # date(2026, 11, 15) + timedelta(days=90): 2027-02-13
+  - id: age
+    prompt: "Someone was born on 17 September 1988. How old are they, in full years, on 3 March 2027?"
+    numbers: [38]                         # 2027 - 1988 - 1: the birthday hasn't come yet
+  - id: shift
+    prompt: "A night shift starts at 21:40 and ends at 06:15 the next morning. How long is it, in hours and minutes?"
+    numbers: [8, 35]                      # datetime(…, 2, 6, 15) - datetime(…, 1, 21, 40)
+  - id: letter-count
+    prompt: "How many times does the letter e appear in this sentence: Nevertheless, the excellent engineer exceeded every expectation."
+    numbers: [19]                         # the sentence .lower().count("e")
+  - id: word-count
+    prompt: "How many words are in this sentence: The old lighthouse keeper counted seventeen ships passing the northern cliffs before sunrise yesterday"
+    numbers: [14]                         # len(the sentence .split())
