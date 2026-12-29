@@ -57,8 +57,10 @@ models:
       mmproj: null
 
   # A chat model to choose, no default yet: measured better than Qwen3.5-9B on the chat's checks
-  # for the comfortable tier (docs/acceptance/gemma4-12b-chat.md), but the default waits on a
-  # cap for llama.cpp's context checkpoints and a planner that reads its per-layer KV heads.
+  # for the comfortable tier (docs/acceptance/gemma4-12b-chat.md), but the default waits on
+  # three things: its memory (22.7 GB RSS measured in a long chat; llama.cpp's context
+  # checkpoints as the cause is an estimate), so a checkpoint cap and a new measurement; a
+  # planner that reads its per-layer KV heads; and the defaults with the tier tables.
   - id: gemma-4-12b
     title: Gemma 4 12B
     quant: Q4_K_M

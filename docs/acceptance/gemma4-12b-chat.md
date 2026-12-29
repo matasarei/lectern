@@ -116,10 +116,10 @@ Prompts passed in runs 1, 2 and 3:
 | Time of a whole run | 10.9, 10.2, 9.7 min | 13.8, 13.7, 14.8 min |
 | `calc` set alone | 190, 236, 204 s | 322, 309, 327 s |
 
-Swap never rose above its start in any run, and the runtime made no swaps. Gemma's speed
-fell on the second and third bench of every run, from about 51 to 38–44 tokens/s. The 9B's
-fell in runs 2 and 3, from 70.1 to 54.3 and 55.2, but not in run 1 (65.7, 69.0, 68.4). Gemma's medians, 43.6 tokens/s and 1.46 s, meet the targets of 30
-tokens/s and 5.0 s.
+Swap never rose above its start in any run, and the runtime made no swaps. Gemma's speed fell on
+the second and third bench of every run, from about 51 to 38–44 tokens/s. The 9B's fell in runs
+2 and 3, from 70.1 to 54.3 and 55.2, but not in run 1 (65.7, 69.0, 68.4). Gemma's medians, 43.6
+tokens/s and 1.46 s, meet the targets of 30 tokens/s and 5.0 s.
 
 **By the rule it is clearly better:**
 - **Prompts:** +32 of 285, with `calc`, `tools` and `translate` clearly better and none worse.
