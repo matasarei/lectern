@@ -414,12 +414,13 @@ async def _code_write(ctx: ToolContext, params: WriteParams) -> ToolResult:
     try:
         return await _write_and_test(ctx, box, params, inputs, job_dir)
     except (NotAvailable, RunnerError) as exc:
-        # The coding model couldn't be loaded (too big for the memory left, or its server
+        # The model that writes the scripts (the chat's, or a coder an admin chose) couldn't
+        # be loaded (too big for the memory left, or its server
         # didn't start). The chat carries on, and the model says the result isn't computed.
         reason = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
         raise ToolError(
-            f"The coding model couldn't start: {reason} Show the formula and say the result "
-            "is not computed."
+            f"The model that writes the script couldn't start: {reason} Show the formula and "
+            "say the result is not computed."
         ) from None
     finally:
         shutil.rmtree(job_dir, ignore_errors=True)
@@ -440,7 +441,7 @@ async def _write_and_test(
         ctx.emit(
             {
                 "type": "progress",
-                "label": f"Coding model {lease.model_id} ready",
+                "label": f"{lease.model_id} ready to write the script",
                 "seconds": round(loop_time() - started, 1),
             }
         )
@@ -542,7 +543,7 @@ async def _ask_coder(
             },
         )
     if response.status_code != 200:
-        raise ToolError(f"The coding model failed: {response.text[:300]}")
+        raise ToolError(f"Writing the script failed: {response.text[:300]}")
     return response.json()["choices"][0]["message"].get("content") or ""
 
 

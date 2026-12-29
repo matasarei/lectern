@@ -146,8 +146,9 @@ Podman tried first (`modules/sandbox/container.py`):
 
 ### Writing the scripts
 
-The chat's model writes the scripts too, in a request of their own without the chat: on every
-tier it did as well as the Qwen2.5-Coder that used to be the default, and it is already loaded
+The chat's model writes the scripts too, in a request of their own without the chat. Against the
+Qwen2.5-Coder that used to be the default, the 4B and the 35B did at least as well and the 9B
+passed only within the noise allowance, and the chat's model is already loaded
 ([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)). So the `code` role has no default
 of its own and gets the chat's model, and `code.write` leases the chat's own server (`code_key`
 in `runtime/wiring.py`): nothing more loads or downloads, on the chat's MLX build too. Its

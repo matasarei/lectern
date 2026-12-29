@@ -364,5 +364,6 @@ llama.cpp b11236, MLX off, M4 Max with 48 GB (not roomy, so the 35B was chosen a
 | Comfortable, the 35B chosen | 30 | **30** of 30 | nothing beside it: pass | the 35B only |
 
 No swaps, and every script was written by the chat's own model. Every miss was an answer
-without `code.run`, the 9B answering from memory. On the 4B, none of the four percent-uah
-answers lost to a refused script name above came back: a name with a dot is now cleaned.
+without `code.run`, answered from memory with no tool called: the 9B's 23, and the 4B's one,
+word-count in min-3. On the 4B, none of the four percent-uah answers lost to a refused script
+name above came back: a name with a dot is now cleaned.

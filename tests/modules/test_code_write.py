@@ -426,7 +426,9 @@ def test_a_coding_model_that_cannot_start_means_not_computed(make_ctx, failure, 
             raise failure
 
     ctx, _ = ctx_for(make_ctx, [], runtime=Failing())
-    with pytest.raises(ToolError, match=f"coding model couldn't start: .*{reason}.*not computed"):
+    with pytest.raises(
+        ToolError, match=f"writes the script couldn't start: .*{reason}.*not computed"
+    ):
         write(ctx)
     assert not (ctx.project.root / "scripts").exists()
     assert not any((ctx.project.root / ".lectern" / "jobs").glob("*"))
@@ -459,7 +461,7 @@ def test_in_a_turn_the_model_gets_the_error_and_the_turn_goes_on(store):
     assert asyncio.run(scenario()) == "done"
     tool_result = handle.requests[1]["messages"][-1]["content"]
     assert tool_result.startswith(
-        "Error: The coding model couldn't start: The coding model doesn't"
+        "Error: The model that writes the script couldn't start: The coding model doesn't"
     )
 
 

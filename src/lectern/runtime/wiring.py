@@ -72,8 +72,9 @@ def pick(
         entry = next((m for m in models.choices_for(role) if m.id == wanted), None)
         entry = entry or models.defaults_for(tier, roomy).get(role)
         if entry is None and role == CODE_ROLE:
-            # Measured as good a coder as the coding models on every tier, and already
-            # loaded (docs/acceptance/chat-as-coder.md).
+            # Measured against the coding models on every tier: as good on the 4B and the
+            # 35B, the 9B within the noise allowance; and already loaded
+            # (docs/acceptance/chat-as-coder.md).
             return role, pick("main", tier, chosen, roomy)[1]
         if entry is None:
             raise NotAvailable(f"No model is set for the {role!r} role.")

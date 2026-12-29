@@ -534,8 +534,10 @@ function InstalledCard({ models }: { models: ModelsResponse }) {
         version,
         m.installed.at && t("modelsPage.installedAgo", { ago: formatAgo(m.installed.at) }),
         m.used_by.length > 0 && t("modelsPage.usedBy", { roles: m.used_by.join(", ") }),
-        // A coding model left from before the chat model wrote its own scripts.
-        m.used_by.length === 0 &&
+        // A coding model left from before the chat model wrote its own scripts. Only while the
+        // chat's model does write them: beside a coder an admin chose, it would be false.
+        writesWithTheChats(models) &&
+          m.used_by.length === 0 &&
           m.roles.length === 1 &&
           m.roles[0] === "code" &&
           t("modelsPage.coderNotNeeded"),

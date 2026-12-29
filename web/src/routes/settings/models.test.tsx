@@ -778,6 +778,31 @@ describe("Models & memory", () => {
     expect(installedRow("qwen3.5-9b")?.textContent ?? "").not.toContain("not needed");
   });
 
+  it("says no coder is unneeded when an admin chose another coder for the scripts", async () => {
+    // Coder 14B chosen for code, Coder 7B on disk and unused: the chat model doesn't write
+    // the scripts here.
+    withChatWritingScripts();
+    const list = overrides["/api/models"] as {
+      models: { id: string }[]; chosen: object;
+    };
+    overrides["/api/models"] = {
+      ...list,
+      chosen: { ...list.chosen, code: "coder-14b" },
+      models: [
+        ...list.models.map((m) =>
+          m.id === "qwen3.5-9b" ? { ...m, used_by: ["main"] } : m,
+        ),
+        { ...model("coder-14b", "Coder 14B", ["code"], "done"), used_by: ["code"],
+          installed: { revision: null, at: null, bytes: 9 * 10 ** 9 } },
+      ],
+    };
+    renderPage();
+
+    await screen.findByTestId("installed-models");
+    expect(installedRow("coder-7b").textContent).not.toContain("not needed");
+    expect(installedRow("coder-14b").textContent).toContain("used by code");
+  });
+
   it("says nothing of the kind about a coder an admin chose", async () => {
     withInstalled();
     const list = overrides["/api/models"] as { models: { id: string }[] };
