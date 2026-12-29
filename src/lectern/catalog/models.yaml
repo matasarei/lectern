@@ -6,7 +6,7 @@ models:
   - id: qwen3.5-4b
     title: Qwen3.5 4B
     quant: Q4_K_M
-    roles: [main]
+    roles: [main, code]
     format: gguf
     repo: unsloth/Qwen3.5-4B-GGUF
     revision: e87f176479d0855a907a41277aca2f8ee7a09523
@@ -23,7 +23,7 @@ models:
   - id: qwen3.5-9b
     title: Qwen3.5 9B
     quant: Q4_K_M
-    roles: [main]
+    roles: [main, code]
     format: gguf
     repo: unsloth/Qwen3.5-9B-GGUF
     revision: 3885219b6810b007914f3a7950a8d1b469d598a5
@@ -40,7 +40,7 @@ models:
   - id: qwen3.5-35b-a3b
     title: Qwen3.5 35B-A3B
     quant: Q4_K_M
-    roles: [main]
+    roles: [main, code]
     format: gguf
     repo: unsloth/Qwen3.5-35B-A3B-GGUF
     revision: bc014a17be43adabd7066b7a86075ff935c6a4e2
@@ -63,7 +63,7 @@ models:
   - id: qwen3.5-4b-mlx
     title: Qwen3.5 4B (MLX)
     quant: 4bit
-    roles: [main]
+    roles: [main, code]
     format: mlx
     repo: mlx-community/Qwen3.5-4B-MLX-4bit
     revision: 32f3e8ecf65426fc3306969496342d504bfa13f3
@@ -88,7 +88,7 @@ models:
   - id: qwen3.5-9b-mlx
     title: Qwen3.5 9B (MLX)
     quant: 4bit
-    roles: [main]
+    roles: [main, code]
     format: mlx
     repo: mlx-community/Qwen3.5-9B-MLX-4bit
     revision: 938d8919941c6e7efd3c7150eff7fe9d12afa631
@@ -114,7 +114,7 @@ models:
   - id: qwen3.5-35b-a3b-mlx
     title: Qwen3.5 35B-A3B (MLX)
     quant: 4bit
-    roles: [main]
+    roles: [main, code]
     format: mlx
     repo: mlx-community/Qwen3.5-35B-A3B-4bit
     revision: 1e20fd8d42056f870933bf98ca6211024744f7ec
@@ -239,6 +239,10 @@ models:
       max_side: 1600
     notes: "Community GGUF conversion of datalab-to/chandra-ocr-2. Free for personal use and small companies; read the licence before commercial use."
 
+  # Coding models: none is a default. The chat model writes its own scripts on every tier
+  # (it has the `code` role, and runtime/wiring.py `pick` gives the role the chat's model);
+  # measured against these in docs/acceptance/chat-as-coder.md. An admin can still choose one
+  # in Models & memory, and it then loads beside the chat model.
   - id: qwen2.5-coder-1.5b
     title: Qwen2.5-Coder 1.5B Instruct
     quant: Q4_K_M
@@ -248,8 +252,7 @@ models:
     revision: f86cb2c1fa58255f8052cc32aeede1b7482d4361
     licence: Apache-2.0
     permissive: true
-    defaults:
-      code: [below_minimum, minimum]
+    defaults: {}
     ctx: {below_minimum: 8192, minimum: 8192, recommended: 8192, comfortable: 8192}
     files:
       model:
@@ -282,8 +285,7 @@ models:
     revision: 13fb94bfda8c8cf22497dc57b78f391a9acb426a
     licence: Apache-2.0
     permissive: true
-    defaults:
-      code: [recommended]
+    defaults: {}
     ctx: {recommended: 8192, comfortable: 8192}
     files:
       model:
@@ -299,8 +301,7 @@ models:
     revision: d0a692ef765eefbf2fabb130b3cb2e8917e3d225
     licence: Apache-2.0
     permissive: true
-    defaults:
-      code: [comfortable]
+    defaults: {}
     ctx: {comfortable: 8192}
     files:
       model:

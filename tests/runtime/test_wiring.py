@@ -319,7 +319,6 @@ def test_a_role_whose_model_has_no_mlx_build_is_unchanged(mac):
     runtime, switch = mac
     switch(True)
     assert runtime.resolve("ocr").format == "gguf"
-    assert runtime.resolve("code").format == "gguf"
 
 
 def test_cleanup_is_kept_off_the_mlx_build_and_on_the_model_it_was_tuned_on(mac, monkeypatch):
@@ -418,7 +417,7 @@ def test_a_key_that_names_a_model_is_not_the_roles_choice(card):
 def test_the_roles_model_is_none_for_a_role_nothing_fills(card):
     runtime, _ = card
     assert wiring.role_model(runtime, "stt") is None
-    assert wiring.role_model(runtime, "code").id == "qwen2.5-coder-7b"
+    assert wiring.role_model(runtime, "code").id == "qwen3.5-9b"  # the chat's model
 
 
 def test_with_mlx_on_the_chosen_models_build_runs_and_cleanup_names_the_chosen_gguf(
@@ -668,11 +667,13 @@ def test_the_default_chat_model_of_a_mac(machine, gb, expected, mlx_on):
 
 
 def test_only_the_chat_model_moves_off_the_35b(machine):
-    """The other roles keep the comfortable tier's defaults on every comfortable machine."""
+    """The other roles keep the comfortable tier's defaults on every comfortable machine; the
+    scripts go with the chat."""
     usual, roomy = machine(_mac(32)), machine(_mac(64))
-    for role in ("ocr", "ocr.hand", "code", "image"):
+    for role in ("ocr", "ocr.hand", "image"):
         assert wiring.role_model(usual, role) == wiring.role_model(roomy, role)
-    assert wiring.role_model(usual, "code").id == "qwen2.5-coder-14b"
+    assert wiring.role_model(usual, "code").id == "qwen3.5-9b"
+    assert wiring.role_model(roomy, "code").id == "qwen3.5-35b-a3b"
 
 
 # --- an update that moves the chat default off the 35B ------------------------------------------
@@ -763,3 +764,80 @@ def test_after_the_update_the_35b_chosen_while_it_was_recommended_follows_the_9b
     runtime, chosen = started(None, {"qwen3.5-35b-a3b", "qwen3.5-9b"}, _mac(48))
     assert chosen["main"] is None
     assert runtime.resolve("main").model_id == "qwen3.5-9b"
+
+
+# --- the scripts: written by the chat's model, on the chat's server ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("hw", "chat"),
+    [
+        (_hw(0), "qwen3.5-4b"),  # no video card: minimum
+        (_card(8), "qwen3.5-9b"),
+        (_card(16), "qwen3.5-9b"),
+        (_mac(32), "qwen3.5-9b"),
+        (_mac(64), "qwen3.5-35b-a3b"),  # roomy
+    ],
+)
+@pytest.mark.parametrize("mlx_on", [False, True])
+def test_on_every_tier_the_chat_model_writes_the_scripts_on_its_own_server(
+    machine, hw, chat, mlx_on
+):
+    runtime = machine(hw, mlx_on)
+    assert wiring.role_model(runtime, "code").id == chat
+    # Leased as the chat: no second model, and on MLX the chat's build, whose server takes the
+    # coder's request as it takes the chat's.
+    assert wiring.code_key(runtime) == "main"
+    assert runtime.resolve(wiring.code_key(runtime)).format == ("mlx" if mlx_on else "gguf")
+
+
+def test_the_scripts_follow_the_chat_model_an_admin_chose(card):
+    runtime, choose = card
+    choose("main", "qwen3.5-4b")
+    assert wiring.role_model(runtime, "code").id == "qwen3.5-4b"
+    assert wiring.code_key(runtime) == "main"
+
+
+@pytest.mark.parametrize("coder", ["qwen2.5-coder-7b", "qwen2.5-coder-3b", "qwen3.5-4b"])
+def test_a_coding_model_an_admin_chose_loads_beside_the_chat(card, coder):
+    """A coder, a restricted one included, or another chat model than the chat's: a model of
+    its own, leased under the code role."""
+    runtime, choose = card
+    choose("code", coder)
+    assert wiring.role_model(runtime, "code").id == coder
+    assert wiring.code_key(runtime) == "code"
+    assert runtime.resolve("code").model_id == coder
+
+
+def test_a_coder_choice_the_catalog_no_longer_offers_follows_the_chat(card):
+    runtime, choose = card
+    choose("code", "qwen2.5-coder-99b")
+    assert wiring.code_key(runtime) == "main"
+
+
+@pytest.mark.parametrize(
+    ("before", "after"), [("minimum", "recommended"), ("recommended", "comfortable")]
+)
+def test_a_downloaded_coder_that_was_only_the_default_does_not_become_a_choice(
+    started, before, after
+):
+    """The coder was the default and is on disk. The scripts move to the chat model, which is
+    always there; a tier change, which keeps an installed model for a role whose default isn't
+    on disk, doesn't keep the old coder for them. Nothing is deleted: Models & memory shows the
+    coder as used by nothing, for an admin to remove."""
+    on_disk = {"qwen3.5-4b", "qwen3.5-9b", "qwen2.5-coder-1.5b", "qwen2.5-coder-7b"}
+    runtime, chosen = started(before, on_disk)
+    assert chosen["code"] is None
+    assert wiring.code_key(runtime) == "main"
+    runtime, chosen = started(after, on_disk)
+    assert chosen["code"] is None
+    assert wiring.role_model(runtime, "code") == wiring.role_model(runtime, "main")
+    assert wiring.code_key(runtime) == "main"
+
+
+def test_after_the_update_an_admins_coder_stays(started):
+    _before_the_update(started, {"code": "qwen2.5-coder-14b"})
+    runtime, chosen = started(None, {"qwen3.5-9b", "qwen2.5-coder-14b"}, _mac(32))
+    assert chosen["code"] == "qwen2.5-coder-14b"
+    assert wiring.code_key(runtime) == "code"
+    assert runtime.resolve("code").model_id == "qwen2.5-coder-14b"

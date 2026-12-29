@@ -16,7 +16,7 @@ job](assets/screenshots/choosing-models.png)
 | `ocr` | reads printed pages |
 | `layout` | finds the tables and pictures on them |
 | `ocr.hand` | reads handwriting, and looks at your pictures when you [make one](pictures.md) |
-| `code` | writes the scripts for [exact numbers](calculations.md) |
+| `code` | writes the scripts for [exact numbers](calculations.md). The chat's own model, unless you choose another |
 | `image` | makes [pictures](pictures.md) |
 
 Models for [translating](translating.md) are under **Languages**, and the ones that
@@ -61,12 +61,14 @@ it unloads one to load the other, and counts it as a **swap**. That's normal on 
 first reply after a swap is slower.
 
 If you mostly wait for swaps, finish reading your scans before you chat, or choose a smaller
-model for `code` or `main`.
+model for `main`. A coding model chosen for `code` loads beside the chat's; the chat's own,
+the default, loads nothing more.
 
 ## Disk space
 
 **Installed models** lists what's downloaded and how big it is. **Remove** frees the space, and
-the model can be downloaded again. **Update** appears when a new Lectern comes with a newer
+the model can be downloaded again. A coding model that an older Lectern downloaded, and that
+nothing uses now, says it isn't needed: the chat model writes the scripts. **Update** appears when a new Lectern comes with a newer
 version. The old one works until the new one is ready.
 
 ## Good to know

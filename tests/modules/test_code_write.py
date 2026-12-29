@@ -39,6 +39,14 @@ def write(ctx, **arguments):
     return asyncio.run(CODE_WRITE.run(ctx, CODE_WRITE.validate({**BRIEF, **arguments})))
 
 
+CODER = "qwen2.5-coder-1.5b"
+
+
+def chose_a_coder(runtime, coder: str = CODER) -> None:  # noqa: ANN001
+    """An admin chose a coding model for the code role in Models & memory."""
+    runtime.chosen_models = lambda: {"code": coder}
+
+
 def ctx_for(make_ctx, replies, *, sandbox=None, downloads=None, answers=(), runtime=None):  # noqa: ANN001
     handle = FakeHandle([reply(r) for r in replies])
     ctx = make_ctx(
@@ -220,10 +228,11 @@ def test_the_coding_model_downloaded_is_the_one_chosen_for_the_role(make_ctx):
 def test_the_coding_model_is_downloaded_after_a_card(make_ctx):
     downloads = FakeDownloads(downloaded=False)
     ctx, _ = ctx_for(make_ctx, [GOOD], downloads=downloads, answers=[True])
+    chose_a_coder(ctx.runtime)
 
     write(ctx)
 
-    entry = catalog.load().defaults_for(Tier.MINIMUM)["code"]
+    entry = catalog.load().get(CODER)
     assert ctx.asked == [
         f"Download {entry.title} ({entry.size / 1e9:.1f} GB, {entry.licence}) to write scripts?"
     ]
@@ -235,6 +244,7 @@ def test_the_coding_model_is_downloaded_after_a_card(make_ctx):
 def test_no_download_means_no_script_and_says_not_computed(make_ctx):
     downloads = FakeDownloads(downloaded=False)
     ctx, handle = ctx_for(make_ctx, [GOOD], downloads=downloads, answers=[False])
+    chose_a_coder(ctx.runtime)
     with pytest.raises(ToolError, match="didn't allow downloading.*not computed"):
         write(ctx)
     assert downloads.started == [] and handle.requests == []
@@ -247,8 +257,9 @@ def test_a_member_is_told_the_download_is_the_admins_and_no_card_offers_it(make_
 
     downloads = FakeDownloads(downloaded=False)
     ctx, handle = ctx_for(make_ctx, [GOOD], downloads=downloads, answers=[True])
+    chose_a_coder(ctx.runtime)
     member = replace(ctx, user=User(id=ctx.user.id, name=ctx.user.name, role=MEMBER))
-    entry = catalog.load().defaults_for(Tier.MINIMUM)["code"]
+    entry = catalog.load().get(CODER)
 
     with pytest.raises(ToolError, match=f"only an admin.*{entry.title}.*not computed"):
         write(member)
@@ -257,14 +268,16 @@ def test_a_member_is_told_the_download_is_the_admins_and_no_card_offers_it(make_
 
 def test_a_failed_download_is_reported(make_ctx):
     ctx, _ = ctx_for(make_ctx, [GOOD], downloads=FakeDownloads(False, fail=True), answers=[True])
+    chose_a_coder(ctx.runtime)
     with pytest.raises(ToolError, match="download failed: disk full"):
         write(ctx)
 
 
-def test_main_and_code_swap_when_they_dont_fit_together(make_ctx):
+def test_a_chosen_coder_and_the_chat_swap_when_they_dont_fit_together(make_ctx):
     handle = FakeHandle([reply(GOOD)])
     # The fake model reports 2 GB in use once loaded; 2 + 7 > 8 GB, so code can't join main.
     runtime = make_runtime(handle, weights=7 * GIB, per_role=True)
+    chose_a_coder(runtime)
 
     async def scenario(ctx):
         async with runtime.lease("main"):
@@ -293,10 +306,107 @@ def test_extract_code(text, code):
     assert extract_code(text) == code
 
 
-@pytest.mark.parametrize("name", ["../evil", "Penalty", "a b", "", "x" * 80])
-def test_script_names_are_plain_slugs(name):
-    with pytest.raises(ToolError):
+@pytest.mark.parametrize(
+    ("name", "cleaned"),
+    [
+        ("calc-23-percent-3718.40", "calc-23-percent-3718-40"),  # seen on the 4B
+        ("penalty.py", "penalty"),
+        ("scripts/penalty.PY", "penalty"),
+        ("Penalty by Due Day", "penalty-by-due-day"),
+        ("../evil", "evil"),
+        ("--vat__", "vat"),
+        ("x" * 80, "x" * 61),
+        ("розрахунок", "script"),  # nothing left of it
+        ("", "script"),
+    ],
+)
+def test_a_script_name_is_cleaned_into_a_file_name(name, cleaned):
+    assert CODE_WRITE.validate({**BRIEF, "name": name}).name == cleaned
+
+
+def test_a_dotted_name_is_saved_under_its_cleaned_name(make_ctx):
+    ctx, _ = ctx_for(make_ctx, [GOOD])
+
+    result = write(ctx, name="calc-23-percent-3718.40")
+
+    assert 'code.run(name="calc-23-percent-3718-40")' in result.text
+    assert (ctx.project.root / "scripts" / "calc-23-percent-3718-40.py").exists()
+
+
+@pytest.mark.parametrize("name", [None, 7, ["penalty"]])
+def test_a_name_that_isnt_text_is_refused(name):
+    with pytest.raises(ToolError, match="name"):
         CODE_WRITE.validate({**BRIEF, "name": name})
+
+
+# --- the chat's model writes the scripts, on the chat's own server ---------------------------
+
+
+def test_the_chat_model_writes_the_script_on_its_own_server(make_ctx):
+    """Nothing chosen for the code role: the chat's model writes the script, leased as the
+    chat, so no second model loads and nothing is downloaded or asked about."""
+    handle = FakeHandle([reply(GOOD)])
+    runtime = make_runtime(handle, weights=7 * GIB, per_role=True)
+    downloads = FakeDownloads(downloaded=False)  # what a coder would have to download
+
+    async def scenario(ctx):
+        async with runtime.lease("main"):
+            pass  # the chat model is loaded and idle, as after a chat reply
+        result = await CODE_WRITE.run(ctx, CODE_WRITE.validate(BRIEF))
+        return result, runtime.state()
+
+    ctx, _ = ctx_for(make_ctx, [], runtime=runtime, downloads=downloads)
+    result, state = asyncio.run(scenario(ctx))
+
+    assert result.text.startswith("Wrote scripts/penalty.py (1 lines) with main-model")
+    assert state["swaps"] == 0
+    assert [r["role"] for r in state["residents"]] == ["main"]
+    assert ctx.asked == [] and downloads.started == []
+    # A Qwen3.5 thinks first unless told not to, and would spend the script's tokens on it.
+    assert handle.requests[0]["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_a_chosen_coder_is_asked_with_thinking_off_too(make_ctx):
+    ctx, handle = ctx_for(make_ctx, [GOOD])
+    chose_a_coder(ctx.runtime)
+    write(ctx)
+    assert handle.requests[0]["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_scripts_written_at_once_on_one_server_wait_for_room_in_its_context(make_ctx, monkeypatch):
+    """Two chats write a script each on the chat's server. Its requests share one context;
+    two that don't fit in it together go one after the other, not both at once (where both
+    would fail)."""
+    from lectern.modules.sandbox import tools
+
+    monkeypatch.setattr(tools, "CODER_MAX_TOKENS", 5000)  # two of them don't fit in 8192
+    first_in = asyncio.Event()
+    release = asyncio.Event()
+
+    def hold_first(body: dict) -> bool:
+        if first_in.is_set():
+            return False
+        first_in.set()
+        return True
+
+    handle = FakeHandle([reply(GOOD), reply(GOOD)], hold=release, hold_if=hold_first)
+    runtime = make_runtime(handle)
+
+    async def scenario(one, two):
+        first = asyncio.create_task(CODE_WRITE.run(one, CODE_WRITE.validate(BRIEF)))
+        await first_in.wait()
+        second = asyncio.create_task(CODE_WRITE.run(two, CODE_WRITE.validate(BRIEF)))
+        for _ in range(50):
+            await asyncio.sleep(0)
+        waiting = len(handle.requests)
+        release.set()
+        await asyncio.gather(first, second)
+        return waiting
+
+    one, _ = ctx_for(make_ctx, [], runtime=runtime)
+    two, _ = ctx_for(make_ctx, [], runtime=runtime)
+    assert asyncio.run(scenario(one, two)) == 1  # the second waited for the first
+    assert len(handle.requests) == 2
 
 
 @pytest.mark.parametrize(
@@ -316,7 +426,9 @@ def test_a_coding_model_that_cannot_start_means_not_computed(make_ctx, failure, 
             raise failure
 
     ctx, _ = ctx_for(make_ctx, [], runtime=Failing())
-    with pytest.raises(ToolError, match=f"coding model couldn't start: .*{reason}.*not computed"):
+    with pytest.raises(
+        ToolError, match=f"writes the script couldn't start: .*{reason}.*not computed"
+    ):
         write(ctx)
     assert not (ctx.project.root / "scripts").exists()
     assert not any((ctx.project.root / ".lectern" / "jobs").glob("*"))
@@ -327,6 +439,7 @@ def test_in_a_turn_the_model_gets_the_error_and_the_turn_goes_on(store):
         [tool_reply("code_write", BRIEF), text_reply("Not computed: 250 × 0.5% × days.")]
     )
     runtime = make_runtime(handle)
+    chose_a_coder(runtime)
     real_lease = runtime.lease
 
     def lease(role, priority=None):  # noqa: ANN001
@@ -348,7 +461,7 @@ def test_in_a_turn_the_model_gets_the_error_and_the_turn_goes_on(store):
     assert asyncio.run(scenario()) == "done"
     tool_result = handle.requests[1]["messages"][-1]["content"]
     assert tool_result.startswith(
-        "Error: The coding model couldn't start: The coding model doesn't"
+        "Error: The model that writes the script couldn't start: The coding model doesn't"
     )
 
 
@@ -454,6 +567,7 @@ def test_a_write_that_fails_doesnt_lift_a_failed_run(store):
 def test_a_download_stopped_midway_ends_the_wait(make_ctx):
     downloads = FakeDownloads(downloaded=False, end="paused")
     ctx, handle = ctx_for(make_ctx, [GOOD], downloads=downloads, answers=[True])
+    chose_a_coder(ctx.runtime)
     with pytest.raises(ToolError, match="stopped before it finished.*not computed"):
         write(ctx)
     assert handle.requests == []

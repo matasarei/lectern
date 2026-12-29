@@ -169,7 +169,8 @@ def test_with_the_chat_on_an_mlx_build_a_small_model_cleans(api, monkeypatch):
     assert body["defaults"]["clean"] == "qwen3.5-4b"
     used_by = {m["id"]: m["used_by"] for m in body["models"]}
     assert used_by["qwen3.5-4b"] == ["clean"]
-    assert used_by["qwen3.5-9b-mlx"] == ["main"]
+    # The scripts are written on the chat's own server, its MLX build's too.
+    assert used_by["qwen3.5-9b-mlx"] == ["main", "code"]
 
 
 def test_with_mlx_on_and_neither_file_on_disk_cleanup_is_planned_for_the_build(api, monkeypatch):
@@ -266,7 +267,8 @@ def test_the_list_says_what_is_installed_at_which_version_and_who_uses_it(api):
     with app.state.sessions() as session:
         recorded = session.get(DownloadRow, "qwen3.5-4b").updated_at
     assert at.replace(tzinfo=None) == recorded.replace(tzinfo=None)
-    assert chat["used_by"] == ["main", "clean"]  # the chat, and cleanup of scanned pages
+    # The chat, its scripts, and cleanup of scanned pages
+    assert chat["used_by"] == ["main", "code", "clean"]
     assert models["qwen3.5-9b"]["installed"]["revision"] is None  # version not recorded
     assert models["qwen3.5-9b"]["used_by"] == []
     assert models["qwen3.5-35b-a3b"]["installed"] is None
@@ -280,7 +282,7 @@ def test_an_mlx_build_is_used_by_its_models_role_while_mlx_is_on(api, monkeypatc
 
     settings.put(app.state.sessions, settings.RUNTIME_KEY, {"mlx_enabled": True})
 
-    assert _models(client, headers)["qwen3.5-4b-mlx"]["used_by"] == ["main"]
+    assert _models(client, headers)["qwen3.5-4b-mlx"]["used_by"] == ["main", "code"]
     assert _models(client, headers)["qwen3.5-9b-mlx"]["used_by"] == []
 
 
@@ -552,7 +554,7 @@ def test_the_page_recommends_the_chat_model_this_machine_gets(
     body = client.get("/api/models", headers=headers).json()
 
     assert body["defaults"]["main"] == body["chosen"]["main"] == chat
-    assert body["defaults"]["code"] == ("qwen2.5-coder-7b" if gb == 16 else "qwen2.5-coder-14b")
+    assert body["defaults"]["code"] == body["chosen"]["code"] == chat  # its own scripts
     suits = {m["id"]: m["suits_tier"] for m in body["models"]}
     assert suits["qwen3.5-35b-a3b"] is big_suits
     first_run = client.get("/api/first-run", headers=headers).json()["chat_models"]

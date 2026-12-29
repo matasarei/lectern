@@ -162,6 +162,7 @@
     "cleanWhat": "Cleans up scanned pages.",
     "layoutWhat": "Finds tables and pictures on scanned pages. Runs on the CPU.",
     "cleanShares": "The chat's own model: nothing more is loaded for it.",
+    "coderNotNeeded": "not needed: the chat model writes the scripts, so this can be removed",
     "chosen": "used for this role",
     "modelFor": "Model for {{role}}",
     "option": "{{title}} · {{size}}",

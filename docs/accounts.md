@@ -79,7 +79,7 @@ following such a message.
 - the picture's prompt, which the card shows and the picture is made from.
 
 It doesn't reword reading a scan or translating a document. Those copy the child's own
-document faithfully. A script is written by the coding model from the chat model's brief, and
+document faithfully. A script is written from the chat model's brief, without the chat, and
 what it prints is figures. A long chat's summary is never shown, and the chat itself still gets
 the rules. Chats ask the models without thinking. `POST /api/chat` with `thinking: true`
 (nothing in Lectern sends it) gets no thinking from llama.cpp, which keeps it apart from the

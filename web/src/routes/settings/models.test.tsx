@@ -694,6 +694,128 @@ describe("Models & memory", () => {
     expect(screen.queryByTestId("status-clean")).toBeNull();
   });
 
+  // As on every tier now: the chat's own model writes the scripts, and the coder that was the
+  // default before is still on disk.
+  const withChatWritingScripts = (chat: object = {}) => {
+    const base = RESPONSES["/api/models"] as {
+      models: { id: string }[]; defaults: object; chosen: object;
+    };
+    overrides["/api/models"] = {
+      ...base,
+      defaults: { ...base.defaults, code: "qwen3.5-9b" },
+      chosen: { ...base.chosen, code: "qwen3.5-9b" },
+      models: base.models.map((m) =>
+        m.id === "qwen3.5-9b"
+          ? { ...m, roles: ["main", "code"], used_by: ["main", "code"], ...chat }
+          : m.id === "coder-7b"
+            ? { ...m, installed: { revision: null, at: null, bytes: 4.7 * 10 ** 9 },
+                download: download("coder-7b", "done") }
+            : m,
+      ),
+    };
+  };
+
+  it("names the chat's own model on the code row, as loaded as the chat's", async () => {
+    withChatWritingScripts();
+    renderPage();
+
+    const row = (await screen.findByTestId("status-code")).closest("tr")!;
+    expect(row.textContent).toContain("The chat's own model: nothing more is loaded for it.");
+    expect(row.textContent).toContain("recommended");
+    expect(screen.getByTestId("status-code").textContent).toBe(
+      screen.getByTestId("status-main").textContent,
+    );
+    // A coding model is still there to choose.
+    const select = screen.getByLabelText("Model for code") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["qwen3.5-9b", "coder-7b"]);
+    expect(select.value).toBe("qwen3.5-9b");
+  });
+
+  it("offers no download on the code row when the chat's model isn't on disk: the chat's row has it", async () => {
+    withChatWritingScripts({ download: download("qwen3.5-9b", "none") });
+    overrides["/api/runtime"] = { ...(RESPONSES["/api/runtime"] as object), residents: [] };
+    renderPage();
+
+    const row = (await screen.findByTestId("status-code")).closest("tr")!;
+    const buttons = screen.getAllByRole("button", { name: "Download Qwen3.5 9B" });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest("tr")?.getAttribute("data-role")).toBe("main");
+    expect(row.querySelector("button")).toBeNull();
+  });
+
+  it("with MLX on, the code row runs on the chat's MLX build: one row, loaded as the chat's", async () => {
+    withMlxBuild("done", true);
+    const build = (overrides["/api/models"] as { models: unknown[] }).models.at(-1);
+    withChatWritingScripts();
+    const list = overrides["/api/models"] as { models: unknown[] };
+    overrides["/api/models"] = { ...list, models: [...list.models, build] };
+    const live = RESPONSES["/api/runtime"] as { residents: object[] };
+    overrides["/api/runtime"] = {
+      ...live, residents: [{ ...live.residents[0], model_id: "qwen3.5-9b-mlx" }],
+    };
+    renderPage();
+
+    const row = (await screen.findByTestId("status-code")).closest("tr")!;
+    await waitFor(() => expect(row.textContent).toContain("runs on its MLX build · 4bit"));
+    expect(document.querySelectorAll("tr[data-role=code]")).toHaveLength(1);
+    expect(screen.getByTestId("status-code").textContent).toBe(
+      screen.getByTestId("status-main").textContent,
+    );
+    expect(screen.getByTestId("status-code").textContent).toContain("Loaded");
+  });
+
+  it("says a coder left on disk is no longer needed, and offers to remove it", async () => {
+    withChatWritingScripts();
+    renderPage();
+
+    await screen.findByTestId("installed-models");
+    const coder = installedRow("coder-7b");
+    expect(coder.textContent).toContain(
+      "not needed: the chat model writes the scripts, so this can be removed",
+    );
+    expect(coder.querySelector("button")?.textContent).toBe("Remove");
+    // The chat's own model is in use: nothing of the kind is said about it.
+    expect(installedRow("qwen3.5-9b")?.textContent ?? "").not.toContain("not needed");
+  });
+
+  it("says no coder is unneeded when an admin chose another coder for the scripts", async () => {
+    // Coder 14B chosen for code, Coder 7B on disk and unused: the chat model doesn't write
+    // the scripts here.
+    withChatWritingScripts();
+    const list = overrides["/api/models"] as {
+      models: { id: string }[]; chosen: object;
+    };
+    overrides["/api/models"] = {
+      ...list,
+      chosen: { ...list.chosen, code: "coder-14b" },
+      models: [
+        ...list.models.map((m) =>
+          m.id === "qwen3.5-9b" ? { ...m, used_by: ["main"] } : m,
+        ),
+        { ...model("coder-14b", "Coder 14B", ["code"], "done"), used_by: ["code"],
+          installed: { revision: null, at: null, bytes: 9 * 10 ** 9 } },
+      ],
+    };
+    renderPage();
+
+    await screen.findByTestId("installed-models");
+    expect(installedRow("coder-7b").textContent).not.toContain("not needed");
+    expect(installedRow("coder-14b").textContent).toContain("used by code");
+  });
+
+  it("says nothing of the kind about a coder an admin chose", async () => {
+    withInstalled();
+    const list = overrides["/api/models"] as { models: { id: string }[] };
+    overrides["/api/models"] = {
+      ...list,
+      models: list.models.map((m) => (m.id === "coder-7b" ? { ...m, used_by: ["code"] } : m)),
+    };
+    renderPage();
+
+    await screen.findByTestId("installed-models");
+    expect(installedRow("coder-7b").textContent).not.toContain("not needed");
+  });
+
   it("saves a model chosen for cleanup, and shows its own state and download", async () => {
     withCleanup("qwen3.5-9b");
     renderPage();

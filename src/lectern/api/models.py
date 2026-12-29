@@ -27,7 +27,7 @@ from lectern.modules.translate.languages import added_languages
 from lectern.projects.tables import iso
 from lectern.runners import mlx
 from lectern.runtime.supervisor import ModelInUse
-from lectern.runtime.wiring import choices, cleans_pages, pick
+from lectern.runtime.wiring import CODE_ROLE, choices, cleans_pages, pick, role_model
 
 router = APIRouter()
 
@@ -48,6 +48,11 @@ def list_models(request: Request) -> dict:
     chosen = runtime.chosen_models()
     uses = {role: pick(role, tier, chosen, large)[1].id for role in recommended}
     defaults = {role: entry.id for role, entry in recommended.items()}
+    # The scripts are written by the chat's model unless an admin chose a coding model: no
+    # catalog default, the chat's own is the one recommended.
+    if "main" in uses:
+        defaults[CODE_ROLE] = uses["main"]
+        uses[CODE_ROLE] = pick(CODE_ROLE, tier, chosen, large)[1].id
     # Cleanup of scanned pages isn't a catalog role, and its default isn't a tier's: the
     # runtime says which chat model cleans when none is chosen for it.
     if (cleans_by_default := runtime.cleanup_default()) is not None:
@@ -202,6 +207,9 @@ def _recommended(request: Request, role: str) -> str | None:
         return request.app.state.runtime.cleanup_default()
     hw = probe()
     tier = effective_tier(hw)
+    if role == CODE_ROLE:  # the chat's model
+        chat = role_model(request.app.state.runtime, "main")
+        return chat.id if chat is not None else None
     entry = catalog.load().defaults_for(tier, roomy(hw, tier)).get(role)
     return entry.id if entry is not None else None
 

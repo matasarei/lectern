@@ -23,6 +23,9 @@ Counts are over three runs of 30 prompts (90); the second pair of numbers is the
 mistakes of its own. No next candidate was tested (Qwen3.5-2B, Granite 4.2, Ministral 3), because
 the chat model passed on every tier.
 
+**The switch was made after this page:** the chat model writes the scripts on every tier, on
+its own server, and no coding model is a default ([On the finished code](#on-the-finished-code)).
+
 Since #242 a comfortable machine that isn't roomy (16 and 24 GB cards, 32 and 48 GB Macs) runs
 the 9B as chat with Coder-14B as coder. That pair was measured after the first three, on the
 user's request, with its rule added before its first run.
@@ -129,7 +132,7 @@ Passed per run, and the sum:
 | Minimum | 5 / 3 | 3 / 1 | **0 / 7** | 4 / 5 | 1 / 3 |
 | Recommended | 21 / 19 | 21 / 19 | **2 / 0** | 1 / 2 | 1 / 1 |
 | Comfortable (9B / Coder-14B) | 17 / 14 | 17 / 14 | **0 / 1** | 2 / 1 | 0 / 0 |
-| Roomy | 3 / 4 | 2 / 4 | **0 / 0** | 0 / 1 | 0 / 0 |
+| Roomy | 3 / 4 | 2 / 4 | **0 / 0** | 1 / 1 | 0 / 0 |
 
 Prompts in 90, per arm.
 - **Without `code.run`:** the answer used no script run. Most were answered from memory, with no
@@ -237,8 +240,10 @@ here and 16,384 there. Whether that is the cause wasn't looked into.
 - word-count and power, from memory once each;
 - csv-count once, which the 35B counted itself after reading the file.
 
-One brief was wrong: in the coder arm, workdays with "March 2027 starts on a Sunday". The
-script counted 23 anyway.
+Two briefs were wrong, one in each arm, and neither changed the result. In the own arm,
+csv-count in com-own-2: the brief said the file has a description column, which it hasn't; the
+output was right. In the coder arm, workdays with "March 2027 starts on a Sunday"; the script
+counted 23 anyway.
 
 `date-add`'s scripts printed `2027-02-13` on every tier and in both arms. That is right, though
 the set's number reader can't match it in a script's output. Every chat that ran such a script
@@ -345,3 +350,20 @@ The rule, the patch and the raw outputs are kept on the test Mac, outside the re
 - `scripts-<tier>.csv`: every `code.write` call with its brief and test output;
 - `home-cmf/`: the scratch home's database and users folder after the 9B against Coder-14B,
   without models or token.
+
+## On the finished code
+
+Measured after the switch, with the same calc set and harness, the tier's defaults and nothing
+chosen for the `code` role, the three coders on disk; its rule was written before the runs.
+llama.cpp b11236, MLX off, M4 Max with 48 GB (not roomy, so the 35B was chosen as the chat model).
+
+| Tier | Runs | Correct | Rule | Loaded |
+|---|---|---|---|---|
+| Minimum (4B) | 30, 30, 29 | **89** of 90 | ≥ 82: pass | the 4B only |
+| Recommended (9B) | 22, 22, 23 | **67** of 90 | ≥ 64: pass | the 9B only |
+| Comfortable, the 35B chosen | 30 | **30** of 30 | nothing beside it: pass | the 35B only |
+
+No swaps, and every script was written by the chat's own model. Every miss was an answer
+without `code.run`, answered from memory with no tool called: the 9B's 23, and the 4B's one,
+word-count in min-3. On the 4B, none of the four percent-uah answers lost to a refused script
+name above came back: a name with a dot is now cleaned.

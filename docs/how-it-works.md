@@ -6,7 +6,7 @@ How Lectern works, as built: the pages in the repository's
 - [Projects, sessions and files](concepts.md): project folders, Overview and tabs, where
   files come from, the app's data, first run.
 - [The chat](agent.md): the agent loop and its tools, the system prompt, the script sandbox
-  and the coding model, context and compaction, making pictures, reading replies aloud,
+  and who writes the scripts, context and compaction, making pictures, reading replies aloud,
   follow-ups, web search.
 - [OCR sessions and Documents](ocr.md): the phases, page notes, review, the Document format,
   exports.

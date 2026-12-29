@@ -137,7 +137,7 @@ didn't ask for a deletion.
 ## Code the models write
 
 No page or API opens a shell or a terminal, on the host or in a container. The only code
-Lectern runs that it didn't ship is the scripts its coding model writes, and those run only in
+Lectern runs that it didn't ship is the scripts its models write, and those run only in
 the [sandbox](agent.md#the-script-sandbox): no network, a read-only filesystem, no
 capabilities, an unprivileged user, limits on processes, memory and CPU, the inputs read-only,
 killed after 60 seconds.

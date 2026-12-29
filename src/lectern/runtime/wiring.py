@@ -33,6 +33,9 @@ CPU_RESERVE = 4 * GIB  # RAM kept for the OS and the app when models run on the 
 # which on a 16 GB PC is half of it (docs/models.md#fitting-a-model).
 PROMPT_CACHE_SHARE = 16
 PROMPT_CACHE_MAX = 8 * GIB
+# The role that writes code.write's scripts. It has no default of its own: it uses the chat's
+# model, and the chat's server, unless an admin chose a coding model for it.
+CODE_ROLE = "code"
 
 
 def budget_for(hw: HardwareInfo) -> tuple[int, str]:
@@ -57,9 +60,10 @@ def pick(
 ) -> tuple[str, catalog.CatalogEntry]:
     """The role and model a lease key asks for. A key is a role ("ocr"), which gets the model
     chosen for it in Models & memory (`chosen`, role → catalog id) or else the tier's default
-    (a roomy machine's, when it is one), the one recommended for this computer. Or it is a role
-    and a model ("ocr.hand@chandra-ocr-2"), which gets that model: the OCR check compares
-    models this way, and "Re-run page with…" will use it too."""
+    (a roomy machine's, when it is one), the one recommended for this computer. The code role
+    has no default of its own: it gets the chat's model. Or it is a role and a model
+    ("ocr.hand@chandra-ocr-2"), which gets that model: the OCR check compares models this way,
+    and "Re-run page with…" will use it too."""
     role, _, model_id = key.partition("@")
     models = catalog.load()
     if not model_id:
@@ -67,6 +71,11 @@ def pick(
         wanted = (chosen or {}).get(role)
         entry = next((m for m in models.choices_for(role) if m.id == wanted), None)
         entry = entry or models.defaults_for(tier, roomy).get(role)
+        if entry is None and role == CODE_ROLE:
+            # Measured against the coding models on every tier: as good on the 4B and the
+            # 35B, the 9B within the noise allowance; and already loaded
+            # (docs/acceptance/chat-as-coder.md).
+            return role, pick("main", tier, chosen, roomy)[1]
         if entry is None:
             raise NotAvailable(f"No model is set for the {role!r} role.")
         return role, entry
@@ -85,6 +94,16 @@ def role_model(runtime: ModelRuntime, role: str) -> catalog.CatalogEntry | None:
         return pick(role, runtime.tier, runtime.chosen_models(), runtime.roomy)[1]
     except NotAvailable:
         return None
+
+
+def code_key(runtime: ModelRuntime) -> str:
+    """The lease code.write asks for: "main" when the code role's model is the chat's, so
+    the script is written on the chat's own server (its MLX build's too: mlx_lm.server takes
+    the coder's request as it takes the chat's) and no second copy loads. Otherwise "code",
+    the model an admin chose for it, which loads beside the chat's."""
+    coder, chat = role_model(runtime, CODE_ROLE), role_model(runtime, "main")
+    shares = coder is not None and chat is not None and coder.id == chat.id
+    return "main" if shares else CODE_ROLE
 
 
 def cleanup_choices() -> list[catalog.CatalogEntry]:

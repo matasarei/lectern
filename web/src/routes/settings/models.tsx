@@ -186,6 +186,24 @@ export function ModelsPage() {
                   mlxOn && role !== "clean"
                     ? models.data.models.find((m) => m.replaces === model.id)
                     : undefined;
+                if (role === "code" && writesWithTheChats(models.data)) {
+                  // The chat's own model writes the scripts, on the chat's server (its MLX
+                  // build's, when that is what the chat runs on): leased as the chat's.
+                  const chatBuild = build && runsOnItsBuild(model, build, live) ? build : undefined;
+                  const runs = chatBuild ?? model;
+                  return (
+                    <RoleRow
+                      key={role}
+                      role={role}
+                      model={model}
+                      choice={choice}
+                      runsOn={chatBuild}
+                      resident={loaded("main", runs.id)}
+                      live={live[runs.id]}
+                      sharesTheChats
+                    />
+                  );
+                }
                 if (role === "clean") {
                   return (
                     <RoleRow
@@ -296,6 +314,11 @@ function cleansWithTheChats(list: ModelsResponse, mlxOn: boolean, live: Download
   return !buildInUse;
 }
 
+/** The scripts are written by the chat's own model, on its server: nothing more loads. */
+function writesWithTheChats(list: ModelsResponse): boolean {
+  return list.chosen.code !== undefined && list.chosen.code === list.chosen.main;
+}
+
 /** Choosing a role's model: what it can be given, which one is recommended for this
  * computer, and how to change it (null: back to the recommended one). */
 interface RoleChoice {
@@ -329,7 +352,8 @@ function RoleRow({
   /** The model's MLX build, when that is what the role runs on: the row's size, licence,
    * status and `resident`/`live` are the build's, under the model's name and choice. */
   runsOn?: CatalogModel;
-  /** Cleanup's row: its model is the copy the chat runs on, so nothing more is loaded. */
+  /** Cleanup's or the scripts' row: its model is the copy the chat runs on, so nothing more
+   * is loaded. */
   sharesTheChats?: boolean;
 }) {
   const { t } = useTranslation();
@@ -510,6 +534,13 @@ function InstalledCard({ models }: { models: ModelsResponse }) {
         version,
         m.installed.at && t("modelsPage.installedAgo", { ago: formatAgo(m.installed.at) }),
         m.used_by.length > 0 && t("modelsPage.usedBy", { roles: m.used_by.join(", ") }),
+        // A coding model left from before the chat model wrote its own scripts. Only while the
+        // chat's model does write them: beside a coder an admin chose, it would be false.
+        writesWithTheChats(models) &&
+          m.used_by.length === 0 &&
+          m.roles.length === 1 &&
+          m.roles[0] === "code" &&
+          t("modelsPage.coderNotNeeded"),
         m.update_available && t("modelsPage.updateAvailable"),
       ];
       return [
