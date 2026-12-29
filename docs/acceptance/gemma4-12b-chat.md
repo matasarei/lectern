@@ -12,8 +12,9 @@ tier's targets.
 This change adds Gemma to the catalog as a chat model to choose, with no default. Making it the
 default is a change of its own, and that change needs three things first; see
 [Before it becomes the default](#before-it-becomes-the-default). The main one is memory:
-Gemma's llama-server grew to 22.7 GB here, against 12.3 GB for the 9B. That comes from
-llama.cpp's context checkpoints, which the rule didn't weigh.
+Gemma's llama-server grew to 22.7 GB here, against 12.3 GB for the 9B, which the rule didn't
+weigh. Most of the growth is probably llama.cpp's context checkpoints in the chat's slots;
+that part is an estimate, not measured.
 
 ## How it was run
 
@@ -115,9 +116,9 @@ Prompts passed in runs 1, 2 and 3:
 | Time of a whole run | 10.9, 10.2, 9.7 min | 13.8, 13.7, 14.8 min |
 | `calc` set alone | 190, 236, 204 s | 322, 309, 327 s |
 
-Swap never rose above its start in any run, and the runtime made no swaps. Both models'
-speed fell on the second and third bench of a run, the 9B from about 70 to 55 tokens/s and
-Gemma from about 51 to 38. Gemma's medians, 43.6 tokens/s and 1.46 s, meet the targets of 30
+Swap never rose above its start in any run, and the runtime made no swaps. Gemma's speed
+fell on the second and third bench of every run, from about 51 to 38–44 tokens/s. The 9B's
+fell in runs 2 and 3, from 70.1 to 54.3 and 55.2, but not in run 1 (65.7, 69.0, 68.4). Gemma's medians, 43.6 tokens/s and 1.46 s, meet the targets of 30
 tokens/s and 5.0 s.
 
 **By the rule it is clearly better:**
@@ -174,9 +175,12 @@ after 8 model calls without an answer: the model kept searching.
 - `translate` 10: it translated by itself instead of calling `translate`. That was `fr-to-en`
   in all three runs, `uk-to-pl` in all three (once explaining a word instead), `ru-to-en` twice,
   `en-to-ja` and `uk-to-en` once each. In `uk-to-en` it answered in Ukrainian.
-- `pdf` 8: it read the agreement but saved no PDF. That was `instalments` in all three runs, and
-  `signatory-uk` in all three: twice asking the user for the exact line, once pinning it as a
-  fact. Also `deadline` in run 2, and `birth-certificate` in run 3.
+- `pdf` 8, none with a PDF saved:
+  - It read the agreement and saved nothing: `instalments` in all three runs, `deadline` in
+    run 2, `birth-certificate` in run 3.
+  - `signatory-uk` in all three runs. In runs 1 and 3 it called only `pdf.edit`, which failed,
+    and asked the user for the exact line. In run 2 it called only `chat.pin`, and pinned the
+    new signatory as a fact.
 - `tools` 7: two loop stops, the landlord's name in Russian spelling ("Сервис"), the due day
   taken from the notes, `trash-draft` refused without a call, `calc-days` from memory, and the
   51-day `calc-penalty`.
@@ -211,12 +215,19 @@ These are what the decision's own change needs. None of them is done here.
 
 1. **Memory beyond the loaded size.** Gemma's llama-server grew during each run, from 9.6 GB
    after its load to 22.4–22.7 GB in the 100-turn chat. The 9B stayed at about 12 GB.
-   - The growth is llama.cpp's context checkpoints. For a model with windowed attention it keeps
-     up to 32 per slot ("context checkpoints enabled, max = 32"), and one reached 2.9 GB here.
-   - The checkpoints are held in RAM, outside `--cache-ram`'s 3 GB for earlier conversations.
-     The runtime counts only the 9.36 GB.
+   - For a model with windowed attention llama.cpp keeps context checkpoints, up to 32 per slot
+     ("context checkpoints enabled, max = 32"). The largest single checkpoint in run 3's log
+     is 320 MiB, at about 9,000 tokens.
+   - **Saved, inside `--cache-ram`:** when a slot goes idle, its prompt is saved to the prompt
+     cache with its checkpoints. One such entry was 2,946 MiB: 4,244 tokens with 8
+     checkpoints. That cache is capped at 3,072 MiB, and it was at most 3,046 MiB.
+   - **Live, outside `--cache-ram`:** the checkpoints of the conversations in the slots.
+     The log gives no running total of these. That they make up most of the rest, about 10 GB
+     (22.7 GB less 9.36 GB loaded and at most 3.0 GB of cache), is an estimate, not
+     measured.
+   - The runtime counts only the 9.36 GB.
    - On this 48 GB Mac free and inactive memory went down to 11.7 GB and nothing swapped. On a
-     32 GB Mac the same chat would hold more than two thirds of the RAM.
+     32 GB Mac (34.4 GB) the same 22.7 GB would be 66% of the RAM, just under two thirds.
    - Capping the checkpoints in `runners/llamacpp.py` (`--ctx-checkpoints`), then running the
      sets again with the cap, comes before the default. If the RSS doesn't come down, the 9B's
      comfort is the better deal.
