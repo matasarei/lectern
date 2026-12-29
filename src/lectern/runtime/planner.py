@@ -20,6 +20,13 @@ MIN_CTX = 4096
 DEFAULT_OVERHEAD = 300 * MIB  # compute buffers etc.; replaced by the measured value later
 DISPLAY_MARGIN_MIB = 512  # what llama.cpp's --fit leaves free for the desktop
 KV_BYTES_PER_ELEMENT = {"f16": 2.0, "q8_0": 34 / 32}  # q8_0: 32 values + a 2-byte scale
+# How llama-server (b11236) sizes a sliding-window cache: Lectern passes no --parallel, so it
+# runs 4 slots on one cache, and the window is kept for each of them plus one batch
+# (llama_kv_cache_iswa: n_swa * n_seq + n_ubatch cells, never more than the context).
+SLOTS = 4
+UBATCH = 512
+# The header arrays read in full: a value for each layer.
+PER_LAYER = (".attention.head_count_kv", ".attention.sliding_window_pattern")
 CHAT_SPEED_FLOOR = 8.0  # tokens/s below which chat isn't usable
 
 # Rough memory bandwidth, used only to predict speed when layers spill to the CPU.
@@ -35,10 +42,17 @@ CPU_BANDWIDTH = 25e9
 @dataclass(frozen=True)
 class ModelShape:
     layers: int
-    kv_layers: int  # layers with a KV cache (fewer in hybrid models)
+    kv_layers: int  # layers with a full-context KV cache (fewer in hybrid models)
     kv_heads: int
     key_length: int
     value_length: int
+    # Layers that attend to the last `sliding_window` tokens only (Gemma 4): their cache holds
+    # the window, not the context. None in most models.
+    swa_layers: int = 0
+    swa_kv_heads: int = 0
+    swa_key_length: int = 0
+    swa_value_length: int = 0
+    sliding_window: int = 0
 
 
 @dataclass(frozen=True)
@@ -57,8 +71,10 @@ class DoesNotFit(Exception):
 
 
 def read_shape(gguf_file: Path) -> ModelShape:
-    """Layer and attention sizes from the GGUF header."""
-    values = read_metadata(gguf_file)
+    """Layer and attention sizes from the GGUF header. Where the header gives the KV heads per
+    layer and marks the sliding-window layers (Gemma 4), the two kinds are sized apart; a
+    group whose layers differ is counted at its largest."""
+    values = read_metadata(gguf_file, whole=PER_LAYER)
 
     def scalar(key: str) -> int | None:
         value = values.get(key)
@@ -67,22 +83,59 @@ def read_shape(gguf_file: Path) -> ModelShape:
     arch = str(values["general.architecture"])
     layers = scalar(f"{arch}.block_count") or 0
     heads = scalar(f"{arch}.attention.head_count") or 1
-    kv_heads = scalar(f"{arch}.attention.head_count_kv") or heads
     embedding = scalar(f"{arch}.embedding_length") or 0
     head_dim = embedding // heads if heads else 0
+    key_length = scalar(f"{arch}.attention.key_length") or head_dim
+    value_length = scalar(f"{arch}.attention.value_length") or head_dim
+    kv_heads = _per_layer(values.get(f"{arch}.attention.head_count_kv"), layers, heads)
+    window = scalar(f"{arch}.attention.sliding_window") or 0
+    pattern = values.get(f"{arch}.attention.sliding_window_pattern")
+    # A window without a per-layer pattern: which layers slide is up to llama.cpp's code for
+    # the architecture, so every layer is counted as full, as before.
+    marked = pattern if window and isinstance(pattern, tuple) else ()
+    sliding = [bool(v) for v in marked[:layers]] + [False] * (layers - len(marked))
+    full = [h for h, s in zip(kv_heads, sliding, strict=True) if not s]
+    swa = [h for h, s in zip(kv_heads, sliding, strict=True) if s]
     interval = scalar(f"{arch}.full_attention_interval")
     return ModelShape(
         layers=layers,
-        kv_layers=layers // interval if interval else layers,
-        kv_heads=kv_heads,
-        key_length=scalar(f"{arch}.attention.key_length") or head_dim,
-        value_length=scalar(f"{arch}.attention.value_length") or head_dim,
+        kv_layers=layers // interval if interval else len(full),
+        kv_heads=max(full, default=0),
+        key_length=key_length,
+        value_length=value_length,
+        swa_layers=len(swa),
+        swa_kv_heads=max(swa, default=0),
+        swa_key_length=(scalar(f"{arch}.attention.key_length_swa") or key_length) if swa else 0,
+        swa_value_length=(scalar(f"{arch}.attention.value_length_swa") or value_length)
+        if swa
+        else 0,
+        sliding_window=window if swa else 0,
     )
 
 
+def _per_layer(value: object, layers: int, default: int) -> list[int]:
+    """A per-layer header value as a list of `layers` numbers: an array as it is (padded with
+    its last value if short), a single number for every layer."""
+    if isinstance(value, tuple):
+        numbers = [int(v) for v in value[:layers]]
+        return numbers + [numbers[-1]] * (layers - len(numbers))
+    return [int(value) if isinstance(value, int | float) and value else default] * layers
+
+
+def swa_cells(shape: ModelShape, ctx: int) -> int:
+    """The cells of a sliding-window cache, as llama-server sizes it (see SLOTS)."""
+    return min(ctx, shape.sliding_window * SLOTS + UBATCH) if shape.swa_layers else 0
+
+
 def kv_bytes(shape: ModelShape, ctx: int, kv_type: str) -> int:
-    per_token = shape.kv_layers * shape.kv_heads * (shape.key_length + shape.value_length)
-    return int(per_token * ctx * KV_BYTES_PER_ELEMENT[kv_type])
+    full = shape.kv_layers * shape.kv_heads * (shape.key_length + shape.value_length) * ctx
+    swa = (
+        shape.swa_layers
+        * shape.swa_kv_heads
+        * (shape.swa_key_length + shape.swa_value_length)
+        * swa_cells(shape, ctx)
+    )
+    return int((full + swa) * KV_BYTES_PER_ELEMENT[kv_type])
 
 
 def _candidates(tier_ctx: int) -> list[tuple[int, str]]:

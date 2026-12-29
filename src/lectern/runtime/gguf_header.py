@@ -27,9 +27,11 @@ SCALARS = {
 Value = int | float | bool | str
 
 
-def read_metadata(path: Path) -> dict[str, Value]:
+def read_metadata(path: Path, whole: tuple[str, ...] = ()) -> dict[str, Value | tuple]:
     """The header's values by key: scalars and strings as they are; an array of numbers as
-    its first value (as the planner read it from gguf's reader); other arrays left out."""
+    its first value (as the planner read it from gguf's reader), or whole as a tuple when its
+    key ends with one of `whole` (a value per layer: a tokenizer's arrays are never wanted
+    whole); other arrays left out."""
     with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
         if data[:4] != MAGIC:
             raise ValueError(f"{path.name} isn't a GGUF file")
@@ -37,12 +39,12 @@ def read_metadata(path: Path) -> dict[str, Value]:
         if version not in VERSIONS:
             raise ValueError(f"{path.name}: GGUF version {version} isn't one Lectern reads")
         offset = 24
-        values: dict[str, Value] = {}
+        values: dict[str, Value | tuple] = {}
         try:
             for _ in range(kv_count):
                 key, offset = _string(data, offset)
                 (kind,) = struct.unpack_from("<I", data, offset)
-                value, offset = _value(data, offset + 4, kind)
+                value, offset = _value(data, offset + 4, kind, key.endswith(whole))
                 if value is not None:
                     values[key] = value
         except struct.error:  # a download stopped part way: say which file, not which bytes
@@ -58,7 +60,9 @@ def _string(data: mmap.mmap, offset: int) -> tuple[str, int]:
     return data[start : start + length].decode("utf-8", errors="replace"), start + length
 
 
-def _value(data: mmap.mmap, offset: int, kind: int) -> tuple[Value | None, int]:
+def _value(
+    data: mmap.mmap, offset: int, kind: int, whole: bool = False
+) -> tuple[Value | tuple | None, int]:
     if kind in SCALARS:
         fmt = SCALARS[kind]
         return struct.unpack_from(fmt, data, offset)[0], offset + struct.calcsize(fmt)
@@ -67,12 +71,12 @@ def _value(data: mmap.mmap, offset: int, kind: int) -> tuple[Value | None, int]:
     if kind == ARRAY:
         item, count = struct.unpack_from("<IQ", data, offset)
         offset += 12
-        first = (
-            struct.unpack_from(SCALARS[item], data, offset)[0]
-            if item in SCALARS and count
-            else None
-        )
-        return first, _skip_items(data, offset, item, count)
+        end = _skip_items(data, offset, item, count)
+        if item not in SCALARS or not count:
+            return None, end
+        if whole:
+            return struct.unpack_from(f"<{count}{SCALARS[item][1]}", data, offset), end
+        return struct.unpack_from(SCALARS[item], data, offset)[0], end
     raise ValueError(f"unknown GGUF value type {kind}")
 
 
