@@ -10,11 +10,11 @@ and for the short scripts the chat model writes itself.
 tier's targets.
 
 This change adds Gemma to the catalog as a chat model to choose, with no default. Making it the
-default is a change of its own, and that change needs three things first; see
-[Before it becomes the default](#before-it-becomes-the-default). The main one is memory:
-Gemma's llama-server grew to 22.7 GB here, against 12.3 GB for the 9B, which the rule didn't
-weigh. Most of the growth is probably llama.cpp's context checkpoints in the chat's slots;
-that part is an estimate, not measured.
+default is a change of its own, and that change needs three things first; see [Before it becomes
+the default](#before-it-becomes-the-default). The main one is memory: Gemma's llama-server
+reached 22.7 GB here, which the rule didn't weigh: in the 100-turn chat against 10.8 GB for the
+9B, and over a whole run against 12.3 GB. Most of Gemma's growth is probably llama.cpp's context
+checkpoints in the chat's slots; that part is an estimate, not measured.
 
 ## How it was run
 
@@ -110,7 +110,9 @@ Prompts passed in runs 1, 2 and 3:
 | Load (`loading` → `loaded`), first after a start / the rest | 2.79 s / 1.01–1.02 s | 1.26–1.27 s, all nine |
 | Size the runtime counts once loaded, 32k | 7.18 GB | 9.36 GB |
 | Planner's estimate before the load | 7.07 GB | 33.21 GB (see below) |
-| Peak RSS of the chat's llama-server, runs 1 / 2 / 3 | 12.3 / 11.7 / 12.0 GB | 22.4 / 22.5 / 22.7 GB |
+| RSS of the chat's llama-server when `calc` began / at the end, runs 1 / 2 / 3 | 7.5 / 11.0, 7.5 / 10.8, 7.5 / 10.9 GB | 9.6 / 16.3, 9.5 / 14.8, 9.5 / 15.1 GB |
+| Its peak in `long`, the 100-turn chat, runs 1 / 2 / 3 | 10.8 / 9.7 / 9.7 GB | 22.4 / 22.5 / 22.7 GB |
+| Its peak over the whole run, runs 1 / 2 / 3 | 12.3 / 11.7 / 12.0 GB (in `pdf`) | 22.4 / 22.5 / 22.7 GB (in `long`) |
 | Lowest free + inactive memory, runs 1 / 2 / 3 | 16.1 / 15.8 / 15.6 GB | 14.4 / 11.9 / 11.7 GB |
 | Swap (`vm.swapusage`), start → end of each run | 3,587 → 3,507, 3,507 → 3,475, 3,459 → 3,459 MiB | 3,507 → 3,507, 3,475 → 3,459, 3,459 → 3,435 MiB |
 | Time of a whole run | 10.9, 10.2, 9.7 min | 13.8, 13.7, 14.8 min |
@@ -213,8 +215,12 @@ context ([qwen36-chat.md](qwen36-chat.md#long-on-this-tier)).
 
 These are what the decision's own change needs. None of them is done here.
 
-1. **Memory beyond the loaded size.** Gemma's llama-server grew during each run, from 9.5–9.6 GB
-   when `calc` began to 22.4–22.7 GB in the 100-turn chat. The 9B stayed at about 12 GB.
+1. **Memory beyond the loaded size.** Both models' llama-servers grew during each run, Gemma's
+   much more:
+   - Gemma: from 9.5–9.6 GB when `calc` began to 22.4–22.7 GB in the 100-turn chat, which is
+     also its peak over the whole run. It ended the runs at 14.8–16.3 GB.
+   - The 9B: from 7.5 GB when `calc` began to 9.7–10.8 GB in the 100-turn chat, and
+     11.7–12.3 GB at its peak over the whole run, in `pdf`. It ended the runs at 10.8–11.0 GB.
    - For a model with windowed attention llama.cpp keeps context checkpoints, up to 32 per slot
      ("context checkpoints enabled, max = 32"). The largest single checkpoint in run 3's log
      is 320 MiB, at about 9,000 tokens.
