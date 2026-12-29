@@ -67,7 +67,8 @@ script's manifest (brief, model, test output).
 
 ### The rule, and when it was set
 
-Written at 12:55:39, before the first run, and not changed after:
+Written at 12:55:39, before the first run. Nothing in it was changed after a result was seen;
+two additions, at 13:33 and 16:43, are described below the list.
 - **Two arms per tier:** *own*, with `code` set to the chat model, and *coder*, with `code` set
   to the tier's coder.
 - **Repeats:** three runs each, alternating own, coder, own, coder, own, coder.
@@ -83,27 +84,34 @@ Written at 12:55:39, before the first run, and not changed after:
   candidate is tried as the coder, against the same coder runs:
   - minimum: Qwen3.5-2B, then Granite 4.2 3B, then Ministral 3 3B;
   - recommended: Granite 4.2 8B, then Ministral 3 8B;
-  - roomy, and the 9B against Coder-14B: none named; Coder-14B stays if the chat model fails.
+  - roomy: none named.
 - **Times, swaps and memory** are reported but don't decide.
 - **The swap guard:** a run is stopped when swap grows by more than 1 GB. If that stops the
   35B + Coder-14B arm, the arm runs again with a budget under which the two models don't fit
   together.
 
-**The one change, at 13:33, as the rule provided for:** the first 35B + Coder-14B run, at the
-default budget, was stopped by the guard on its first prompt, 15 s in. Both models were loaded,
-31.2 GB resident, and swap went from 1.4 to 3.7 GB. Its result is thrown away.
+**The first addition, at 13:33: the swap guard's fallback, applied as the rule provided.** The
+first 35B + Coder-14B run, at the default budget, was stopped by the guard on its first prompt.
+Both models were loaded, up to 31.2 GB resident, and 12.6 s into the run swap went from 1.4 to
+3.7 GB within one second. The run is kept with the others and its result is not counted.
 
 The coder arm then ran with `LECTERN_BUDGET_MB=30000`. The planner put the 35B at 23.0 GB and
 Coder-14B at 10.9 GB, so either fits alone and the two don't fit together: the 35B is unloaded
 for each script and loaded again for the answer. Runs 2 and 3 of the own arm used the same
 budget. The 35B alone fits in it, so they ran as run 1, which used the default.
 
-Swap stayed at about 4.0 GB after that stopped run. It didn't grow in any later run.
+Swap reached 4.1 GB as that run was stopped, and stayed at about 4.0 GB through the rest of the
+roomy runs; it was 3.7 GB during the fourth pair. No later run grew it by more than 0.05 GB.
 
-**The fourth pair, added at 16:43,** before its first run: tier comfortable, main Qwen3.5-9B,
-*own* with `code` = the 9B and *coder* with `code` = Coder-14B. The same 30 prompts, settings,
-counting, noise and rule, three runs each, alternating, at the default budget with the same
-guard. No next candidate. None of its runs was stopped.
+**The second addition, at 16:43: a fourth pair,** written before its first run (16:47) and not
+changed after:
+- tier comfortable, main Qwen3.5-9B;
+- *own* with `code` = the 9B, *coder* with `code` = Coder-14B;
+- the same 30 prompts, settings, counting, noise and rule; three runs each, alternating;
+- the default budget and the same swap guard;
+- no next candidate: if the 9B fails, Coder-14B stays.
+
+None of its runs was stopped.
 
 ## Results
 
@@ -116,75 +124,125 @@ Passed per run, and the sum:
 | Comfortable (9B / Coder-14B) | 25, 22, 25 = **72** | 25, 24, 25 = **74** |
 | Roomy (35B / Coder-14B) | 28, 30, 29 = **87** | 28, 29, 29 = **86** |
 
-| Tier | Answered without `code.run` (own / coder) | Script mistakes of its own (own / coder) | Mistakes in the chat's briefs (own / coder) |
-|---|---|---|---|
-| Minimum | 5 / 3 | **0 / 7** | 1 / 3 |
-| Recommended | 21 / 19 | **2 / 0** | 1 / 1 |
-| Comfortable (9B / Coder-14B) | 17 / 14 | **0 / 1** | 1 / 1 |
-| Roomy | 3 / 4 | **0 / 0** | 0 / 0 |
+| Tier | Without `code.run` (own / coder) | of them from memory, no tool called | Script mistakes of its own (own / coder) | Wrong briefs (own / coder) | of them changed the result |
+|---|---|---|---|---|---|
+| Minimum | 5 / 3 | 3 / 1 | **0 / 7** | 4 / 5 | 1 / 3 |
+| Recommended | 21 / 19 | 21 / 19 | **2 / 0** | 1 / 2 | 1 / 1 |
+| Comfortable (9B / Coder-14B) | 17 / 14 | 17 / 14 | **0 / 1** | 2 / 1 | 0 / 0 |
+| Roomy | 3 / 4 | 2 / 4 | **0 / 0** | 0 / 1 | 0 / 0 |
+
+Prompts in 90, per arm.
+- **Without `code.run`:** the answer used no script run. Most were answered from memory, with no
+  tool called at all. The rest:
+  - on the minimum tier, four percent-uah answers that ended on a refused script name (below);
+  - on the roomy tier, one csv-count, where the 35B read the file with `document.read` and
+    counted itself.
+- **A wrong brief** is one that states something false (a date, a weekday, a figure, a
+  formula), or adds, drops or changes a condition of the question that the result depends on
+  (holidays, which month, the range). Hedging between readings and settling on the usual one
+  is not counted.
+  - It counts once per prompt and run, however many briefs that answer sent, and whether or not
+    the result came out wrong.
+  - A wrong output on a wrong brief is the brief's. A script that fails on an error in its own
+    code is the coder's, whatever the brief asked.
+- This counting was settled after the first write-up, which counted unevenly: on the first
+  three pairs only some of the wrong briefs that changed a result, on the fourth also those that
+  didn't. Under it the script mistakes stay as they were, and so do the decisions.
 
 ### Who made the mistakes
 
-**Minimum.** Coder-1.5B's own mistakes, seven:
+**Minimum.** Coder-1.5B's own mistakes, seven, all on right briefs:
 - median 27 (it took the 4th of six sorted numbers);
 - VAT 300.00 where 250.00 is included;
-- the penalty as 26.25 and 25.00 UAH, on briefs that had the right dates;
-- workdays 29, on a right brief: a formula, not a count;
-- two `code.write` calls on workdays that found no working script after three fixes. In both,
-  the 4B's brief had asked it to "check for any known holidays", so these two are partly the
-  brief's. Without them the count is still five against none.
+- the penalty as 26.25 and as 25.00 UAH;
+- workdays 29: a formula, not a count;
+- two `code.write` calls on workdays that found no working script after three fixes. Both
+  failed on errors in the script's own code (`timedelta` has no `weekday`; a `datetime` plus
+  an `int`). Their briefs had also asked it to check for holidays, but that is not what failed.
 
 The 4B wrote no wrong script.
 
-The mistakes in the briefs, all the 4B's:
-- days-between "inclusive of the end date", giving 599;
-- digit-count-words as "1 to 100";
-- workdays with "Friday March 31";
-- in the own arm, the penalty counted from "10 May".
+The wrong briefs, all the 4B's:
+- **Own arm, four:**
+  - the penalty from "10 May", which changed the result;
+  - workdays with "March 1, 2027 is a Sunday" (it is a Monday);
+  - workdays with "check for any public holidays";
+  - VAT as gross × rate / 100.
 
-Other misses, the same in both arms:
-- percent-uah failed in four of the six runs, because the 4B gave `code.write` a script name
-  the pattern refuses. That is the chat's own tool call, not the script.
+  The last three did no harm: the scripts printed 23 and 250.
+- **Coder arm, five:**
+  - days-between "inclusive of the end date", giving 599;
+  - digit-count-words as "1 to 100", giving 21;
+  - workdays with holidays and then "Friday March 31", giving 29;
+  - workdays with holidays and then "March 1, 2027 is a Sunday", which gave 23 on the second try;
+  - the penalty "due date (10 May)", which gave 62.50 anyway.
+
+Other misses:
+- percent-uah failed in four of the six runs, two in each arm. The 4B named the script
+  `calc-23-percent-3718.40` (three times) or `calc-23-percent-of-3718.40`. The pattern
+  `^[a-z0-9][a-z0-9_-]{0,60}$` refuses the dot. Its second name kept the dot each time, and the
+  second refusal ended the answer with an error. That is the chat's tool call, not a script.
 - letter-count and word-count were answered from memory four times: three times in the own
   arm and once in the coder arm.
 
-**Recommended.** The 9B's own mistakes, two:
+**Recommended.** The 9B's own mistakes, two, both on right briefs:
 - for miles it computed the result and then printed a hard-coded `"72.67"` (it is 115.87);
 - durations came out as "93 hours and 0 minutes". The chat answered 9 h 25 min anyway, so that
   prompt passed.
 
-Coder-7B made none. The briefs' mistakes were the penalty from "the 10th" of May, once in each
-arm.
+Coder-7B made none. The wrong briefs:
+- **Own arm:** the penalty as "30 − 10 = 20 days".
+- **Coder arm:**
+  - the penalty from "the 10th" to 30 May with April left out; both penalty scripts printed
+    25.00;
+  - workdays with "the first day of March 2027 is a Sunday". That did no harm: 23.
 
-Most misses on this tier were the 9B answering from memory, without `code.run`: 19 to 21
-prompts in 90 in both arms. Increase, VAT, shift, the letter and word counts, the weekday and the
-sum were answered as "a general calculation". That is the chat's behaviour, the same with either
-coder, and it is why this tier scores lowest. It's noted below, not looked into here.
+Misses that used a script:
+- those two penalties;
+- miles;
+- percent-uah three times (once own, twice coder), where the script printed 855.232 and the
+  chat wrote "855,232", which the set's number reader takes as 855232.
+
+All other misses, 21 and 19 in 90, were answered from memory, with no tool called (own /
+coder):
+- the increase 3 / 3, the letter count 3 / 3, the shift 3 / 2;
+- the word count 2 / 3, the weekday 2 / 3, the VAT 2 / 2, the age 2 / 1, the sum 2 / 0;
+- the median 1 / 1, the durations 1 / 0, date-add 0 / 1.
+
+That is the chat's behaviour, the same with either coder, and it is why this tier scores lowest.
+It's noted below, not looked into here.
 
 **Comfortable, 9B against Coder-14B.** The 9B wrote no wrong script. Coder-14B wrote one: the
-working days in March 2027 as 3, on a right brief. Each arm had one wrong brief, and neither
-changed a result:
-- the 9B told its own script that 1 March 2027 is a Sunday (it is a Monday); the script counted
-  23 anyway;
-- the chat told Coder-14B to take VAT as gross / 1.2, which is the net price; Coder-14B printed
-  250.00, which is right.
+working days in March 2027 as 3, on a right brief. The wrong briefs changed no result:
+- **Own arm, two:**
+  - workdays with "the first day of March 2027 is a Sunday"; the script counted 23 anyway;
+  - the penalty from "the 10th" to "the 30th" with April left out; the script printed 62.50.
+- **Coder arm, one:** VAT as gross / (1 + rate), which is the net price; Coder-14B printed
+  250.00.
 
-In the coder arm the 9B twice gave `code.write` a script name the pattern refuses, and
-called it again with another name. That is the chat's tool call, not a script.
+In the coder arm the 9B twice gave `code.write` a script name ending in `.py`, which the pattern
+refuses, and called it again without it. On the recommended tier it did the same three times.
+Those calls are the chat's, not scripts.
 
 percent-uah failed once in each arm. Both scripts printed 855.232, which scores, and the chat
 wrote it as "855,232 грн", which the number reader takes as 855232.
 
-Most other misses were again the 9B answering from memory: 17 prompts in 90 in the own arm, 14
-in the coder arm, against 21 and 19 on the recommended tier with the same model and code. That
-is within what one calc run moves on its own.
+All other misses were the 9B answering from memory, with no tool called: 17 prompts in 90 in the
+own arm and 14 in the coder arm. That is fewer than the 21 and 19 on the recommended tier, with
+the same model and code. One thing differs between the tiers: the chat's context, 32,768 tokens
+here and 16,384 there. Whether that is the cause wasn't looked into.
 
-**Roomy.** Neither coder wrote a wrong script. The misses were the weekday (answered from
-memory, in four of six runs), word-count, power and csv-count, each without `code.run`.
+**Roomy.** Neither coder wrote a wrong script. The misses, each without `code.run`:
+- the weekday, answered from memory in four of six runs;
+- word-count and power, from memory once each;
+- csv-count once, which the 35B counted itself after reading the file.
 
-`date-add`'s scripts printed `2027-02-13` in both arms. That is right, though the set's number
-reader can't match it in a script's output. Every chat then wrote the date out, as "13 February
-2027", which scores.
+One brief was wrong: in the coder arm, workdays with "March 2027 starts on a Sunday". The
+script counted 23 anyway.
+
+`date-add`'s scripts printed `2027-02-13` on every tier and in both arms. That is right, though
+the set's number reader can't match it in a script's output. Every chat that ran such a script
+then wrote the date out, as "13 February 2027" or "February 13, 2027", which scores.
 
 ### Time
 
@@ -198,20 +256,20 @@ the coder's lease (with any load), writing, the test run and the fixes.
 | Comfortable (9B / Coder-14B) | 3.73 (3.27) | 3.26 (3.12) | 208 | 202 |
 | Roomy | 2.14 (1.99) | 5.09 (5.00) | 141 | 394 |
 
-**Loading the second model saves less than the chat model's slower scripts cost, on the two
-smaller tiers.**
+**Loading the second model saves less than the chat model's slower scripts cost, on every pair
+but the roomy one.**
 - **The coder loads once a run:**
   - minimum: Coder-1.5B in 0.5 s;
   - recommended: Coder-7B in 0.8–2.3 s;
-  - comfortable, beside the 9B: Coder-14B in 4.0 s in the first run, read cold, and about
-    1 s in the other two;
+  - comfortable, beside the 9B: Coder-14B in 4.0 s in the first run, its first load in that
+    session, and about 1 s in the other two;
   - read cold from disk, the first time this session: 3.4 s for the 1.5B, 5.8 s for the 14B.
 - **The chat model's scripts are slower:** 1.5 s more each on the 4B, 1.7 s on the 9B against
   Coder-7B, and 0.5 s on the 9B against Coder-14B, which writes slower than Coder-7B.
   - The 4B wrote its 85 scripts in 1,811 lines, about 21 a script. Coder-1.5B wrote 88 in 840
     lines, about 10 a script.
-  - The chat wasn't slower to go on after its own script call: 0.46 s against 0.44 s from
-    `code.write`'s result to the next tool call.
+  - The chat wasn't slower to go on after its own script call: 0.47 s against 0.45 s from
+    `code.write`'s result to the chat's next step.
 - **Where it breaks even:** on the minimum tier own is quicker only when the coder would be
   read cold from disk (3.4 s), and only for the first two scripts. Once the coder's file is in
   memory (0.5 s), the coder is quicker from the first script.
@@ -237,8 +295,8 @@ per script.
 | Roomy | 24.4–25.7 GB | 23.6 GB, swapped one at a time | 6.8–7.9 GB | 7.3–7.9 GB |
 
 The coder arm on the roomy pair, both models loaded, came to 31.2 GB and 2.5 GB free + inactive.
-Swap grew by 2.3 GB in 15 s, and the guard stopped it. Apart from that run, swap didn't grow in
-any run.
+Swap grew by 2.3 GB within a second, 12.6 s into the run, and the guard stopped it. Apart from
+that run, no run grew swap by more than 0.05 GB.
 
 ## What this does and doesn't settle
 
@@ -261,9 +319,16 @@ any run.
     one it would share.
 - **To build it,** the role needs the chat models listed for `code`, the lease of the chat's own
   server when the two are the same, and thinking off in the coder's request, as in the patch.
-- **Noticed, and left alone:** the 9B answers 19 to 21 calculations in 90 from memory, against 3
-  to 5 for the 4B and the 35B. Also, a script name with Cyrillic in it is refused, which the 4B
-  hits in percent-uah four times in six.
+- **Noticed, and left alone:**
+  - **Answers from memory**, with no tool called, in 90 calculations per arm:
+    - the 4B: 3 and 1;
+    - the 9B: 21 and 19 on the recommended tier, 17 and 14 on comfortable;
+    - the 35B: 2 and 4.
+  - **Refused script names:** `code.write` refuses a script name with a dot in it.
+    - The 4B's names with a dot (`…-3718.40`) ended four percent-uah answers, because its second
+      name kept the dot.
+    - The 9B's names ending in `.py` were refused five times; each time it tried again without
+      the ending, and the answer passed.
 
 ## Raw outputs
 
