@@ -1,0 +1,92 @@
+# Qwen3.6-35B-A3B against Qwen3.5-35B-A3B, the comfortable tier's chat model
+
+Qwen3.6-35B-A3B was measured as a replacement for Qwen3.5-35B-A3B, the comfortable tier's
+`main` model. **It isn't adopted**: on the chat's own checks it uses its tools less. It works
+out sums in its head and translates by itself instead of calling `translate`. The catalog is
+unchanged.
+
+## How it was run
+
+MacBook Pro, Apple M4 Max, 48 GB, macOS 27, on 2026-12-29. llama.cpp b11236, a scratch
+`LECTERN_HOME` and `lectern serve` on its own port, the comfortable tier (detected), a
+32k context, llama.cpp (MLX off). Docker Desktop was running for the sandbox. One model at a
+time; the other's weights weren't loaded.
+
+| | Qwen3.5-35B-A3B | Qwen3.6-35B-A3B |
+|---|---|---|
+| File | unsloth `Qwen3.5-35B-A3B-Q4_K_M.gguf`, 22,016,023,168 B | unsloth `Qwen3.6-35B-A3B-UD-Q4_K_M.gguf` (revision `a483e9e6`), 22,134,528,992 B; unsloth publishes this one only as a UD quant |
+| Licence | Apache-2.0 | Apache-2.0 |
+
+Every other role was at its comfortable default except `code`, which was set to
+Qwen2.5-Coder-1.5B for both models. With the default Coder-14B loaded beside the 35B,
+the first attempt took swap to 7.6 GB and free memory to 12%. That attempt was stopped and
+its results thrown away.
+
+Each model ran the whole suite twice:
+- `lectern bench`, three times;
+- `lectern dev agent-check --set` `calc`, `tools`, `long`, `pdf` and `translate`;
+- `--set ocr --no-allow-cards`.
+
+`web` was left out: it answers from live pages, so the two models wouldn't see the same input.
+Memory was sampled every second (`ps` RSS of each llama-server, `vm_stat`, swap).
+
+**The rule, set before the runs:** Qwen3.6 goes in only if nothing gets worse.
+- Every set: Qwen3.6's sum over its two runs is at least Qwen3.5's. One run moves by about
+  three prompts at the chat's temperature of 0.6, so a single run doesn't decide.
+- Speed: no more than 10% lower.
+- First token after a load: no more than 10% slower.
+- Peak memory: no more than 0.5 GB higher.
+- Swap: grows by less than 1 GB during the runs.
+
+## Results
+
+Prompts passed, run 1 + run 2:
+
+| Set | Prompts | Qwen3.5 | Qwen3.6 | |
+|---|---|---|---|---|
+| `calc` | 23 | 18 + 21 = **39** | 17 + 13 = **30** | worse |
+| `tools` | 34 | 31 + 32 = **63** | 32 + 30 = **62** | worse |
+| `translate` | 13 | 13 + 13 = **26** | 9 + 9 = **18** | worse |
+| `pdf` | 15 | 12 + 14 = **26** | 15 + 13 = **28** | better |
+| `ocr` | 2 | 1 + 2 = **3** | 2 + 2 = **4** | better |
+| `long` | 1 | 0 + 0 | 0 + 0 | level: neither passes |
+
+| | Qwen3.5 | Qwen3.6 |
+|---|---|---|
+| Chat speed, median of the six bench runs | 89.9 tokens/s | 89.7 tokens/s |
+| First token after a load, median of six | 1.87 s | 2.13 s (+14%) |
+| Peak RSS of the chat's llama-server, run 1 / run 2 | 24.2 / 26.7 GB | 24.7 / 26.8 GB |
+| Lowest free + inactive memory | 3.9 GB | 3.3 GB |
+| Swap during the runs | 2.90 → 2.82 GB | 2.45 → 2.42 GB |
+
+The speed was the same, and both fitted without swapping. Each model's first load from disk
+was slower than the median: 10.4 s for Qwen3.5 and 4.7 s for Qwen3.6.
+
+**By the rule it is worse:** in `calc`, `tools` and `translate`, and in the first token after a
+load.
+
+### What Qwen3.6 got wrong
+
+- **Calculations without `code.run`:** it used `code.run` on 17 and 15 of the 23 prompts,
+  against 19 and 21 for Qwen3.5. Its answers were right in 22 and 16 of the 23 (Qwen3.5: 22
+  and 23). Among the wrong ones, from memory:
+  - the median of 13, 27, 8, 41, 19, 33 as 22, then as 20 (it is 23);
+  - 24 August 1991 as a Sunday in run 2 (it was a Saturday, as run 1 said).
+- **Translating by itself:** in both runs it answered `uk-to-en`, `ru-to-en`, `uk-to-pl` and
+  `fr-to-en` with a correct translation of its own. It didn't call `translate`, which is what
+  the set checks. Qwen3.5 called it every time.
+- **Better at PDFs:** 15 of 15 in one run. Its misses were a signatory change answered
+  without saving a PDF, and an edit that left an old amount in.
+
+### `long` on this tier
+
+`long` fails for both models on "compaction ran". The set was written for the minimum tier's
+8k context ([m1c.md](m1c.md)); at 32k its 99 short turns never fill the context. Both quoted
+clause 3.3 word for word.
+
+### The default code model beside the 35B
+
+The comfortable defaults load Qwen3.5-35B-A3B (24–27 GB resident) beside Qwen2.5-Coder-14B
+(9 GB). On this 48 GB Mac, with Docker Desktop and the usual apps open, the first attempt
+had about 20 GB free and inactive before the load, and swapped heavily. Nothing was changed
+for this here; it is written down for the tier.

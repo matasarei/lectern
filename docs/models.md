@@ -68,6 +68,10 @@ licence is shown, and has to be accepted, before any download. The catalog also 
 builds of the three Qwen3.5 chat models (see [MLX](#mlx)), and Z-Image-Turbo (Q4_K, 6.7 GB) as
 a second image model to choose.
 
+Qwen3.6-35B-A3B was measured against the comfortable tier's Qwen3.5-35B-A3B and isn't in the
+catalog. It is as fast, but calls `code.run` and `translate` less often, so it did worse on
+the chat's checks ([acceptance/qwen36-chat.md](acceptance/qwen36-chat.md)).
+
 An image model is three pieces, often from three repositories, so each of its files can name
 its own repository and pinned revision: the diffusion model, the text encoder (Qwen3-4B) and
 the VAE. Its version on disk is a digest of all three revisions, so a newer pin of any piece
