@@ -19,8 +19,19 @@ time; the other's weights weren't loaded.
 
 Every other role was at its comfortable default except `code`, which was set to
 Qwen2.5-Coder-1.5B for both models. With the default Coder-14B loaded beside the 35B,
-the first attempt took swap to 7.6 GB and free memory to 12%. That attempt was stopped and
-its results thrown away.
+the first attempt took swap to a peak of 7.7 GB and free memory to 12%. That attempt was
+stopped and its results thrown away.
+
+**Downloads and memory differed between the two models:**
+- **Downloads ran during both of Qwen3.5's runs** (02:41–03:07) and during none of Qwen3.6's
+  (06:08–06:19). One was Qwen3.6's own 22 GB file (02:07–05:05). The other was a set of test
+  models another job downloaded, until 04:20. If that had any effect, it was against Qwen3.5.
+- **Qwen3.6 was loaded with less memory free:** 21.9 GB free and inactive, against 24.0 GB for
+  Qwen3.5's first run.
+  - This job had set itself a line of 23 GB, and it refused the load twice, at 05:05 and 05:06.
+  - In the hour that followed, available memory stayed between 20.0 and 22.3 GB.
+  - A watchdog then replaced the line. It would have stopped the runs and unloaded the model if
+    swap grew by more than 1 GB, and it never fired.
 
 Each model ran the whole suite twice:
 - `lectern bench`, three times;
@@ -41,7 +52,7 @@ Memory was sampled every second (`ps` RSS of each llama-server, `vm_stat`, swap)
 runs. It was fixed before any Qwen3.6 run, which began at 06:08.
 - **Amended at about 02:11**, after the discarded first attempt: the code role went to the 1.5B,
   `calc` came back in, and the swap limit became growth during the runs rather than swap in use.
-  The attempt had left 7.3 GB in swap.
+  Swap stood at 7.3 GB after that attempt's models were unloaded.
 - **Amended between 03:01:35 and 03:01:48**, after Qwen3.5's first full run ended and before its
   second began: two runs per model, decided on their sums. Until then a single run decided, with
   one more run for a set that came out one or two prompts lower. One run moves by a few prompts
