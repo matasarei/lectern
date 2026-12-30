@@ -136,6 +136,25 @@ def test_runner_error_is_passed_on(paths):
     assert events[-1]["type"] == "error" and "out of memory" in events[-1]["detail"]
 
 
+def test_an_error_after_the_reply_began_is_said_not_dropped(paths):
+    """llama-server answers 200 and then sends an error chunk when a request fails on the way
+    (a slot out of the shared context): said as the project chat says it, with no "done"."""
+    failed = _sse(
+        {"choices": [{"delta": {"content": "Hel"}}]},
+        {"error": {"code": 500, "message": "Context size has been exceeded.", "type": "server"}},
+    )
+    client, headers, _ = _app(paths, FakeHandle(body=failed))
+
+    events = _events(
+        client.post(
+            "/api/chat", json={"messages": [{"role": "user", "content": "x"}]}, headers=headers
+        )
+    )
+
+    assert [e["type"] for e in events] == ["model", "delta", "error"]
+    assert events[-1]["detail"] == "Model error: Context size has been exceeded."
+
+
 @pytest.mark.parametrize(
     "body",
     [

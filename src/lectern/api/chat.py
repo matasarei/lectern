@@ -20,6 +20,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from lectern.agent.loop import _stream_error
 from lectern.agent.prompts import child_rules
 from lectern.api.projects import CurrentUser
 from lectern.api.sse import encode
@@ -97,6 +98,10 @@ async def chat(req: ChatRequest, request: Request, user: CurrentUser) -> Streami
                                     "detail": "The model server sent a malformed reply.",
                                 }
                             )
+                            return
+                        if chunk.get("error"):  # failed after the 200, as the project chat says
+                            detail = _stream_error(chunk["error"])
+                            yield encode({"type": "error", "detail": f"Model error: {detail}"})
                             return
                         timings = chunk.get("timings") or {}
                         if timings.get("predicted_per_second"):
