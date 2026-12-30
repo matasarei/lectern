@@ -108,8 +108,10 @@ That growth is llama.cpp's context checkpoints (measured,
 [Memory in long chats](acceptance/gemma4-12b-chat.md#memory-in-long-chats)). For a model with
 windowed attention, llama-server keeps copies per slot of a sequence's window cache, so that it
 need not read a prompt again; 32 of them by default. They are 320 MiB each for Gemma at 32k. The
-100-turn chat's slot held 31 of them (9,920 MiB), beside up to 3 GiB of `--cache-ram`. Capped
-with `--ctx-checkpoints`, the peak of a long chat and a few more turns came down from 19.93 GB:
+100-turn chat's slot held 31 of them (9,920 MiB), while the prompt cache (`--cache-ram`) was
+still empty. The cache held up to 3 GiB only later, beside the 22 checkpoints of a short chat
+that followed. Capped with `--ctx-checkpoints`, the peak of a long chat and a few more turns came
+down from 19.93 GB:
 - to 11.45 GB at 0, 12.79 GB at 1 and 12.96 GB at 2. These read the 3,988-token system prompt
   again for a new chat: 11–13 s to the first token, against 2.2 s.
 - to 13.12–13.15 GB at 4, where two of four new chats read it again (9.10 and 10.83 s).
@@ -387,8 +389,10 @@ The estimate is of what loads. A long chat's context checkpoints come on top (se
 (`planner.CTX_CHECKPOINTS`): 2.5 GiB for Gemma with f16, 1.3 with q8_0, and 0 for a model without
 a window. Where they grow in the same memory as the model, the plan must fit with them, and the
 runtime counts them from the load, so nothing else loads into what a long chat takes. That is a
-Mac, no GPU, or a GPU that shares the PC's RAM; on the last they are counted once in what can be
-spared, as they stay free RAM until a chat takes them.
+Mac, no GPU, or a GPU that shares the PC's RAM. On the last they are counted once in what can be
+spared, as they stay free RAM until a chat takes them. Once a long chat has filled them, they can
+count twice there, held and no longer free. That errs on the safe side: at worst a model swaps
+that could have stayed.
 - A 32 GB Mac keeps 32k with f16 for Gemma and 10.1 GiB beside it: the OCR reader and the image
   model fit.
 - On a 16 GB Mac, where Gemma can be chosen though it isn't listed, it gets 4k with q8_0 and about

@@ -274,10 +274,12 @@ own log, two runs per cap; every run started at 9.40–9.41 GB:
 
 So the growth is the checkpoints and the prompt cache: the start plus the two is within 4% of
 every peak, and cap 0 takes 8.5 GB of the default's 10.5 GB of growth away. Without a cap, the
-100-turn chat's slot held 31 checkpoints (9,920 MiB) in all four default runs. Its saved state
+100-turn chat's slot held 31 checkpoints (9,920 MiB) in all four default runs, while the prompt
+cache was empty ("cache state: 0 prompts, 0.000 MiB"). Its saved state
 would have been 10,384 MiB, over the 3,072 MiB of `--cache-ram`, so llama-server didn't keep it.
 The table's high point came later, in the probe's 10-turn chat B: 22 checkpoints (7,040 MiB)
-beside the prompt cache. An earlier version of this page gave those 22 as the long chat's.
+beside a prompt cache of up to 3 GiB. An earlier version of this page gave those 22 as the long
+chat's.
 
 ### The cost, and the choice
 
@@ -389,7 +391,9 @@ held depends on the memory:
 - **On a Mac**, a GPU sharing the PC's RAM, or no GPU, they grow in the same memory as the
   model. The plan must fit with them, and the runtime counts them from the load: 12.04 GB for
   Gemma on this Mac, 9.36 GB loaded plus 2.5 GiB. On a GPU sharing RAM they are counted once
-  in what can be spared, since they stay free RAM until a long chat takes them.
+  in what can be spared, since they stay free RAM until a long chat takes them. Once a long chat
+  has filled them they can count twice there, which errs on the safe side: at worst an extra
+  model swap.
 - **A 32 GB Mac** (21.3 GiB) keeps 32k with f16 for Gemma and leaves 10.1 GiB beside it: the
   OCR reader and the image model both fit.
 - **A 16 GB Mac** (10.7 GiB), where Gemma isn't listed but can be chosen, gets 4k with q8_0. With
