@@ -64,11 +64,13 @@ def test_writes_tests_and_saves_the_script_with_its_manifest(make_ctx):
 
     result = write(ctx, inputs=["rent.csv"])
 
-    assert result.text == (
-        "Wrote scripts/penalty.py (1 lines) with qwen3.5-4b; its test run passed. "
-        'Now call code.run(name="penalty") and answer from its output.'
+    # One step: the script's output comes back with the write, as code.run would give it
+    assert result.text.startswith(
+        "Wrote scripts/penalty.py (1 lines) with qwen3.5-4b, and ran it. Answer from its "
+        "output.\nRan scripts/penalty.py (exit 0, "
     )
-    assert "62.5" not in result.text  # the answer comes from code.run, not from here
+    assert result.text.endswith("Output:\npenalty 62.5\n")
+    assert [r["name"] for r in result.refs] == ["scripts/penalty.py"]
     script = (ctx.project.root / "scripts" / "penalty.py").read_text()
     assert script == "print('penalty', round(250 * 0.005 * 50, 2))\n"
     manifest = json.loads((ctx.project.root / "scripts" / "penalty.json").read_text())
@@ -329,8 +331,12 @@ def test_a_dotted_name_is_saved_under_its_cleaned_name(make_ctx):
 
     result = write(ctx, name="calc-23-percent-3718.40")
 
-    assert 'code.run(name="calc-23-percent-3718-40")' in result.text
+    assert result.text.startswith("Wrote scripts/calc-23-percent-3718-40.py")
     assert (ctx.project.root / "scripts" / "calc-23-percent-3718-40.py").exists()
+    # code.run finds it by the name the model gave, as well as by the one it was saved as
+    for asked in ("calc-23-percent-3718.40", "calc-23-percent-3718-40"):
+        ran = asyncio.run(CODE_RUN.run(ctx, CODE_RUN.validate({"name": asked})))
+        assert ran.text.startswith("Ran scripts/calc-23-percent-3718-40.py"), asked
 
 
 @pytest.mark.parametrize("name", [None, 7, ["penalty"]])
@@ -517,8 +523,26 @@ def test_the_run_lifted_is_of_the_script_saved_not_the_name_asked_for(store):
     results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
     assert results[1].startswith("Error: No script 'penalty (2)' in scripts/.")
     assert results[2].startswith("Wrote scripts/penalty (2).py")
-    assert 'code.run(name="penalty (2)")' in results[2]
-    assert "penalty 62.5" in results[3]
+    assert "penalty 62.5" in results[2] and "penalty 62.5" in results[3]
+
+
+def test_a_run_by_the_dotted_name_given_is_lifted_once_its_cleaned_script_is_saved(store):
+    """code.run and the repeat guard took the raw name (calc-3718.40) while code.write saved
+    the cleaned one (calc-3718-40): the run after the write was refused as a repeat."""
+    dotted = {**BRIEF, "name": "calc-3718.40"}
+    status, requests = _code_turn(store, [
+        tool_reply("code_run", {"name": "calc-3718.40"}, "call_1"),
+        tool_reply("code_write", dotted, "call_2"),
+        reply(GOOD),
+        tool_reply("code_run", {"name": "calc-3718.40"}, "call_3"),
+        text_reply("The penalty is 62.50."),
+    ])  # fmt: skip
+
+    assert status == "done"
+    results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
+    assert results[0].startswith("Error: No script 'calc-3718.40' in scripts/.")
+    assert results[1].startswith("Wrote scripts/calc-3718-40.py")
+    assert results[2].startswith("Ran scripts/calc-3718-40.py")
 
 
 def test_a_failed_run_repeated_without_a_write_between_is_still_refused(store):
@@ -701,7 +725,7 @@ def test_a_spreadsheet_the_sandbox_cant_read_is_described_as_before(make_ctx, fa
 
     result = write(ctx, name="sum-hours", brief="Sum the 'Hours' column of hours.xlsx.")
 
-    assert "test run passed" in result.text
+    assert "and ran it" in result.text
     asked = handle.requests[0]["messages"][1]["content"]
     assert "read it with pandas.read_excel or openpyxl" in asked  # the plain description
     assert "as pandas reads them" not in asked and "columns: Day, Hours" not in asked
@@ -878,8 +902,23 @@ def test_on_the_last_try_a_missing_label_doesnt_throw_a_result_away(make_ctx):
     result = write(ctx, expected_output="Сума: <amount>")
 
     assert result.text.startswith("Wrote scripts/penalty.py")
-    assert "855" not in result.text
+    assert "Разом: 855.23" in result.text  # the saved script's output, not an error's
     assert len(handle.requests) == 4
+
+
+def test_only_the_latest_failed_attempt_goes_back_to_the_writer(make_ctx):
+    """Three failed attempts of up to 1,500 tokens each, with their errors, outgrew the 4B's
+    8,192 context: each fix sees the request and the attempt before it, no older ones."""
+    ctx, handle = ctx_for(make_ctx, ["no code 1", "no code 2", "no code 3", GOOD])
+
+    write(ctx)
+
+    roles = [[m["role"] for m in r["messages"]] for r in handle.requests]
+    assert roles[0] == ["system", "user"]
+    assert roles[1:] == [["system", "user", "assistant", "user"]] * 3
+    last = handle.requests[3]["messages"]
+    assert last[1] == handle.requests[0]["messages"][1]  # the request itself stays
+    assert last[2]["content"] == "no code 3" and "no code 1" not in str(last)
 
 
 def test_a_script_that_only_writes_a_file_isnt_held_to_printed_labels(make_ctx):

@@ -1,0 +1,86 @@
+"""What in a reply looks worked out (`numbers.worked_out`): the chat loop starts a calculation
+for it (docs/agent.md, "Exact answers"). Both directions: what must start one, and what must
+not. No sandbox and no model: it reads text only."""
+
+from __future__ import annotations
+
+import pytest
+
+from lectern.agent.numbers import numbers_in, worked_out
+
+
+def _found(draft: str, asked: str, *, read: bool = False) -> list[str]:
+    return worked_out(draft, set(numbers_in(asked)), asked, read=read)
+
+
+@pytest.mark.parametrize(
+    ("asked", "draft", "found"),
+    [
+        ("Add these: 1284.50, 377.25, 99.99 and 2410.30.", "That's 4172.03.", ["4172.03"]),
+        (
+            "Add these: 1284.50, 377.25, 99.99 and 2410.30.",
+            "1284.50 + 377.25 + 99.99 + 2410.30 = 4172.04",
+            ["4172.04"],
+        ),
+        ("A price went from 480 to 552. By what percentage?", "It rose by 15%.", ["15"]),
+        ("What day of the week was 24 August 1991?", "It was a **Saturday**.", ["Saturday"]),
+        ("Який день тижня був 24 серпня 1991?", "24 серпня 1991 року була субота.", ["субота"]),
+        ("Скільки буде 23% від 3718,40 грн?", "Сума: 855,232 грн", ["855,232"]),
+        ("Сколько раз встречается буква «е»?", "Буква «е» встречается 19 раз.", ["19"]),
+        ("How many r's are in strawberry?", "There are 3 r's.", ["3"]),  # a count, however small
+        ("What is the median of 13, 27, 8, 41, 19 and 33?", "The median is 20.5.", ["20.5"]),
+    ],
+)
+def test_a_number_worked_out_from_the_question_is_found(asked, draft, found):
+    assert _found(draft, asked) == found
+
+
+def test_a_total_after_reading_a_file_is_found():
+    """csv-sum asks with no digit and no count word; the turn read the file."""
+    asked = "What is the amount column of payments.csv altogether?"
+    assert _found("It comes to 1,313.25.", asked) == []
+    assert _found("It comes to 1,313.25.", asked, read=True) == ["1,313.25"]
+
+
+@pytest.mark.parametrize(
+    ("asked", "draft"),
+    [
+        # numbers the person gave, as written or in another notation
+        ("Remind me: rent 250.00 UAH, due on the 10th.", "Rent: 250 UAH, due on the 10th."),
+        ("Is 4 172,04 the total of my list?", "Yes, 4,172.04 is what you wrote."),
+        # dates, times and years
+        ("Meeting at 15:00 on 3 May, sum it up", "The meeting is at 15:00 on 3 May."),
+        ("When was the treaty of 1648 signed?", "It was signed on 24 October 1648."),
+        ("What happened in 2001?", "In 2001, on September 11, ... and in 2002 ..."),
+        ("Коли була подія 1991 року?", "24 серпня 1991 року, і далі 2004 рік."),
+        ("Summarise 01.03.2027 to 2027-03-31", "From 01.03.2027 to 31.03.2027, 2027-03-31."),
+        # list markers, names with numbers in them, ordinals, quoted code
+        ("Plan my day, 3 things", "1. Work\n2. Gym\n3. Rest"),
+        ("Compare 2 models", "Qwen3.5 and the 4B, MP3, COVID-19, the 21st century."),
+        ("What does `x = 2 + 2` print, 1 word?", "Nothing: `print(x)` would show `4`."),
+    ],
+)
+def test_given_numbers_dates_names_and_lists_are_not_found(asked, draft):
+    assert _found(draft, asked) == []
+
+
+@pytest.mark.parametrize(
+    ("asked", "draft"),
+    [
+        # general knowledge: nothing in the question to work a number out from
+        ("When did the Second World War end?", "The war ended in 1945."),
+        ("How tall is Mount Everest?", "Mount Everest is 8,849 m high."),
+        ("What is the boiling point of water?", "Water boils at 100 °C at sea level."),
+        # plain talk
+        ("Give me tips for sleeping well.", "Here are 3 tips: go to bed by 11, no coffee."),
+        ("Hi!", "Hello! How can I help?"),
+        ("Привіт!", "Привіт! Чим можу допомогти?"),
+    ],
+)
+def test_general_knowledge_and_plain_talk_are_not_found(asked, draft):
+    assert _found(draft, asked) == []
+
+
+def test_a_weekday_the_person_named_is_not_found():
+    asked = "Is 24 August 1991 a Saturday?"
+    assert _found("Yes, 24 August 1991 was a Saturday.", asked) == []

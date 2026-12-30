@@ -1,4 +1,5 @@
-"""The Sandbox module's agent tools: code.run (and code.write, which builds on it).
+"""The Sandbox module's agent tools: code.write, which writes a script, runs it and returns its
+output in one step, and code.run, which runs a saved script again.
 
 Scripts live in the project's `scripts/` folder. Their inputs are project files, mounted
 read-only; what a script writes to /out becomes project files in `scripts/out/`, From = the
@@ -65,11 +66,13 @@ def script_stem(name: str) -> str:
 
 
 def find_script(ctx: ToolContext, name: str) -> ArtifactRow:
-    """A script in scripts/, by its name with or without the folder and the .py."""
-    wanted = f"{SCRIPTS}/{script_stem(name)}.py".casefold()
-    for row in _live(ctx):
-        if row.path.casefold() == wanted:
-            return row
+    """A script in scripts/, by its name with or without the folder and the .py, or by the
+    name code.write made of it: "calc-3718.40" was saved as calc-3718-40.py."""
+    for stem in dict.fromkeys([script_stem(name), clean_script_name(name)]):
+        wanted = f"{SCRIPTS}/{stem}.py".casefold()
+        for row in _live(ctx):
+            if row.path.casefold() == wanted:
+                return row
     known = ", ".join(r.path for r in _live(ctx) if r.path.startswith(f"{SCRIPTS}/")) or "none"
     raise ToolError(f"No script {name!r} in {SCRIPTS}/. Scripts: {known}.")
 
@@ -301,8 +304,9 @@ def _manifest_inputs(ctx: ToolContext, script: ArtifactRow) -> list[str]:
 CODE_RUN = AgentTool(
     name="code.run",
     description=(
-        "Run a script from scripts/ in the sandbox (no network) and get its output. Use it "
-        "for exact results. Files it writes to /out are saved to scripts/out/."
+        "Run a script already saved in scripts/ again, in the sandbox (no network), and get its "
+        "output: on other inputs, or the next page of a long output. Files it writes to /out "
+        "are saved to scripts/out/."
     ),
     params=RunParams,
     run=_code_run,
@@ -318,6 +322,8 @@ PRINTED_NOTHING = (
     "print it, labelled."
 )
 CODER_MAX_TOKENS = 1500
+# code.write's result is the script's output, as code.run would give it.
+WRITE_RESULT_TOKENS = 800
 CODER_TEMPERATURE = 0.2
 PREVIEW_LINES = 5
 # Of the person's own message given to the coder: a message may be 100,000 characters (a
@@ -448,6 +454,9 @@ async def _write_and_test(
         problem = ""
         for attempt in range(MAX_FIXES + 1):
             if problem:
+                # Only the latest failed attempt stays: three of 1,500 tokens each, with their
+                # errors, outgrew the 4B's 8,192 context.
+                del messages[2:-1]
                 messages.append({"role": "user", "content": problem})
                 ctx.emit(
                     {"type": "progress", "label": f"Fixing the script ({attempt}/{MAX_FIXES})"}
@@ -691,15 +700,19 @@ def _save_script(
             text=json.dumps(manifest, indent=2, ensure_ascii=False),
             origin=files.Origin("artifact", id=script.id), folder=SCRIPTS,
         )  # fmt: skip
-    _store_run(ctx, script, inputs, result, test_run=True)
+    run = _store_run(ctx, script, inputs, result, test_run=True)
     lines = code.count("\n")
-    # The output isn't given here, only that the test passed: the answer must come from
-    # code.run, the one place results are read from (and which returns this test run at once).
-    return ToolResult(
-        f"Wrote {script.path} ({lines} lines) with {model_id}; its test run passed. "
-        f'Now call code.run(name="{Path(script.path).stem}") and answer from its output.',
-        refs=[{"kind": "artifact", "id": script.id, "name": script.path, "ref": None}],
+    stem = Path(script.path).stem
+    # Writing and running are one step: the model gets the output here, as code.run gives it,
+    # and needs no second call to read it (docs/agent.md, "Exact answers").
+    ran = describe_run(ctx, script, run, cursor=None, max_tokens=WRITE_RESULT_TOKENS, cached=False)
+    text = (
+        f"Wrote {script.path} ({lines} lines) with {model_id}, and ran it. Answer from its "
+        f"output.\n{ran.text}"
     )
+    if ran.cursor is not None:
+        text += f'\nFor the rest of the output: code_run with name="{stem}", cursor="{ran.cursor}".'
+    return ToolResult(text, refs=ran.refs)
 
 
 def _input_path(session, item: Input) -> str:  # noqa: ANN001
@@ -749,19 +762,20 @@ def _runs_the_script(result: ToolResult, tool: str, arguments: str) -> bool:
     so a second "penalty" is saved as "penalty (2)"."""
     if tool != CODE_RUN.name:
         return False
-    saved = {script_stem(ref["name"]).casefold() for ref in result.refs}
-    return script_stem(json.loads(arguments)["name"]).casefold() in saved
+    saved = {clean_script_name(ref["name"]) for ref in result.refs}
+    return clean_script_name(json.loads(arguments)["name"]) in saved
 
 
 CODE_WRITE = AgentTool(
     name="code.write",
     description=(
-        "Have the coding model write a Python script for an exact result (arithmetic, dates, "
-        "sums, percentages, tables). Give a brief with every number it needs. The script is "
-        "saved to scripts/ and test-run; then call code.run to get the result."
+        "Compute an exact result (arithmetic, dates, sums, percentages, counts, tables): a "
+        "Python script is written from your brief, saved to scripts/, run in the sandbox, and "
+        "its output comes back, or why it couldn't be computed. Give the brief every number, "
+        "date and file it needs."
     ),
     params=WriteParams,
     run=_code_write,
-    max_tokens=600,
+    max_tokens=WRITE_RESULT_TOKENS + 200,  # the output, and the line before it
     retries=_runs_the_script,
 )

@@ -2,7 +2,7 @@
 
 Each prompt goes to a fresh chat in a new project (with the set's files imported), so no
 answer sees another. A prompt passes when the chat used the tools it must (for the
-calculation set: code.run) and the answer contains the expected numbers or words.
+calculation set: code.write or code.run) and the answer contains the expected numbers or words.
 """
 
 from __future__ import annotations
@@ -23,7 +23,8 @@ from lectern.dev import pdf_files
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 TURN_TIMEOUT = 600.0
 TOLERANCE = 0.005
-REQUIRED_TOOLS = {"calc": ["code.run"]}
+# code.write returns the script's output itself; code.run runs a saved one again
+REQUIRED_TOOLS = {"calc": ["code.write|code.run"]}
 
 
 @dataclass(frozen=True)

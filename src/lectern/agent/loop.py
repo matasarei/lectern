@@ -19,6 +19,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
 
 import httpx2
 from pydantic import BaseModel
@@ -36,10 +37,10 @@ from lectern.agent.context import (
     runner_tokenizer,
     split_turns,
 )
-from lectern.agent.numbers import numbers_in, written_numbers
+from lectern.agent.numbers import LIST_MARKER, numbers_in, worked_out, written_numbers
 from lectern.agent.prompts import (
+    CALC_ARGUMENTS,
     CALL_CHECK,
-    EXACT_CHECK,
     HELD_BLANK,
     HELD_GUARD,
     HELD_NOTE,
@@ -659,7 +660,7 @@ async def run_turn(run: TurnRun) -> str:
     failures: dict[str, int] = {}
     failed: dict[tuple[str, str], str] = {}
     calls_left = MAX_MODEL_CALLS
-    checked = False
+    calc = _Calc()
     calls_checked = False  # a call writing a number nobody gave: asked about once a turn
     held: _Held | None = None  # the call that check dropped, until its tool is called again
     try:
@@ -672,20 +673,24 @@ async def run_turn(run: TurnRun) -> str:
             calls_left -= 1
             history = await run_in_threadpool(load_history, run)
             # A reply that could be a sum from memory isn't shown until it's known not to be
-            may_check = not checked and _may_check(run, history)
-            hold = may_check or held is not None
+            may_check = not calc.started and _may_check(run, history)
+            hold = may_check or held is not None or calc.failed
             reply = await _call(run, _with_held(history, held), hold=hold)
             first_token = first_token or reply.first_token_at
             tokens += reply.tokens
             tps = reply.tps or tps
-            if may_check and not reply.calls and _states_a_number(reply.content) and calls_left:
-                checked = True
-                calls_left -= 1
-                check = await _call(run, _with_check(history, reply.content), hold=True)
-                tokens += check.tokens
-                tps = check.tps or tps
-                if check.calls:  # it was an exact result: computed now, the draft dropped
-                    reply = check
+            if may_check and not reply.calls and _worked_out(run, history, reply.content):
+                # A number from memory: Lectern computes it, and the draft is never shown
+                calc.started = True
+                if calls_left >= 2:  # writing the arguments, then the answer from the output
+                    calls_left -= 1
+                    result = await _calculate(run, history, failures, failed)
+                    calc.failed = result.text.startswith("Error:")
+                    continue
+                calc.failed = True
+            if calc.failed and not reply.calls and _worked_out(run, history, reply.content):
+                # The calculation failed: what the reply states instead would be a guess
+                reply = Reply(content=CALC_FAILED, calls=[])
             if held and not held.guarded and not reply.calls and calls_left:
                 held.guarded = True  # the turn would end without the held call: asked once
                 calls_left -= 1
@@ -734,6 +739,8 @@ async def run_turn(run: TurnRun) -> str:
                     await _record(run, call, ToolResult(f"Error: {_unexpected(exc)}"))
                     raise
                 await _record(run, call, result)
+                if call["function"]["name"] == _CODE_WRITE:  # the model's own calculation
+                    calc.failed = result.text.startswith("Error:")
                 if result.answer:
                     answers.append(result.answer)
             if answers:  # a tool gave the answer itself: it is the reply, as it stands
@@ -823,7 +830,26 @@ async def _forced_call(
         raise TurnFailed(f"{force.get('name')} can't be asked for directly here.")
     given = dict(force.get("arguments") or {})
     history = await run_in_threadpool(load_history, run)
-    arguments = {**await _write_arguments(run, history, tool, given), **given}
+    schema = tool.params.model_json_schema()
+    wanted = [k for k in schema.get("required", []) if k not in given]
+    ask = (
+        f"Write the arguments for {tool.name} from what I just asked: {tool.description} "
+        "Answer with the JSON only."
+    )
+    written = await _write_arguments(run, history, tool, ask, wanted) if wanted else {}
+    return await _lecterns_call(run, tool, {**written, **given}, failures, failed, forced=True)
+
+
+async def _lecterns_call(
+    run: TurnRun,
+    tool: AgentTool,
+    arguments: dict,
+    failures: dict[str, int],
+    failed: dict[tuple[str, str], str],
+    *,
+    forced: bool = False,
+) -> ToolResult:
+    """A call Lectern makes for the model, run and stored like one the model made."""
     call = {
         "id": f"call_{uuid.uuid4().hex[:12]}",
         "type": "function",
@@ -836,25 +862,26 @@ async def _forced_call(
         lambda: store_message(run, role="assistant", content="", tool_calls=json.dumps([call]))
     )
     run.emit({"type": "assistant", "message_id": message_id, "tool_calls": [call]})
-    result = await run_tool(run, call, failures, failed, forced=True)
+    result = await run_tool(run, call, failures, failed, forced=forced)
     await _record(run, call, result)
     return result
 
 
-async def _write_arguments(run: TurnRun, history: History, tool: AgentTool, given: dict) -> dict:
-    """The required arguments the person didn't give, written by the chat's model from the
-    conversation, its answer held to a JSON schema of just those."""
+async def _write_arguments(
+    run: TurnRun,
+    history: History,
+    tool: AgentTool,
+    ask: str,
+    wanted: list[str],
+    optional: tuple[str, ...] = (),
+) -> dict:
+    """The arguments `wanted` (and those `optional`, if the model gives them), written by the
+    chat's model from the conversation and `ask`, its answer held to a JSON schema of just
+    those."""
     schema = tool.params.model_json_schema()
-    wanted = [k for k in schema.get("required", []) if k not in given]
-    if not wanted:
-        return {}
-    properties = {k: _plain(schema["properties"][k]) for k in wanted}
+    properties = {k: _plain(schema["properties"][k]) for k in (*wanted, *optional)}
     async with run.runtime.lease("main", Priority.CHAT) as lease:
         built = await build_context(run, history, lease.plan.ctx, _counter(run, lease))
-        ask = (
-            f"Write the arguments for {tool.name} from what I just asked: {tool.description} "
-            "Answer with the JSON only."
-        )
         body = {
             "messages": [*built.messages, {"role": "user", "content": ask}],
             "response_format": {
@@ -878,12 +905,13 @@ async def _write_arguments(run: TurnRun, history: History, tool: AgentTool, give
         raise TurnFailed(f"The model didn't write the arguments for {tool.name}.") from None
     if not isinstance(written, dict):
         raise TurnFailed(f"The model didn't write the arguments for {tool.name}.")
-    return {k: written[k] for k in wanted if k in written}
+    return {k: written[k] for k in (*wanted, *optional) if k in written}
 
 
 def _plain(prop: dict) -> dict:
-    """A property's schema without what a JSON-schema grammar doesn't need (titles)."""
-    return {k: v for k, v in prop.items() if k not in ("title", "default")}
+    """A property's schema without what a JSON-schema grammar doesn't need: titles, and a
+    pattern its validator makes good anyway (code.write cleans the name it is given)."""
+    return {k: v for k, v in prop.items() if k not in ("title", "default", "pattern")}
 
 
 async def _record(run: TurnRun, call: dict, result: ToolResult) -> None:
@@ -974,26 +1002,69 @@ def _may_check(run: TurnRun, history: History) -> bool:
     return False
 
 
-def _states_a_number(draft: str) -> bool:
-    """A held draft is checked only when it has a number in it: one without states no sum,
-    and is shown with no second model call."""
-    return re.search(r"\d", draft) is not None
+_CODE_WRITE = "code_write"
+# What the chat says when the calculation Lectern started, or the model's own, failed and the
+# reply would give a number no script computed instead.
+CALC_FAILED = (
+    "I couldn't calculate this: the script that would compute it failed, so I'm not giving a "
+    "number I haven't computed. Ask again, or give the numbers in another way."
+)
 
 
-def _with_check(history: History, draft: str) -> History:
-    """The turn so far, the held draft, and the question whether it states an exact result.
-    Neither is stored: the draft is the answer only if the check says there's nothing to
-    compute (NO_CALC, or anything but a tool call)."""
-    asked = [
-        {"id": None, "role": "assistant", "content": draft},
-        {"id": None, "role": "user", "content": EXACT_CHECK},
-    ]
-    return History([*history.messages, *asked], history.attachments, history.state)
+@dataclass
+class _Calc:
+    """The turn's calculation: whether Lectern has started one, and whether the latest one,
+    Lectern's or the model's, failed."""
+
+    started: bool = False
+    failed: bool = False
+
+
+def _worked_out(run: TurnRun, history: History, draft: str) -> list[str]:
+    """What in a reply looks worked out (`numbers.worked_out`) that no message of the person's,
+    no tool result that worked, no pin, summary or attached file gave, nor today's date. A
+    failed calculation's error doesn't count as given: its numbers are a test run's."""
+    given = set()
+    for message in history.messages:
+        content = str(message.get("content") or "")
+        if message["role"] == "user" or (
+            message["role"] == "tool"
+            and not (message.get("name") == "code.write" and content.startswith("Error:"))
+        ):
+            given.update(numbers_in(content))
+    given.update(n for pin in history.state.pinned for n in numbers_in(pin.text))
+    given.update(numbers_in(history.state.summary))
+    given.update(n for attached in history.attachments for n in numbers_in(attached.text))
+    today = date.today()
+    given.update((today.year, today.month, today.day))
+    asked, read = "", False
+    for message in reversed(history.messages):
+        if message["role"] == "user":
+            asked = str(message.get("content") or "")
+            break
+        read = read or message["role"] == "tool"
+    return worked_out(draft, given, asked, read=read)
+
+
+async def _calculate(
+    run: TurnRun, history: History, failures: dict[str, int], failed: dict[tuple[str, str], str]
+) -> ToolResult:
+    """code.write for the person's question, started by Lectern: the model writes only its
+    arguments, held to their JSON schema (llama-server doesn't enforce `tool_choice`), and the
+    call and its result go into the transcript as the model's would."""
+    tool = run.registry.get(_CODE_WRITE)
+    if tool is None:
+        return ToolResult("Error: there is no script sandbox to compute this with.")
+    try:
+        arguments = await _write_arguments(
+            run, history, tool, CALC_ARGUMENTS, ["name", "brief"], optional=("inputs",)
+        )
+    except TurnFailed as exc:  # no arguments, so no call: the turn goes on without one
+        return ToolResult(f"Error: {exc}")
+    return await _lecterns_call(run, tool, arguments, failures, failed)
 
 
 CALL_QUOTE_CHARS = 600  # how much of a held call's arguments the check, note and guard quote
-# A numbered list's markers ("1. ", "2) ") at the start of a line: not numbers anyone wrote.
-_LIST_MARKER = re.compile(r"(?m)^\s*\d{1,3}[.)]\s")
 
 
 @dataclass
@@ -1062,7 +1133,7 @@ def _unchecked(run: TurnRun, history: History, reply: Reply) -> list[_Held]:
         known = given | set(numbers_in(over))
         new = [
             raw
-            for raw, value in written_numbers(_LIST_MARKER.sub("", written))
+            for raw, value in written_numbers(LIST_MARKER.sub("", written))
             if value not in known
         ]
         if new:
