@@ -757,7 +757,7 @@ function WebSearchCard({ admin }: { admin: boolean }) {
   );
 }
 
-/** The Brave Search API key: set or removed, never model. The field is cleared once saved. */
+/** The Brave Search API key: set or removed, never shown. The field is cleared once saved. */
 function BraveKey({ isSet }: { isSet: boolean }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
