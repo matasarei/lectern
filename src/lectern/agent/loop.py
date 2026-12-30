@@ -685,7 +685,7 @@ async def run_turn(run: TurnRun) -> str:
                 if calls_left >= 2:  # writing the arguments, then the answer from the output
                     calls_left -= 1
                     result = await _calculate(run, history, failures, failed)
-                    calc.failed = result.text.startswith("Error:")
+                    calc.failed = _failed_calculation("code.write", result.text)
                     continue
                 calc.failed = True
             if calc.failed and not reply.calls and _worked_out(run, history, reply.content):
@@ -739,8 +739,8 @@ async def run_turn(run: TurnRun) -> str:
                     await _record(run, call, ToolResult(f"Error: {_unexpected(exc)}"))
                     raise
                 await _record(run, call, result)
-                if call["function"]["name"] == _CODE_WRITE:  # the model's own calculation
-                    calc.failed = result.text.startswith("Error:")
+                if call["function"]["name"] in _CALCULATIONS:  # the model's own calculation
+                    calc.failed = _failed_calculation(call["function"]["name"], result.text)
                 if result.answer:
                     answers.append(result.answer)
             if answers:  # a tool gave the answer itself: it is the reply, as it stands
@@ -1003,12 +1003,22 @@ def _may_check(run: TurnRun, history: History) -> bool:
 
 
 _CODE_WRITE = "code_write"
+_CALCULATIONS = frozenset({"code_write", "code_run"})
 # What the chat says when the calculation Lectern started, or the model's own, failed and the
 # reply would give a number no script computed instead.
 CALC_FAILED = (
-    "I couldn't calculate this: the script that would compute it failed, so I'm not giving a "
-    "number I haven't computed. Ask again, or give the numbers in another way."
+    "I couldn't calculate this, so I'm not giving a number that wasn't computed. Ask again, or "
+    "give the numbers in another way."
 )
+
+
+def _failed_calculation(tool: str, text: str) -> bool:
+    """Whether a code.write or code.run result is a calculation that didn't happen: an error
+    (no script, a script that couldn't be written, a sandbox that failed), or the person
+    stopping it (`_run_stoppable`)."""
+    return tool.replace("_", ".") in ("code.write", "code.run") and (
+        text.startswith("Error:") or text.startswith("The person stopped")
+    )
 
 
 @dataclass
@@ -1030,9 +1040,8 @@ def _worked_out(run: TurnRun, history: History, draft: str) -> list[str]:
         if message["role"] == "user"
         or (
             message["role"] == "tool"
-            and not (
-                message.get("name") == "code.write"
-                and str(message.get("content") or "").startswith("Error:")
+            and not _failed_calculation(
+                str(message.get("name") or ""), str(message.get("content") or "")
             )
         )
     ]

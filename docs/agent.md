@@ -108,22 +108,28 @@ its answer held to their JSON schema (`CALC_ARGUMENTS`; llama-server doesn't enf
 transcript as the model's own would, and the model answers from the output. Once a turn.
 
 What counts as worked out: a number that no message of the person's, no tool result that
-worked, no pin, summary or attached file gave, nor today's date; and a weekday nobody named. Never counted: a list's markers, dates and times, years on their own, numbers that
-are part of a name (MP3, 4B, COVID-19), ordinals and quoted code. And only when the question
-has something to work out from: a number that isn't a date or a year, or a word asking for one
-("how many", "total", "average", "day of the week", "скільки", "сколько"). So "When did the war
-end?" ("in 1945"), "How tall is Everest?", "Who won the 2018 World Cup?" ("4-2 in the final")
-and "Summarise memo.md" (its "Thursday") start nothing, and neither does plain talk. A weekday
-counts only when no message, file or tool result named it.
+worked, no pin, summary or attached file gave, nor today's date; and a weekday nobody named.
+Only when the question has something to work out from: a number that isn't a date or a year,
+or a word asking for one ("how many", "total", "what time", "day of the week", "скільки",
+"сколько"). So "When did the war end?" ("in 1945"), "How tall is Everest?", "Who won the 2018
+World Cup?" ("4-2 in the final") and "Summarise memo.md" (its "Thursday") start nothing, and
+neither does plain talk.
 
-When a calculation fails, Lectern's or the model's own (the script couldn't be written after
-its fixes, the arguments couldn't be written, or no model call is left for the answer), the
-reply after it is held too. If it still states a number that looks worked out (the failed test
-run's output doesn't count as given), the chat says instead "I couldn't calculate this: the
-script that would compute it failed, so I'm not giving a number I haven't computed." (in
-English, as the chat's other messages from Lectern are). A reply that only shows the formula
-stands. Measurements: [`acceptance/lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md);
-the check it replaced, which asked the model once: [`acceptance/m1b.md`](acceptance/m1b.md).
+When the question itself asks to work something out (such a word, arithmetic, a percentage),
+every number counts but a list's markers, quoted code and names (MP3, Qwen3.5): a result may be
+a year, a date, a time or a size ("1461 days", "47 * 43 = 2011", "15:05", "10 August 1998",
+"5120MB"), and a needless calculation is better than a guess shown. Otherwise dates and times,
+years by their context ("in 1945", "1945 року", "the 1920s", "(2008)", "1939–1945") and numbers
+glued to a word (4B, 1st) don't count either; a bare number from 1000 to 2199 still does.
+
+When a calculation fails (`code.write` or `code.run` gave an error, the person stopped it, the
+arguments couldn't be written, or no model call is left for the answer), the reply after it is
+held too. If it still states a number that looks worked out (a failed run's output doesn't
+count as given), the chat says instead "I couldn't calculate this, so I'm not giving a number
+that wasn't computed." (in English, as the chat's other messages from Lectern are). A reply
+that only shows the formula stands. Measurements:
+[`acceptance/lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md); the check
+it replaced, which asked the model once: [`acceptance/m1b.md`](acceptance/m1b.md).
 
 The same goes for what a tool writes into the person's files. `artifact.write`, `pdf.edit` and
 `pdf.fill` declare what a call writes (`AgentTool.writes`). Before such a call runs, while the

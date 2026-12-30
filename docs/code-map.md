@@ -50,7 +50,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/agent/context.py` | 294 | Context window assembly (pins, files, summary, turns) and token budgeting | `build`, `split_turns`, `answer_reserve`, `ContextTooSmall`, `runner_tokenizer` |
 | `src/lectern/agent/compaction.py` | 123 | Summarises older turns when context exceeds 75% | `fold_point`, `write_summary`, `summary_request` |
 | `src/lectern/agent/prompts.py` | 143 | System prompt builder for chat turns; the model-facing checks; a child's account's rules | `system_prompt`, `CALC_ARGUMENTS`, `CHILD_RULES`, `child_rules` |
-| `src/lectern/agent/numbers.py` | 118 | Extracts numbers from text/tool arguments; tells a number worked out in a reply from one given, for the exact-calculation guard | `numbers_in`, `written_numbers`, `worked_out` |
+| `src/lectern/agent/numbers.py` | 148 | Extracts numbers from text/tool arguments; tells a number worked out in a reply from one given, for the exact-calculation guard | `numbers_in`, `written_numbers`, `worked_out` |
 | `src/lectern/agent/state.py` | 118 | Chat session pins and compaction summary persistence | `ChatState`, `load`, `pin`, `unpin`, `save_summary` |
 | `src/lectern/agent/tools.py` | 198 | `AgentTool` definition (`prepare`, card fields, `card_when_forced`, `retries`), JSON schema validation, result pagination | `AgentTool`, `ToolContext`, `ToolResult`, `Registry`, `CardValue`, `page` |
 | `src/lectern/agent/model_download.py` | 51 | Downloads a missing role model inside a tool after card confirmation | `on_disk`, `why_not`, `download` |
@@ -78,7 +78,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/ocr/review.py` | 150 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks; an answer to a shaky or symbol question only while its page is unchanged (`answer_page`) | `Decision`, `page_fingerprint`, `answer_page`, `match_decisions`, `apply_decisions` |
 | `src/lectern/modules/ocr/text.py` | 75 | Detects and trims trailing repetition loops in OCR readings | `normalise`, `looped`, `cut_trailing_loop` |
 | `src/lectern/modules/sandbox/container.py` | 261 | Locked-down Podman/Docker execution (`lectern-sandbox:3`) | `Sandbox`, `RunResult`, `SandboxError`, `LOCKDOWN` |
-| `src/lectern/modules/sandbox/tools.py` | 781 | `code.write` (the chat's model, or a chosen coder, + test loop; returns the output) and `code.run` tools | `run_script`, `stored_run`, `coder_request`, `ensure_coder`, `clean_script_name` |
+| `src/lectern/modules/sandbox/tools.py` | 783 | `code.write` (the chat's model, or a chosen coder, + test loop; returns the output) and `code.run` tools | `run_script`, `stored_run`, `coder_request`, `ensure_coder`, `clean_script_name` |
 | `src/lectern/modules/pdf_edit/engine.py` | 709 | In-place PDF text replacement preserving embedded/system fonts (pypdfium2) | `apply_edits`, `Edit`, `Change`, `Result`, `EditFailed` |
 | `src/lectern/modules/pdf_edit/forms.py` | 300 | Reads and fills PDF AcroForm text fields and checkboxes | `form_fields`, `fill_form`, `Field`, `Filled` |
 | `src/lectern/modules/pdf_edit/embed.py` | 214 | Embeds an installed font in the fonts PDFium draws filled values in but doesn't embed (pypdf) | `embed_fonts`, `Embedded`, `FALLBACK_SANS` |
@@ -132,11 +132,11 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 
 | File | Line range | Section / symbols |
 |---|---|---|
-| `src/lectern/agent/loop.py` (1184L) | `L75-187` | `TurnRun`, `History`, `load_history`, `as_openai`, `store_message`, `Reply` |
+| `src/lectern/agent/loop.py` (1195L) | `L75-187` | `TurnRun`, `History`, `load_history`, `as_openai`, `store_message`, `Reply` |
 | | `L190-378` | `call_model`, `build_context`, `maybe_compact`, `_stream` |
 | | `L384-647` | `run_tool` (a tool's `prepare`, then its card), `_lift` (a call that worked lifts a failed one: `AgentTool.retries`), `_with_card_values`, `_run_stoppable`, `_ask` (confirmation card wait) |
 | | `L653-985` | `run_turn` (8-step loop), `_forced_call` (Image toggle), `_lecterns_call` (a call Lectern makes for the model), `_write_arguments` (held to a JSON schema) |
-| | `L988-1184` | Exact-number guards: `_may_check`, `_Calc`, `_worked_out`, `_calculate` (Lectern starts code.write), `CALC_FAILED`, `_Held`, `_unchecked`, `_with_call_check` |
+| | `L988-1195` | Exact-number guards: `_may_check`, `_failed_calculation`, `_Calc`, `_worked_out`, `_calculate` (Lectern starts code.write), `CALC_FAILED`, `_Held`, `_unchecked`, `_with_call_check` |
 | `src/lectern/modules/ocr/clean.py` (800L) | `L81-187` | `CleanBlock`, `CleanDoubt`, `CleanFix`, `CleanedPage`, `SCHEMA`, `page_message` |
 | | `L190-269` | `clean_page`, `_what_was_wrong`, `_say_loop_left_out` |
 | | `L332-504` | `keep_this_page` (neighbour-copy drop), `_narrow`, `_widen`, `_place_doubts` |
@@ -145,9 +145,9 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | | `L170-359` | `user_init`, `user_add`, `user_password`, `user_list`, `user_disable`, `user_enable`, `user_child` |
 | | `L362-484` | `LecternServer` (graceful shutdown & Windows stop event), `server_config`, `open_when_listening` |
 | | `L487-877` | `doctor`, `chat`, `bench`, `agent_check`, `swap_test`, `ocr_check` |
-| `src/lectern/modules/sandbox/tools.py` (781L) | `L46-258` | `script_stem`, `find_script`, `find_inputs`, `ensure_image`, `run_script`, `stored_run`, `describe_run` |
-| | `L264-314` | `RunParams`, `_code_run`, `code.run` tool definition |
-| | `L316-781` | `clean_script_name`, `WriteParams`, `_code_write`, `_write_and_test` (3-try coder loop), `_ask_coder` (holds context), `_sheet_previews`, `_runs_the_script` (its `retries`), `code.write` tool |
+| `src/lectern/modules/sandbox/tools.py` (783L) | `L46-261` | `script_stem`, `find_script`, `find_inputs`, `ensure_image`, `run_script`, `stored_run`, `describe_run` |
+| | `L265-316` | `RunParams`, `_code_run`, `code.run` tool definition |
+| | `L318-783` | `clean_script_name`, `WriteParams`, `_code_write`, `_write_and_test` (3-try coder loop), `_ask_coder` (holds context), `_sheet_previews`, `_runs_the_script` (its `retries`), `code.write` tool |
 | `src/lectern/modules/pdf_edit/engine.py` (709L) | `L47-106` | `EditFailed`, `Edit`, `Change`, `Result`, `apply_edits` |
 | | `L122-207` | `_Char`, `_Line`, `_PageText`, `_read`, `_Spot`, `_occurrences` |
 | | `L210-616` | `_Editor`: `apply`, `_locate`, `_close_match`, `_replace`, `_draw`, `_shift_rest` |
@@ -286,7 +286,7 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 | `export.run` | core | when format loses capabilities | `src/lectern/agent/export_tools.py:112` |
 | `task.after` | core | always | `src/lectern/agent/followups.py:306` |
 | `code.run` | `sandbox` | no | `src/lectern/modules/sandbox/tools.py:304` |
-| `code.write` | `sandbox` | only to build image / download a coder an admin chose | `src/lectern/modules/sandbox/tools.py:769` |
+| `code.write` | `sandbox` | only to build image / download a coder an admin chose | `src/lectern/modules/sandbox/tools.py:771` |
 | `ocr.start` | `ocr` | always | `src/lectern/modules/ocr/tools.py:229` |
 | `ocr.note` | `ocr` | no | `src/lectern/modules/ocr/tools.py:287` |
 | `pdf.edit` | `pdf_edit` | when the page would look different | `src/lectern/modules/pdf_edit/tools.py:53` |

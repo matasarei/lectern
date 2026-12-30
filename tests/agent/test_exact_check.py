@@ -224,6 +224,53 @@ def test_when_the_calculation_fails_a_reply_without_a_guess_stands(store):
     assert status == "done" and _shown(seen) == said
 
 
+def test_a_result_that_looks_like_a_year_is_computed_not_shown(store):
+    """A number from 1000 to 2199 isn't a year just for being one: "There are 1461 days" and
+    the wrong "47 * 43 = 2011" went out unchecked when every such number was taken for a year."""
+    for question, guess, answer in [
+        ("How many days are there in 4 years?", "There are 1461 days.", "1461 days."),
+        ("What is 47 * 43?", "47 * 43 = 2011", "47 * 43 = 2021"),
+    ]:
+        manager, project, handle = _manager(store, [
+            text_reply(guess), arguments(question), text_reply(answer),
+        ])  # fmt: skip
+
+        status, seen = _run(manager, project, question)
+
+        assert status == "done" and RAN == ["code.write"], question
+        assert _shown(seen) == answer and guess not in str(seen)
+
+
+def _stopped(ctx: ToolContext, params: _Brief) -> ToolResult:  # noqa: ARG001
+    RAN.append("code.write")
+    # What the loop gives a tool the person stopped (loop._run_stoppable)
+    return ToolResult("The person stopped code.write before it finished: nothing was made.")
+
+
+def test_a_failed_run_or_a_stopped_write_gives_no_guessed_number_either(store):
+    stopped = [AgentTool(name="code.write", description="Write and run a script.",
+                         params=_Brief, run=_stopped), CODE[1]]  # fmt: skip
+    missing = [CODE[0], AgentTool(name="code.run", description="Run the script.", params=_Brief,
+                                  run=_fails)]  # fmt: skip
+    for tools, tool in [(stopped, "code_write"), (missing, "code_run")]:
+        manager, project, handle = _manager(store, [
+            tool_reply(tool, {"name": "sum", "brief": "Add the four amounts."}),
+            text_reply("The sum is 4172.03."),
+        ], tools=tools)  # fmt: skip
+
+        status, seen = _run(manager, project, SUM)
+
+        assert status == "done" and _shown(seen) == loop.CALC_FAILED, tool
+        assert "4172.03" not in str(seen)
+
+
+def test_the_stopped_tools_result_is_what_counts_as_a_failed_calculation():
+    assert loop._failed_calculation("code_write", "The person stopped code.write before …")
+    assert loop._failed_calculation("code.run", "Error: No script 'sum' in scripts/.")
+    assert not loop._failed_calculation("code.run", "Ran scripts/sum.py (exit 0, 0.1 s).")
+    assert not loop._failed_calculation("document.read", "Error: no such file")
+
+
 def test_the_models_own_failed_calculation_gives_no_guessed_number_either(store):
     manager, project, handle = _manager(store, [
         tool_reply("code_write", {"name": "sum", "brief": "Add the four amounts."}),

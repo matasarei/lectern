@@ -102,3 +102,40 @@ def test_general_knowledge_and_plain_talk_are_not_found(asked, draft):
 def test_a_weekday_the_person_named_is_not_found():
     asked = "Is 24 August 1991 a Saturday?"
     assert _found("Yes, 24 August 1991 was a Saturday.", asked) == []
+
+
+@pytest.mark.parametrize(
+    ("asked", "draft", "found"),
+    [
+        # a result between 1000 and 2199 is a number, not a year, without a year's context
+        ("How many days are there in 4 years?", "There are 1461 days.", ["1461"]),
+        ("What is 47 * 43?", "47 * 43 = 2011", ["2011"]),  # wrong: 2021
+        ("Скільки буде 47 помножити на 43?", "Буде 2011.", ["2011"]),
+        ("Сколько будет 1200 плюс 845?", "Получится 2045.", ["2045"]),
+        # asked to work out, a time, a fraction, a date or a size is a result like any other
+        ("What time is it 3 hours 47 minutes after 11:18?", "It will be 15:05.", ["15", "05"]),
+        ("Котра година буде через 3 години 47 хвилин після 11:18?", "Буде 15:05.", ["15", "05"]),
+        ("What is 0.75 as a fraction?", "0.75 is 3/4.", ["3", "4"]),
+        ("What date is 90 days after 12 May 1998?", "It is 10 August 1998.", ["10"]),
+        ("Какая дата будет через 90 дней после 12 мая 1998?", "Это 10 августа 1998.", ["10"]),
+        ("How many MB are in 5 GB?", "That is 5120MB.", ["5120"]),
+    ],
+)
+def test_a_result_that_looks_like_a_year_a_date_or_a_size_is_found(asked, draft, found):
+    assert _found(draft, asked) == found
+
+
+@pytest.mark.parametrize(
+    ("asked", "draft"),
+    [
+        # a question with nothing to work out keeps years and dates as years and dates
+        ("In 3 bullet points: why is Python 3 popular?", "Python 3 came out in 2008 (3.0)."),
+        ("In 3 bullet points: why is Python 3 popular?", "Python 3 (2008) is popular."),
+        ("In 2 sentences: what was the Peace of Westphalia?", "Signed 24 October 1648."),
+        ("Що таке стандарт ISO 9001? Коротко.", "ISO 9001 — стандарт 1987 року."),
+        ("В 2 словах: Вторая мировая?", "Война 1939–1945 годов."),
+        ("A birthday message for my sister, 30 on 12 June.", "Happy 30th, 12 June!"),
+    ],
+)
+def test_years_and_dates_by_their_context_are_not_found(asked, draft):
+    assert _found(draft, asked) == []
