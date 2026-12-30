@@ -77,9 +77,9 @@ with the JSON only."""
 
 # CALC_ARGUMENTS when the question doesn't ask for a number from its own (an asking word or
 # arithmetic, and a number to work from: numbers.asks_to_work_out): the 9B's arguments for
-# "What is ISO 9001?" said there was nothing to compute, and a script was written all the same. Here the model may say so
-# instead, and the reply it wrote stands (lectern.agent.loop). A question that asks for a
-# number gets no such way out.
+# "What is ISO 9001?" said there was nothing to compute, and a script was written all the
+# same. Here the model may say so instead, and the reply it wrote stands (lectern.agent.loop).
+# A question that asks for a number gets no such way out.
 CALC_OR_NOTHING = """Lectern computes exact results with a script. Does what I just asked need \
 a number worked out from numbers, dates or files (a sum, a total, a difference, a date, a \
 count)? If it does, set "calculate" to true and write the arguments for code_write: "name", a \
