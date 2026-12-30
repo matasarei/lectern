@@ -10,6 +10,7 @@ from gguf import GGUFWriter
 from lectern.hardware.tiers import Tier
 from lectern.runtime.planner import (
     CHAT_SPEED_FLOOR,
+    CTX_CHECKPOINTS,
     DEFAULT_OVERHEAD,
     DISPLAY_MARGIN_MIB,
     MIN_CTX,
@@ -328,48 +329,53 @@ def test_a_pattern_without_a_window_is_not_a_sliding_window(tmp_path):
     assert (shape.kv_layers, shape.kv_heads, shape.swa_layers) == (48, 8, 0)
 
 
-def test_a_sliding_window_models_checkpoints_are_32_copies_of_its_window():
-    # b11236's log: "created context checkpoint ... size = 320.013 MiB", up to 32 per slot.
-    assert checkpoints_bytes(GEMMA4_12B, "f16") == 32 * 320 * MIB
-    assert checkpoints_bytes(GEMMA4_12B, "q8_0") == 32 * 170 * MIB
+def test_a_sliding_window_models_checkpoints_are_8_copies_of_its_window():
+    # b11236's log: "created context checkpoint ... size = 320.013 MiB"; Lectern passes 8.
+    assert CTX_CHECKPOINTS == 8
+    assert checkpoints_bytes(GEMMA4_12B, "f16") == 8 * 320 * MIB
+    assert checkpoints_bytes(GEMMA4_12B, "q8_0") == 8 * 170 * MIB
     assert checkpoints_bytes(DENSE_9B, "f16") == 0
     assert checkpoints_bytes(QWEN35_4B, "f16") == 0
 
 
+def _gemma_on_a_32gb_mac(**overrides):
+    # Its budget: 2/3 of 32 GiB.
+    args = dict(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
+                tier_ctx=32768, budget=int(32 * GIB * 2 / 3), unified=True)  # fmt: skip
+    return _plan(**{**args, **overrides})
+
+
 def test_on_a_mac_the_checkpoints_must_fit_too():
-    # A 32 GB Mac's budget (2/3 of 32 GiB): the whole context with f16, the 10 GiB held.
-    p = _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
-              tier_ctx=32768, budget=int(32 * GIB * 2 / 3), unified=True)  # fmt: skip
+    p = _gemma_on_a_32gb_mac()
     assert (p.ctx, p.kv_type, p.on_gpu) == (32768, "f16", True)
-    assert p.checkpoint_bytes == 32 * 320 * MIB
+    assert p.checkpoint_bytes == int(2.5 * GIB)
+    # Beside 12 GiB already loaded: q8_0, which makes the checkpoints smaller too (1.3 GiB).
+    assert (_gemma_on_a_32gb_mac(resident=12 * GIB).kv_type,
+            _gemma_on_a_32gb_mac(resident=12 * GIB).coresident) == ("q8_0", True)  # fmt: skip
+    # Beside 12.3 GiB, Gemma and its checkpoints don't fit: a swap. Without them they would.
+    assert not _gemma_on_a_32gb_mac(resident=int(12.3 * GIB)).coresident
+    assert _gemma_on_a_32gb_mac(resident=int(12.3 * GIB), unified=False).coresident
 
-    def beside(resident: int):
-        return _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
-                     tier_ctx=32768, budget=int(32 * GIB * 2 / 3), unified=True,
-                     resident=resident)  # fmt: skip
 
-    # Beside 4 GiB already loaded: q8_0, which halves the checkpoints too (5.3 GiB).
-    assert (beside(4 * GIB).kv_type, beside(4 * GIB).coresident) == ("q8_0", True)
-    # Beside 9 GiB, Gemma and its checkpoints don't fit: it would be a swap. Without them
-    # (on a card) they would.
-    assert not beside(9 * GIB).coresident
-    card = _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
-                 tier_ctx=32768, budget=int(32 * GIB * 2 / 3), resident=9 * GIB)  # fmt: skip
-    assert card.coresident
+def test_on_a_gpu_sharing_the_ram_the_checkpoints_must_fit_too():
+    # An integrated GPU: not unified memory as the runtime counts it, but the same RAM.
+    shared = _gemma_on_a_32gb_mac(unified=False, spare=int(21.33 * GIB),
+                                  resident=int(12.3 * GIB))  # fmt: skip
+    assert not shared.coresident
 
 
 def test_on_a_video_card_the_checkpoints_dont_count_against_it():
     p = _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
-              tier_ctx=32768, budget=int(14.4 * GIB), resident=4 * GIB)  # fmt: skip
-    assert p.coresident and p.checkpoint_bytes == 32 * 320 * MIB
+              tier_ctx=32768, budget=int(14.4 * GIB), resident=int(4.9 * GIB))  # fmt: skip
+    assert p.coresident and p.checkpoint_bytes == int(2.5 * GIB)
 
 
-def test_a_16gb_mac_runs_gemma_alone_on_its_gpu_at_the_smallest_context():
-    # Not listed for the tier, but it can be chosen. With its checkpoints over the budget it
-    # gets the plan of a model that doesn't fit beside anything; it still fits on the GPU.
+def test_a_16gb_mac_runs_gemma_at_4k_with_q8_0():
+    # Not listed for the tier, but it can be chosen. At 4k with f16 it and its checkpoints
+    # are 0.07 GiB over the budget: q8_0, both smaller.
     p = _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.RECOMMENDED,
               tier_ctx=4096, budget=int(16 * GIB * 2 / 3), unified=True)  # fmt: skip
-    assert (p.ctx, p.kv_type, p.coresident, p.on_gpu) == (4096, "q8_0", False, True)
+    assert (p.ctx, p.kv_type, p.on_gpu) == (4096, "q8_0", True)
 
 
 def test_a_model_without_a_window_plans_as_on_a_card_on_a_mac():

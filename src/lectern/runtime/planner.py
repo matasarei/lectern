@@ -25,12 +25,13 @@ KV_BYTES_PER_ELEMENT = {"f16": 2.0, "q8_0": 34 / 32}  # q8_0: 32 values + a 2-by
 # (llama_kv_cache_iswa: n_swa * n_seq + n_ubatch cells, never more than the context).
 SLOTS = 4
 UBATCH = 512
-# Context checkpoints llama-server keeps per slot of a sliding-window model: its default, as
-# Lectern passes no --ctx-checkpoints (capping them cost a new chat its cached prompt,
-# docs/acceptance/gemma4-12b-chat.md). Each is a copy of one sequence's window cache, held in
-# RAM beside the model and outside what llama-server logs as loaded; the slot of a long chat
-# filled up to 22 of them. Those of a slot that goes idle move into --cache-ram.
-CTX_CHECKPOINTS = 32
+# Context checkpoints llama-server keeps per slot of a sliding-window model, passed to it as
+# --ctx-checkpoints (runtime/wiring.py), in place of its default 32. Each is a copy of one
+# sequence's window cache, held in RAM beside the model and outside what llama-server logs as
+# loaded: with the default, the slot of a 100-turn chat with Gemma 4 12B filled 31 of them
+# (9,920 MiB). With 8 a new chat still reuses the system prompt; with 4 it didn't always
+# (docs/acceptance/gemma4-12b-chat.md). Those of a slot that goes idle move into --cache-ram.
+CTX_CHECKPOINTS = 8
 # The header arrays read in full: a value for each layer.
 PER_LAYER = (".attention.head_count_kv", ".attention.sliding_window_pattern")
 CHAT_SPEED_FLOOR = 8.0  # tokens/s below which chat isn't usable
@@ -194,9 +195,9 @@ def plan(
     """Choose context and KV type. `budget` is what models may use in total, `resident` what the
     already-loaded models hold. On a GPU that shares system RAM, `spare` is the RAM models may
     have right now, the loaded ones' included: the smaller of the two is what fits. Where the
-    memory is the computer's own (`unified`), a sliding-window model's context checkpoints
-    must fit too, as they grow in the same RAM; on a video card they are in the PC's RAM, and
-    only the plan's checkpoint_bytes says so. Raises
+    memory is the computer's own (`unified`, or a GPU sharing system RAM: `spare` given), a
+    sliding-window model's context checkpoints must fit too, as they grow in the same RAM; on
+    a video card they are in the PC's RAM, and only the plan's checkpoint_bytes says so. Raises
     DoesNotFit when only a CPU spill is left and chat would fall below the speed floor, or when
     even the smallest context is over `spare`, since a spill stays in the same RAM."""
 
@@ -210,12 +211,13 @@ def plan(
     # model that has the GPU to itself. Otherwise the supervisor swaps.
     passes = [(resident, tries[:2]), (0, tries)] if resident > 0 else [(0, tries)]
     limit = budget if spare is None else min(budget, spare)
+    in_ram = unified or spare is not None  # where the checkpoints grow in the same memory
     for res, options in passes:
         free = limit - res
         for ctx, kv_type in options:
             est = weights + kv_bytes(shape, ctx, kv_type) + overhead
             checkpoints = checkpoints_bytes(shape, kv_type)
-            if est + (checkpoints if unified else 0) <= free:
+            if est + (checkpoints if in_ram else 0) <= free:
                 return FitPlan(ctx, kv_type, est, fit_target(res), res > 0, True, None, checkpoints)
 
     # Not even alone on the GPU: llama.cpp will spill layers to the CPU at the smallest context.

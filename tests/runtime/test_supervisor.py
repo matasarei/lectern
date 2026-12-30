@@ -1288,31 +1288,44 @@ def _chat_then(runtime: ModelRuntime, role: str) -> set[str]:
 
 
 def test_on_a_mac_a_sliding_window_models_checkpoints_are_held_from_its_load():
-    """A 32 GB Mac's budget: Gemma 4 12B and its 10 GiB of checkpoints, then a 4 GiB model,
+    """A 32 GB Mac's budget: Gemma 4 12B and its 2.5 GiB of checkpoints, then an 11 GiB model,
     which would fit beside what Gemma loads but not beside what a long chat grows to."""
-    sizes = {"main": 6.63, "image": 4}
+    sizes = {"main": 6.63, "big": 11}
     runtime, _ = _runtime(21.33, sizes, unified=True, shapes={"main": SLIDING})
-    assert _chat_then(runtime, "image") == {"image"}
+    assert _chat_then(runtime, "big") == {"big"}
     assert runtime.swaps == 1
     runtime, _ = _runtime(21.33, sizes, unified=True, shapes={"main": SLIDING})
     asyncio.run(_use(runtime, "main"))
     main = runtime._residents["main"]
-    assert main.plan.checkpoint_bytes == 32 * 320 * 1024**2
+    assert main.plan.checkpoint_bytes == 8 * 320 * 1024**2
     assert runtime.state()["used"] == main.plan.est_bytes + main.plan.checkpoint_bytes
 
 
-def test_on_a_mac_a_small_model_still_fits_beside_them():
-    sizes = {"main": 6.63, "ocr": 1.7}
+def test_on_a_mac_the_image_model_still_fits_beside_them():
+    sizes = {"main": 6.63, "image": 6.24}
     runtime, _ = _runtime(21.33, sizes, unified=True, shapes={"main": SLIDING})
-    assert _chat_then(runtime, "ocr") == {"main", "ocr"}
+    assert _chat_then(runtime, "image") == {"main", "image"}
 
 
 def test_on_a_video_card_the_checkpoints_arent_in_its_memory():
     # They are in the PC's RAM: the card's budget counts what loads, as before.
-    sizes = {"main": 6.63, "image": 4}
+    sizes = {"main": 6.63, "big": 5.6}
     runtime, _ = _runtime(14.4, sizes, shapes={"main": SLIDING})
-    assert _chat_then(runtime, "image") == {"main", "image"}
+    assert _chat_then(runtime, "big") == {"main", "big"}
     assert runtime.state()["used"] < 14.4 * GIB
+
+
+def test_on_a_gpu_sharing_the_ram_they_are_held_and_counted_once():
+    # An integrated GPU: the budget is a share of the RAM, and the checkpoints grow in it.
+    sizes = {"main": 6.63}
+    runner = FakeRunner()
+    free = FakeRam(18, runner, sizes)
+    runtime, _ = _runtime(16, sizes, runner, ram_available=free, shapes={"main": SLIDING})
+    asyncio.run(_use(runtime, "main"))
+    main = runtime._residents["main"]
+    assert runtime.state()["used"] == main.plan.est_bytes + main.plan.checkpoint_bytes
+    # Not yet taken, they are still in the free RAM: counted once in what can be spared.
+    assert runtime._spare_ram() == free() + main.plan.est_bytes - 2 * GIB
 
 
 def test_a_model_without_a_window_holds_nothing_more_on_a_mac():
