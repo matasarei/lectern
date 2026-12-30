@@ -64,12 +64,8 @@ def test_a_weekday_a_file_gave_is_not_found():
         # numbers the person gave, as written or in another notation
         ("Remind me: rent 250.00 UAH, due on the 10th.", "Rent: 250 UAH, due on the 10th."),
         ("Is 4 172,04 the total of my list?", "Yes, 4,172.04 is what you wrote."),
-        # dates, times and years
+        # dates and times the person gave
         ("Meeting at 15:00 on 3 May, sum it up", "The meeting is at 15:00 on 3 May."),
-        ("When was the treaty of 1648 signed?", "It was signed on 24 October 1648."),
-        ("What happened in 2001?", "In 2001, on September 11, ... and in 2002 ..."),
-        ("Коли була подія 1991 року?", "24 серпня 1991 року, і далі 2004 рік."),
-        ("Summarise 01.03.2027 to 2027-03-31", "From 01.03.2027 to 31.03.2027, 2027-03-31."),
         # list markers, names with numbers in them, ordinals, quoted code
         ("Plan my day, 3 things", "1. Work\n2. Gym\n3. Rest"),
         ("Compare 2 models", "Qwen3.5 and MP3, COVID-19 and x86."),
@@ -87,7 +83,6 @@ def test_given_numbers_dates_names_and_lists_are_not_found(asked, draft):
         ("When did the Second World War end?", "The war ended in 1945."),
         ("How tall is Mount Everest?", "Mount Everest is 8,849 m high."),
         ("What is the boiling point of water?", "Water boils at 100 °C at sea level."),
-        ("Who won the 2018 FIFA World Cup?", "France won it, 4-2 against Croatia."),
         ("Когда закончилась Вторая мировая война?", "2 сентября 1945 года, через 6 лет."),
         # plain talk
         ("Give me tips for sleeping well.", "Here are 3 tips: go to bed by 11, no coffee."),
@@ -175,7 +170,6 @@ def test_a_question_that_asks_for_no_number_isnt_explicit(asked):
         "What is the population standard deviation of 2, 4, 4, 4, 5, 5, 7, 9?",
         "Calculate the area of a 3 by 4 room.",
         "Work out 15 percent of 80.",
-        "Count the words in notes.md.",
         "Додай 12,40 і 7,15.",
         "Обчисли середнє з 2, 4 і 9.",
         "Скільки днів до 1 травня?",
@@ -187,3 +181,67 @@ def test_a_question_that_asks_for_no_number_isnt_explicit(asked):
 )
 def test_a_plain_request_to_compute_is_explicit(asked):
     assert asks_to_work_out(asked)
+
+
+@pytest.mark.parametrize(
+    ("asked", "draft"),
+    [
+        # a year or a date in the question is a number like any other: the reply's new numbers
+        # are found, and since the question asks for none, the model says if they were worked out
+        ("When was the treaty of 1648 signed?", "It was signed on 24 October 1648."),
+        ("What happened in 2001?", "In 2001, on September 11, ... and in 2002 ..."),
+        ("Коли була подія 1991 року?", "24 серпня 1991 року, і далі 2004 рік."),
+        ("Who won the 2018 FIFA World Cup?", "France won it, 4-2 against Croatia."),
+        ("Give me 3-5 ideas for a cheap dinner", "1. Pasta, about 2 EUR a plate"),
+        ("Що таке ISO 9001-2015?", "Стандарт, перша версія 1987 року."),
+    ],
+)
+def test_a_question_with_a_year_a_date_or_a_range_leaves_it_to_the_model(asked, draft):
+    assert _found(draft, asked) and not asks_to_work_out(asked)
+
+
+@pytest.mark.parametrize(
+    ("asked", "draft", "found"),
+    [
+        # amounts from 1000 to 2199 and dates in the question are numbers to work from
+        ("Rent 1200, utilities 1500: what do I pay?", "You pay 2600.", ["2600"]),
+        ("Add 1200 and 1500", "That is 2600.", ["2600"]),
+        (
+            "Born 17 September 1988. What will my age be on 3 March 2027?",
+            "You will be 39.",
+            ["39"],
+        ),  # fmt: skip
+        ("You pay what for 3 nights?", "You pay EUR1050.", ["1050"]),  # a currency's code
+    ],
+)
+def test_amounts_and_dates_in_the_question_are_numbers_to_work_from(asked, draft, found):
+    assert _found(draft, asked) == found
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Можеш порахувати слова в notes.md, їх 3?",
+        "Можешь посчитать, сколько слов в 2 файлах?",
+        "Можете обчислити 15 відсотків від 80?",
+        "Could you calculate 12 by 7?",
+        "What is 120 - 75?",
+        "Born 17 September 1988. How old will I be on 3 March 2027?",
+    ],
+)
+def test_infinitives_and_dates_make_a_request_explicit(asked):
+    assert asks_to_work_out(asked)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "How long should I boil an egg?",  # an asking word, nothing to work from
+        "Count the words in notes.md.",
+        "Give me 3-5 ideas for a cheap dinner",  # a range, not a minus
+        "Що таке ISO 9001-2015?",
+        "Is it open 24/7?",
+    ],
+)
+def test_an_asking_word_or_a_range_alone_leaves_a_way_out(asked):
+    assert not asks_to_work_out(asked)

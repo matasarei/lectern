@@ -107,26 +107,30 @@ its answer held to their JSON schema (`CALC_ARGUMENTS`; llama-server doesn't enf
 `tool_choice`, but it does hold a reply to a schema). The call and its result go into the
 transcript as the model's own would, and the model answers from the output. Once a turn.
 
-What counts as worked out: a number that no message of the person's, no tool result but a
-failed calculation's, no pin, summary or attached file gave, nor today's date; and a weekday
-nobody named. A list's markers, quoted code and names (MP3, Qwen3.5) don't count; a year, a
-date, a time or a size does ("1461 days", "by 1200", "14:05", "5120MB" may each be a result).
-Only when the question has something to work out from: a number that isn't a date or a year,
-or a word asking for one ("how many", "total", "what time", "скільки", "сколько"). So "When did
-the war end?", "How tall is Everest?", "Who won the 2018 World Cup?" ("4-2 in the final") and
-"Summarise memo.md" (its "Thursday") start nothing, and neither does plain talk.
+What counts as worked out, in one rule (`numbers.worked_out`, `numbers.asks_to_work_out`):
 
-Whether such a number was worked out, the question decides when it asks for one: a whole word
-asking for a number ("how many", "total", "add these", "standard deviation", "обчисли",
-"сложи"), arithmetic or a percentage (`numbers.asks_to_work_out`). Then the calculation always
-runs, with code.write's three fixes. For any other question the model decides: the
-schema-held request (`CALC_OR_NOTHING`) also lets it say there is nothing to calculate
-(`"calculate": false`), and the held reply is shown as it was. On the 9B, "What is ISO 9001?"
-and "Which of my 3 startup ideas is easiest?" had a script written though its own arguments
-said there was nothing to compute (+8 s, +113 s). If it says there is something, the script
-gets one fix (`QUICK_FIXES`), and if that fails the turn ends with the message below: no
-second start, no guess. If it can't write the arguments at all, the reply stands with a line
-added: "(Lectern couldn't check these numbers with a calculation.)"
+1. The check opens when the question has a number (a year or a date too; not a name such as
+   MP3, a list's marker or quoted code) or a word asking for one ("how many", "total",
+   "порахувати", "посчитать"), and the held reply has a number nobody gave: no message of the
+   person's, no tool result but a failed calculation's, no pin, summary or attached file, nor
+   today's date. A weekday nobody named counts too; so does an amount after its currency's code
+   (EUR1050).
+2. There is no way out when the question has both an asking word or arithmetic ("47 * 43",
+   "120 - 75", "15%") and a number to work from: the calculation always runs, with code.write's
+   three fixes. A hyphen or slash between numbers without spaces is a range or a code ("3-5
+   ideas", "ISO 9001-2015", "24/7"), not a minus.
+3. In every other case the schema-held request (`CALC_OR_NOTHING`) lets the model say there is
+   nothing to calculate (`"calculate": false`), and the held reply is shown as it was. So "Who
+   won the 2018 World Cup?" may cost one short model call, but no script; "How tall is Everest?"
+   and "Summarise memo.md" start nothing. If the model says there is something, the script
+   gets one fix (`QUICK_FIXES`), and if that fails the turn ends with the message below: no
+   second start, no guess. If it can't write the arguments at all, the reply stands with a line
+   added: "(Lectern couldn't check these numbers with a calculation.)"
+
+A missed or extra asking word thus costs a short call, not a guess; the lists aren't meant to
+grow. On the 9B, before the way out, "What is ISO 9001?" and "Which of my 3 startup ideas is
+easiest?" had scripts written though its own arguments said there was nothing to compute
+(+8 s, +113 s).
 
 When a calculation fails (`code.write` or `code.run` gave an error, its script exited with an
 error, timed out or printed nothing, or the person stopped it: `ToolResult.failed`; or, for a
@@ -137,6 +141,16 @@ not giving a number that wasn't computed." (in English, as the chat's other mess
 Lectern are). A reply that only shows the formula stands. Measurements:
 [`acceptance/lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md); the check
 it replaced, which asked the model once: [`acceptance/m1b.md`](acceptance/m1b.md).
+
+Known limits of the rule:
+
+- A general-knowledge question in asking words with a number in it ("How many moons did
+  Jupiter have in 2020?") gets a calculation with no way out.
+- An asking word not in the lists, or a request with no number in it ("Can you count the words
+  here?"), gets the way out: the model decides, at the cost of a short call.
+- A number glued to a word the reply wrote (8GB, 4B, 1st) counts like any other.
+- "I couldn't calculate this…" and the added line are in English, as Lectern's other chat
+  messages are.
 
 The same goes for what a tool writes into the person's files. `artifact.write`, `pdf.edit` and
 `pdf.fill` declare what a call writes (`AgentTool.writes`). Before such a call runs, while the

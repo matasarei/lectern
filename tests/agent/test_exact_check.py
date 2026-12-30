@@ -266,6 +266,49 @@ def test_results_the_year_and_date_patterns_hid_are_computed(store):
         assert "calculate" in _schema(handle.requests[1])["properties"]  # the way out offered
 
 
+def test_amounts_dates_and_infinitives_in_the_question_are_computed(store):
+    """1000 to 2199 in a question was dropped as a year, its dates too, and "порахувати" was
+    no asking word: each showed its guess."""
+    for question, guess, answer, explicit in [
+        ("Rent 1200, utilities 1500: what do I pay?", "You pay 2600.", "You pay 2700.", False),
+        ("Add 1200 and 1500", "That is 2600.", "That is 2700.", False),
+        ("Born 17 September 1988. What will my age be on 3 March 2027?", "You will be 39.",
+         "You will be 38.", False),
+        ("Можеш порахувати слова: раз два три чотири?", "Там 5 слів.", "Там 4 слова.", False),
+        ("Можешь посчитать произведение 17 и 23?", "Это 381.", "Это 391.", True),
+    ]:  # fmt: skip
+        manager, project, handle = _manager(store, [
+            text_reply(guess), arguments(question, calculate=True), text_reply(answer),
+        ])  # fmt: skip
+
+        status, seen = _run(manager, project, question)
+
+        assert status == "done" and RAN == ["code.write"], question
+        assert _shown(seen) == answer and guess not in str(seen), question
+        way_out = "calculate" in _schema(handle.requests[1])["properties"]
+        assert way_out is not explicit, question
+
+
+def test_a_range_or_an_asking_word_alone_leaves_the_model_a_way_out(store):
+    """A hyphen between numbers is a range, and "how long" with no number has nothing to work
+    from: the model says there is nothing to calculate, and its right answer stands."""
+    for question, draft in [
+        ("Give me 3-5 ideas for a cheap dinner", "1. Pasta, about 2 EUR a plate\n2. Soup"),
+        ("Що таке ISO 9001-2015? Коротко.", "Стандарт якості, вперше 1987 року."),
+        ("How long should I boil an egg?", "About 9 minutes for a hard-boiled egg."),
+        ("Who won the 2018 World Cup?", "France won it, 4-2 against Croatia."),
+    ]:
+        manager, project, handle = _manager(store, [
+            text_reply(draft), arguments("Nothing to compute.", calculate=False),
+        ])  # fmt: skip
+
+        status, seen = _run(manager, project, question)
+
+        assert status == "done" and RAN == [] and len(handle.requests) == 2, question
+        assert "calculate" in _schema(handle.requests[1])["properties"], question
+        assert _shown(seen) == draft, question
+
+
 def test_country_and_mean_are_not_requests_to_compute(store):
     for question, draft in [
         ("Which country hosted the 2008 Olympics?", "China, in Beijing, in 2008."),

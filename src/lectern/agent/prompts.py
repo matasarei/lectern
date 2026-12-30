@@ -75,8 +75,8 @@ compute (what, not how), with my numbers, dates, words and file names copied exa
 wrote them; "inputs", the project files it reads, if any. Work nothing out yourself. Answer \
 with the JSON only."""
 
-# CALC_ARGUMENTS when the question itself doesn't ask for a number (no "how many", no
-# arithmetic, no percentage): the 9B's arguments for "What is ISO 9001?" said there was
+# CALC_ARGUMENTS when the question doesn't ask for a number from its own (an asking word or
+# arithmetic, and a number to work from: numbers.asks_to_work_out): the 9B's arguments for "What is ISO 9001?" said there was
 # nothing to compute, and a script was written all the same. Here the model may say so
 # instead, and the reply it wrote stands (lectern.agent.loop). A question that asks for a
 # number gets no such way out.
