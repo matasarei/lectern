@@ -110,6 +110,9 @@ class TurnRun:
     # Why the turn's task is cancelled, set before it is: the person's Stop ("stopped"), or
     # Lectern shutting down ("shutdown"). A card it cuts off is kept with this.
     stop_reason: str = "stopped"
+    # Tokens the model wrote for arguments Lectern asked for (`_write_arguments`): the turn's
+    # count includes them.
+    argument_tokens: int = 0
 
 
 class TurnFailed(Exception):
@@ -546,7 +549,8 @@ async def _run_stoppable(
         if task.cancelled() and not (current is not None and current.cancelling()):
             return ToolResult(
                 f"The person stopped {tool.name} before it finished: nothing was made. Don't "
-                "run it again unless they ask."
+                "run it again unless they ask.",
+                failed=True,
             )
         raise
     finally:
@@ -688,24 +692,32 @@ async def run_turn(run: TurnRun) -> str:
             first_token = first_token or reply.first_token_at
             tokens += reply.tokens
             tps = reply.tps or tps
-            if may_check and not reply.calls and _worked_out(run, history, reply.content):
+            if may_check and not reply.calls and _worked_out(run, history, reply.content, calc):
                 # A number from memory: Lectern computes it, and the draft is never shown
                 calc.started = True
                 explicit = asks_to_work_out(_asked(history))
-                if calls_left >= 2:  # writing the arguments, then the answer from the output
+                if calls_left < 2:  # writing the arguments, then the answer from the output
+                    calc.failed = True
+                else:
                     calls_left -= 1
-                    result = await _calculate(run, history, failures, failed, explicit=explicit)
+                    try:
+                        result = await _calculate(run, history, failures, failed, explicit)
+                    except TurnFailed:  # no arguments, so no call
+                        if explicit:
+                            calc.failed = True
+                            continue  # the next reply is held, and gives no guess
+                        # Asked for no number: the draft stands, saying it wasn't calculated
+                        reply = Reply(content=f"{reply.content}\n\n{NOT_CALCULATED}", calls=[])
+                        result = None
                     if result is not None:
-                        calc.failed = _failed_calculation("code.write", result.text)
+                        calc.fail(result)
                         if explicit or not calc.failed:
                             continue
                         # Asked for no number, and the model said there was one to work out:
                         # failed, it gets no more script runs, and no guess goes out
                         reply = Reply(content=CALC_FAILED, calls=[])
                     # None: nothing to calculate, the model said; the draft stands as it is
-                else:
-                    calc.failed = True
-            if calc.failed and not reply.calls and _worked_out(run, history, reply.content):
+            if calc.failed and not reply.calls and _worked_out(run, history, reply.content, calc):
                 # The calculation failed: what the reply states instead would be a guess
                 reply = Reply(content=CALC_FAILED, calls=[])
             if held and not held.guarded and not reply.calls and calls_left:
@@ -757,7 +769,7 @@ async def run_turn(run: TurnRun) -> str:
                     raise
                 await _record(run, call, result)
                 if call["function"]["name"] in _CALCULATIONS:  # the model's own calculation
-                    calc.failed = _failed_calculation(call["function"]["name"], result.text)
+                    calc.fail(result)
                 if result.answer:
                     answers.append(result.answer)
             if answers:  # a tool gave the answer itself: it is the reply, as it stands
@@ -807,7 +819,7 @@ async def _finish(
             "type": "done",
             "ttft": round(first_token - started, 3) if first_token else None,
             "tps": round(tps, 1) if tps else None,
-            "tokens": tokens,
+            "tokens": tokens + run.argument_tokens,
         }
     )
     try:
@@ -921,6 +933,8 @@ async def _write_arguments(
         async with _room(run, lease, tokens + FORCED_ARGUMENTS_TOKENS):
             response = await lease.client.post("/v1/chat/completions", json=body)
         response.raise_for_status()
+    usage = response.json().get("usage") or {}
+    run.argument_tokens += int(usage.get("completion_tokens") or 0)
     try:
         written = json.loads(response.json()["choices"][0]["message"]["content"])
     except (KeyError, IndexError, TypeError, ValueError):
@@ -1034,38 +1048,39 @@ CALC_FAILED = (
 )
 
 
-def _failed_calculation(tool: str, text: str) -> bool:
-    """Whether a code.write or code.run result is a calculation that didn't happen: an error
-    (no script, a script that couldn't be written, a sandbox that failed), or the person
-    stopping it (`_run_stoppable`)."""
-    return tool.replace("_", ".") in ("code.write", "code.run") and (
-        text.startswith("Error:") or text.startswith("The person stopped")
-    )
+# Added to a held reply whose numbers were to be computed, when the model couldn't write the
+# arguments for it, though the question asked for no number: the reply stands, and says so.
+NOT_CALCULATED = "(Lectern couldn't check these numbers with a calculation.)"
 
 
 @dataclass
 class _Calc:
-    """The turn's calculation: whether Lectern has started one, and whether the latest one,
-    Lectern's or the model's, failed."""
+    """The turn's calculation: whether Lectern has started one, whether the latest one,
+    Lectern's or the model's, failed, and the results of those that failed (their numbers
+    aren't given: they are a test run's)."""
 
     started: bool = False
     failed: bool = False
+    failed_results: set[str] = field(default_factory=set)
+
+    def fail(self, result: ToolResult) -> None:
+        """Note a code.write or code.run result: a calculation that didn't happen is an error
+        (no script, one that couldn't be written, a sandbox that failed), a run that exited
+        with an error, timed out or printed nothing, or one the person stopped."""
+        self.failed = result.failed or result.text.startswith("Error:")
+        if self.failed:
+            self.failed_results.add(result.text)
 
 
-def _worked_out(run: TurnRun, history: History, draft: str) -> list[str]:
+def _worked_out(run: TurnRun, history: History, draft: str, calc: _Calc) -> list[str]:
     """What in a reply looks worked out (`numbers.worked_out`) that no message of the person's,
-    no tool result that worked, no pin, summary or attached file gave, nor today's date. A
-    failed calculation's error doesn't count as given: its numbers are a test run's."""
+    no tool result but a failed calculation's, no pin, summary or attached file gave, nor
+    today's date."""
     texts = [
         str(message.get("content") or "")
         for message in history.messages
         if message["role"] == "user"
-        or (
-            message["role"] == "tool"
-            and not _failed_calculation(
-                str(message.get("name") or ""), str(message.get("content") or "")
-            )
-        )
+        or (message["role"] == "tool" and message.get("content") not in calc.failed_results)
     ]
     texts += [pin.text for pin in history.state.pinned]
     texts += [history.state.summary, *(attached.text for attached in history.attachments)]
@@ -1085,28 +1100,24 @@ async def _calculate(
     history: History,
     failures: dict[str, int],
     failed: dict[tuple[str, str], str],
-    *,
-    explicit: bool = True,
+    explicit: bool,
 ) -> ToolResult | None:
     """code.write for the person's question, started by Lectern: the model writes only its
     arguments, held to their JSON schema (llama-server doesn't enforce `tool_choice`), and the
     call and its result go into the transcript as the model's would. When the question itself
     asked for no number (`explicit` false), the schema lets the model say there is nothing to
     calculate instead: then nothing runs, and None is returned. Otherwise there is no way
-    out."""
+    out. TurnFailed: the model didn't write the arguments."""
     tool = run.registry.get(_CODE_WRITE)
     if tool is None:
         return ToolResult("Error: there is no script sandbox to compute this with.")
     log.info("A reply stated a number no tool gave: Lectern computes it (project %s, chat %s)",
              run.project.id, run.session_id)  # fmt: skip
     choice = None if explicit else {"calculate": {"type": "boolean"}}
-    try:
-        arguments = await _write_arguments(
-            run, history, tool, CALC_ARGUMENTS if explicit else CALC_OR_NOTHING,
-            ["name", "brief"], optional=("inputs",), choice=choice,
-        )  # fmt: skip
-    except TurnFailed as exc:  # no arguments, so no call: the turn goes on without one
-        return ToolResult(f"Error: {exc}")
+    arguments = await _write_arguments(
+        run, history, tool, CALC_ARGUMENTS if explicit else CALC_OR_NOTHING,
+        ["name", "brief"], optional=("inputs",), choice=choice,
+    )  # fmt: skip
     if not explicit and arguments.pop("calculate", True) is False:
         log.info("Nothing to calculate, the model said (project %s, chat %s)",
                  run.project.id, run.session_id)  # fmt: skip

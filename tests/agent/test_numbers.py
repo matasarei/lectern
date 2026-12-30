@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from lectern.agent.numbers import numbers_in, worked_out
+from lectern.agent.numbers import asks_to_work_out, numbers_in, worked_out
 
 
 def _found(draft: str, asked: str, said: str = "") -> list[str]:
@@ -72,7 +72,7 @@ def test_a_weekday_a_file_gave_is_not_found():
         ("Summarise 01.03.2027 to 2027-03-31", "From 01.03.2027 to 31.03.2027, 2027-03-31."),
         # list markers, names with numbers in them, ordinals, quoted code
         ("Plan my day, 3 things", "1. Work\n2. Gym\n3. Rest"),
-        ("Compare 2 models", "Qwen3.5 and the 4B, MP3, COVID-19, the 21st century."),
+        ("Compare 2 models", "Qwen3.5 and MP3, COVID-19 and x86."),
         ("What does `x = 2 + 2` print, 1 word?", "Nothing: `print(x)` would show `4`."),
     ],
 )
@@ -126,16 +126,64 @@ def test_a_result_that_looks_like_a_year_a_date_or_a_size_is_found(asked, draft,
 
 
 @pytest.mark.parametrize(
-    ("asked", "draft"),
+    ("asked", "draft", "found"),
     [
-        # a question with nothing to work out keeps years and dates as years and dates
-        ("In 3 bullet points: why is Python 3 popular?", "Python 3 came out in 2008 (3.0)."),
-        ("In 3 bullet points: why is Python 3 popular?", "Python 3 (2008) is popular."),
-        ("In 2 sentences: what was the Peace of Westphalia?", "Signed 24 October 1648."),
-        ("Що таке стандарт ISO 9001? Коротко.", "ISO 9001 — стандарт 1987 року."),
-        ("В 2 словах: Вторая мировая?", "Война 1939–1945 годов."),
-        ("A birthday message for my sister, 30 on 12 June.", "Happy 30th, 12 June!"),
+        # once the question has a number, a year, a date, a time or a word-glued number in the
+        # reply counts like any other: whether it was worked out is the model's to say
+        ("In 3 bullet points: why is Python 3 popular?", "It came out in 2008.", ["2008"]),
+        ("In 2 sentences: the Peace of Westphalia?", "Signed 24 October 1648.", ["24", "1648"]),
+        ("Що таке ISO 9001? Коротко.", "Стандарт 1987 року.", ["1987"]),
+        ("В 2 словах: Вторая мировая?", "Война 1939–1945 годов.", ["1939", "1945"]),
+        ("Compare 2 models", "The 4B is from the 21st century.", ["4", "21"]),
+        # with no word asking for a number, results the old year and date patterns hid
+        ("Hotel 3 nights at 350 EUR. What do I pay?", "You pay a total of 1050 EUR.", ["1050"]),
+        ("I have 300 EUR and save 75 a month. When can I buy it?", "By 1200 EUR.", ["1200"]),
+        ("Відкладаю 300 грн щомісяця. Коли назбираю?", "До 1500 грн за 5 місяців.", ["1500", "5"]),
+        ("Ціна 300 грн за 4 штуки. Що в мене вийде?", "По 1200 грн.", ["1200"]),
+        ("Маю 3 рахунки по 367 грн. Що з них вийде?", "Разом з 1100 грн.", ["1100"]),
+        (
+            "I leave at 9:15 and the trip takes 5 h 50 min. When do I arrive?",
+            "At 14:05.",
+            ["14"],
+        ),  # fmt: skip
     ],
 )
-def test_years_and_dates_by_their_context_are_not_found(asked, draft):
-    assert _found(draft, asked) == []
+def test_once_there_is_something_to_work_out_from_every_number_counts(asked, draft, found):
+    assert _found(draft, asked) == found
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Which country hosted the 2008 Olympics?",
+        "What does MP3 mean?",
+        "Хто виграв чемпіонат світу 2018 року?",
+        "Кто победил на чемпионате мира 2018 года?",
+        "In 3 bullet points: why is Python 3 popular?",
+        "Що таке ISO 9001? Коротко.",
+        "Hotel 3 nights at 350 EUR. What do I pay?",
+    ],
+)
+def test_a_question_that_asks_for_no_number_isnt_explicit(asked):
+    assert not asks_to_work_out(asked)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Add these: 12.40, 7.15, 3.99",
+        "What is the population standard deviation of 2, 4, 4, 4, 5, 5, 7, 9?",
+        "Calculate the area of a 3 by 4 room.",
+        "Work out 15 percent of 80.",
+        "Count the words in notes.md.",
+        "Додай 12,40 і 7,15.",
+        "Обчисли середнє з 2, 4 і 9.",
+        "Скільки днів до 1 травня?",
+        "Сложи 12,40 и 7,15.",
+        "Вычисли среднее 2, 4 и 9.",
+        "Сколько будет 2 340 минус 297?",
+        "What is 47 * 43?",
+    ],
+)
+def test_a_plain_request_to_compute_is_explicit(asked):
+    assert asks_to_work_out(asked)

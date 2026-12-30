@@ -69,10 +69,17 @@ admin can switch on Web search in Models & memory.
 # schema, from this request. A prompt never guarantees a tool call: with the rule above and a
 # check that asked once, the 9B still answered 16 of 90 calc prompts with no tool at all
 # (docs/acceptance/lectern-runs-calculations.md). Never stored.
-# The same when the question itself doesn't ask for a number (no "how many", no arithmetic,
-# no percentage): the 9B's arguments for "What is ISO 9001?" said there was nothing to compute,
-# and a script was written all the same. Here the model may say so instead, and the reply it
-# wrote stands (lectern.agent.loop). A question that asks for a number gets no such way out.
+CALC_ARGUMENTS = """Lectern computes exact results with a script. Write the arguments for \
+code_write for what I just asked: "name", a short file name; "brief", what the script must \
+compute (what, not how), with my numbers, dates, words and file names copied exactly as I \
+wrote them; "inputs", the project files it reads, if any. Work nothing out yourself. Answer \
+with the JSON only."""
+
+# CALC_ARGUMENTS when the question itself doesn't ask for a number (no "how many", no
+# arithmetic, no percentage): the 9B's arguments for "What is ISO 9001?" said there was
+# nothing to compute, and a script was written all the same. Here the model may say so
+# instead, and the reply it wrote stands (lectern.agent.loop). A question that asks for a
+# number gets no such way out.
 CALC_OR_NOTHING = """Lectern computes exact results with a script. Does what I just asked need \
 a number worked out from numbers, dates or files (a sum, a total, a difference, a date, a \
 count)? If it does, set "calculate" to true and write the arguments for code_write: "name", a \
@@ -80,12 +87,6 @@ short file name; "brief", what the script must compute (what, not how), with my 
 dates, words and file names copied exactly as I wrote them; "inputs", the project files it \
 reads, if any. If it only asks for facts, advice, a text or a translation, set "calculate" to \
 false. Answer with the JSON only."""
-
-CALC_ARGUMENTS = """Lectern computes exact results with a script. Write the arguments for \
-code_write for what I just asked: "name", a short file name; "brief", what the script must \
-compute (what, not how), with my numbers, dates, words and file names copied exactly as I \
-wrote them; "inputs", the project files it reads, if any. Work nothing out yourself. Answer \
-with the JSON only."""
 
 
 # Asked once by the loop, never stored, before running a call that would write into the

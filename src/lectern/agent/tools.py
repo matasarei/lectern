@@ -90,6 +90,9 @@ class ToolResult:
     # no further model call (a translation: the chat model would only copy it, after loading
     # again on a small GPU, and might reword it).
     answer: str | None = None
+    # The tool ran and its work didn't come about: a script that exited with an error, timed
+    # out or printed nothing (code.run, code.write), or a call the person stopped.
+    failed: bool = False
 
 
 @dataclass(frozen=True)

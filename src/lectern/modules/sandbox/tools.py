@@ -256,7 +256,8 @@ def describe_run(
     refs = [{"kind": "artifact", "id": script.id, "name": script.path, "ref": None}] + [
         {"kind": "artifact", "id": o.id, "name": o.path, "ref": None} for o in outputs
     ]
-    return ToolResult(text, refs=refs, cursor=next_cursor)
+    failed = run.timed_out or run.exit_code != 0 or not ((run.stdout or "").strip() or outputs)
+    return ToolResult(text, refs=refs, cursor=next_cursor, failed=bool(failed))
 
 
 # --- code.run --------------------------------------------------------------------------------
@@ -391,8 +392,8 @@ class WriteParams(BaseModel):
         max_length=4000,
         description=(
             "What the script must compute, with the person's numbers, dates and file names "
-            'copied as they wrote them, in words when they wrote words ("from one to two '
-            'hundred"). Work nothing out here: the script does.'
+            'copied as they wrote them, in words when they wrote words ("a dozen"). Work '
+            "nothing out here: the script does."
         ),
     )
     inputs: list[str] = Field(
@@ -711,9 +712,10 @@ def _save_script(
         f"Wrote {script.path} ({lines} lines) with {model_id}, and ran it. Answer from its "
         f"output.\n{ran.text}"
     )
-    if ran.cursor is not None:
+    if ran.cursor is not None:  # code.write takes no cursor: page's own line would mislead
+        text = text.replace(f'call again with cursor="{ran.cursor}"', "the rest below")
         text += f'\nFor the rest of the output: code_run with name="{stem}", cursor="{ran.cursor}".'
-    return ToolResult(text, refs=ran.refs)
+    return ToolResult(text, refs=ran.refs, failed=ran.failed)
 
 
 def _input_path(session, item: Input) -> str:  # noqa: ANN001

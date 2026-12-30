@@ -244,14 +244,80 @@ def test_an_explicit_calculation_keeps_code_writes_own_fixes(store):
     assert FIXES == [None]
 
 
-def test_a_fact_from_general_knowledge_is_shown_as_it_is(store):
-    question = "In 2 sentences: what was the Peace of Westphalia?"
-    draft = "It ended the Thirty Years' War, signed on 24 October 1648."
-    manager, project, handle = _manager(store, [text_reply("It ended ", draft[9:])])
+def test_results_the_year_and_date_patterns_hid_are_computed(store):
+    """With no word asking for a number, "a total of 1050 EUR", "by 1200" and "14:05" were
+    shown unchecked; now they count, and the model, asked, says there is something to
+    calculate."""
+    for question, guess, answer in [
+        ("Hotel 3 nights at 360 EUR. What do I pay?", "You pay a total of 1050 EUR.", "1080 EUR."),
+        ("I have 300 EUR and save 75 a month. When do I have 1200?", "By 1200: 13 months.",
+         "In 12 months."),
+        ("I leave at 9:15 and the trip takes 5 h 50 min. When do I arrive?", "At 14:05.",
+         "At 15:05."),
+    ]:  # fmt: skip
+        manager, project, handle = _manager(store, [
+            text_reply(guess), arguments(question, calculate=True), text_reply(answer),
+        ])  # fmt: skip
+
+        status, seen = _run(manager, project, question)
+
+        assert status == "done" and RAN == ["code.write"], question
+        assert _shown(seen) == answer and guess not in str(seen)
+        assert "calculate" in _schema(handle.requests[1])["properties"]  # the way out offered
+
+
+def test_country_and_mean_are_not_requests_to_compute(store):
+    for question, draft in [
+        ("Which country hosted the 2008 Olympics?", "China, in Beijing, in 2008."),
+        ("What does MP3 mean?", "MPEG-1 Audio Layer III, from 1993."),
+    ]:
+        manager, project, handle = _manager(store, [text_reply(draft)])
+
+        status, seen = _run(manager, project, question)
+
+        assert status == "done" and len(handle.requests) == 1 and RAN == [], question
+        assert _shown(seen) == draft
+
+
+def test_unwritable_arguments_for_a_question_asking_for_no_number_keep_the_reply(store):
+    """The model couldn't write the arguments: an answer about ISO 9001 isn't a guessed sum, so
+    it stands, with a line that its numbers weren't calculated."""
+    question = "Що таке ISO 9001? Коротко."
+    draft = "Міжнародний стандарт якості, вперше 1987 року."
+    not_json = json.dumps({"choices": [{"message": {"content": "Sure!"}}]}).encode()
+    manager, project, handle = _manager(store, [text_reply(draft), not_json])
 
     status, seen = _run(manager, project, question)
 
-    assert status == "done" and len(handle.requests) == 1 and RAN == []
+    assert status == "done" and RAN == [] and len(handle.requests) == 2
+    assert _shown(seen) == f"{draft}\n\n{loop.NOT_CALCULATED}"
+
+
+def test_the_arguments_call_counts_in_the_turns_tokens(store):
+    written = json.loads(arguments("Add 1284.50, 377.25, 99.99 and 2410.30."))
+    written["usage"] = {"completion_tokens": 40}
+    manager, project, handle = _manager(store, [
+        text_reply("That's 4172.03."), json.dumps(written).encode(), text_reply("4172.04"),
+    ])  # fmt: skip
+
+    status, seen = _run(manager, project, SUM)
+
+    done = next(e for e in seen if e["type"] == "done")
+    assert status == "done" and done["tokens"] >= 40
+
+
+def test_a_fact_from_general_knowledge_is_shown_as_it_is(store):
+    """A year in it counts like any number (the question has a number, 2), and the question
+    asks for none: the model says there is nothing to calculate, and the reply stands."""
+    question = "In 2 sentences: what was the Peace of Westphalia?"
+    draft = "It ended the Thirty Years' War, signed on 24 October 1648."
+    manager, project, handle = _manager(store, [
+        text_reply("It ended ", draft[9:]), arguments("Nothing to compute.", calculate=False),
+    ])  # fmt: skip
+
+    status, seen = _run(manager, project, question)
+
+    assert status == "done" and len(handle.requests) == 2 and RAN == []
     assert [e["text"] for e in seen if e["type"] == "delta"] == [draft]  # held, then at once
     assert transcript(store, project) == [("user", question, None), ("assistant", draft, None)]
 
@@ -347,7 +413,18 @@ def test_a_result_that_looks_like_a_year_is_computed_not_shown(store):
 def _stopped(ctx: ToolContext, params: _Brief) -> ToolResult:  # noqa: ARG001
     RAN.append("code.write")
     # What the loop gives a tool the person stopped (loop._run_stoppable)
-    return ToolResult("The person stopped code.write before it finished: nothing was made.")
+    return ToolResult(
+        "The person stopped code.write before it finished: nothing was made.", failed=True
+    )
+
+
+def _crashed(ctx: ToolContext, params: _Brief) -> ToolResult:  # noqa: ARG001
+    RAN.append("code.run")
+    # What code.run gives for a script that exited with an error (sandbox describe_run)
+    return ToolResult(
+        "Ran scripts/sum.py (exit 1, 0.2 s).\nOutput:\n(no output)\nErrors:\nZeroDivisionError",
+        failed=True,
+    )
 
 
 def test_a_failed_run_or_a_stopped_write_gives_no_guessed_number_either(store):
@@ -355,7 +432,9 @@ def test_a_failed_run_or_a_stopped_write_gives_no_guessed_number_either(store):
                          params=_Brief, run=_stopped), CODE[1]]  # fmt: skip
     missing = [CODE[0], AgentTool(name="code.run", description="Run the script.", params=_Brief,
                                   run=_fails)]  # fmt: skip
-    for tools, tool in [(stopped, "code_write"), (missing, "code_run")]:
+    crashed = [CODE[0], AgentTool(name="code.run", description="Run the script.", params=_Brief,
+                                  run=_crashed)]  # fmt: skip
+    for tools, tool in [(stopped, "code_write"), (missing, "code_run"), (crashed, "code_run")]:
         manager, project, handle = _manager(store, [
             tool_reply(tool, {"name": "sum", "brief": "Add the four amounts."}),
             text_reply("The sum is 4172.03."),
@@ -367,11 +446,14 @@ def test_a_failed_run_or_a_stopped_write_gives_no_guessed_number_either(store):
         assert "4172.03" not in str(seen)
 
 
-def test_the_stopped_tools_result_is_what_counts_as_a_failed_calculation():
-    assert loop._failed_calculation("code_write", "The person stopped code.write before …")
-    assert loop._failed_calculation("code.run", "Error: No script 'sum' in scripts/.")
-    assert not loop._failed_calculation("code.run", "Ran scripts/sum.py (exit 0, 0.1 s).")
-    assert not loop._failed_calculation("document.read", "Error: no such file")
+def test_a_calculation_fails_by_its_result_not_its_wording():
+    calc = loop._Calc()
+    calc.fail(ToolResult("Ran scripts/sum.py (exit 1, 0.1 s).\nOutput:\n4172.03", failed=True))
+    assert calc.failed
+    calc.fail(ToolResult("Error: No script 'sum' in scripts/."))
+    assert calc.failed
+    calc.fail(ToolResult("Ran scripts/sum.py (exit 0, 0.1 s).\nOutput:\n4172.04"))
+    assert not calc.failed and len(calc.failed_results) == 2
 
 
 def test_the_models_own_failed_calculation_gives_no_guessed_number_either(store):
@@ -600,13 +682,14 @@ def test_a_long_reply_with_nothing_to_compute_is_shown_whole(store):
     """An essay about the 1920s isn't a sum: held like any other reply that might be one,
     it appears at once, whole."""
     essay = "In 1925 " + "a" * 1000 + "b" * 1000 + "c" * 10
-    manager, project, handle = _manager(
-        store, [text_reply(essay[:1000], essay[1000:2000], essay[2000:])]
-    )
+    manager, project, handle = _manager(store, [
+        text_reply(essay[:1000], essay[1000:2000], essay[2000:]),
+        arguments("Nothing to compute.", calculate=False),
+    ])  # fmt: skip
 
     status, seen = _run(manager, project, "Write 3 paragraphs about the 1920s.")
 
-    assert status == "done" and len(handle.requests) == 1
+    assert status == "done" and len(handle.requests) == 2 and RAN == []
     assert [e["text"] for e in seen if e["type"] == "delta"] == [essay]
     assert transcript(store, project)[-1] == ("assistant", essay, None)
 
@@ -617,8 +700,10 @@ def test_a_held_replys_time_to_first_token_is_when_it_was_shown(store, monkeypat
 
     def ttft(sandbox: bool) -> float:  # noqa: FBT001
         _ticking_clock(monkeypatch)
-        manager, project, _ = _manager(store, [text_reply("It was signed in 1648.")],
-                                       sandbox=sandbox)  # fmt: skip
+        replies = [text_reply("It was signed in 1648.")]
+        if sandbox:  # 1648 counts: the model says there is nothing to calculate
+            replies.append(arguments("Nothing to compute.", calculate=False))
+        manager, project, _ = _manager(store, replies, sandbox=sandbox)
         _, seen = _run(manager, project, "When was the Peace of Westphalia? In 1 line.")
         return next(e for e in seen if e["type"] == "done")["ttft"]
 

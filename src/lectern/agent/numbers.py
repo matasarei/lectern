@@ -65,23 +65,10 @@ _DATES = re.compile(
 )
 # A number that is part of a name: MP3, x86, Qwen3.5, COVID-19.
 _NAMED = re.compile(r"[^\W\d_]-?\d[\d.,]*")
-# A number glued to a word after it: 4B, 5G, 8GB, 1st, 10-го. As often a result (5120MB).
+# In a question, a number glued to a word after it (4B, 8GB, 1st, 10-го) or one that could be
+# a year ("the 2018 World Cup") gives nothing to work out from.
 _GLUED = re.compile(r"\d[\d.,]*(?:[A-Z]+\b|st\b|nd\b|rd\b|th\b|-?(?:го|й|я|е|ї|ий|ого)\b)")
-_YEARS = r"(?:1[0-9]{3}|20[0-9]{2}|21[0-9]{2})"
-# Any number that could be a year: in a question, "the 2018 World Cup" is a year.
-_ANY_YEAR = re.compile(rf"(?<![\d.,]){_YEARS}(?:s|-?х)?(?![\d.,]\d|%)")
-# A year by its context in a reply: "in 1945", "since 2008", "1945 року", "в 1945 году",
-# "the 1920s", "(2008)", "March 2027", "1939–1945". A bare "1461 days" or "= 2011" is a
-# number like any other.
-_YEAR = re.compile(
-    rf"\b(?:in|since|from|until|till|by|of|year|around|circa|в|у|з|с|до|по|від|от|між|между"
-    rf"|{_MONTHS})\s+{_YEARS}(?![\d.,]\d|%)"
-    rf"|(?<![\d.,]){_YEARS}\s*(?:р\.|г\.|року|рік|році|рр\.|год\w*|AD|BC|CE)"
-    rf"|(?<![\d.,]){_YEARS}(?:s|-?х|-?ті)\b"
-    rf"|\(\s*{_YEARS}\s*\)"
-    rf"|(?<![\d.,]){_YEARS}\s*[–—-]\s*{_YEARS}(?![\d.,]\d)",
-    re.IGNORECASE,
-)
+_ANY_YEAR = re.compile(r"(?<![\d.,])(?:1[0-9]{3}|20[0-9]{2}|21[0-9]{2})(?:s|-?х)?(?![\d.,]\d|%)")
 # Arithmetic between numbers, or a percentage: "47 * 43", "3 + 4", "17.5%".
 _ARITHMETIC = re.compile(r"\d\s*[-+*/×÷^]\s*\d|\d\s*%")
 _WEEKDAYS = re.compile(
@@ -92,20 +79,25 @@ _WEEKDAYS = re.compile(
 )
 
 
-# Words that ask for a number to be worked out, in English, Ukrainian and Russian: a question
-# with none of them and no number but a date or a year ("How tall is Everest?") is general
-# knowledge.
+# Words that ask for a number to be worked out, in English, Ukrainian and Russian, as whole
+# words ("count", not "country"; "mean of", not "What does MP3 mean?"). A question with one of
+# them, or with arithmetic or a percentage, gets its calculation with no way out; any other is
+# left to the model (lectern.agent.loop), so a wording missing here costs a model call, not a
+# guess.
 _ASKS_TO_WORK_OUT = re.compile(
-    r"\b(?:how (?:many|much|long|old|far)|count\w*|number of|total|sum|average|mean|median"
-    r"|day of the week|weekday|what (?:time|date|day)|which (?:date|day)|percent\w*"
-    r"|difference|calculat\w*|comput\w*|convert\w*|fraction|plus|minus|times|divided"
-    r"|what is \d|what's \d"
-    r"|скільки|порахуй\w*|підрахуй\w*|обчисл\w*|розрахуй\w*|сум[аиуі]|разом|середн\w*"
-    r"|відсот\w*|різниц\w*|день тижня|котр\w* годин\w*|як\w* дат\w*|яке число|дріб\w*"
-    r"|плюс|мінус|помнож\w*|поділ\w*"
-    r"|сколько|посчитай\w*|подсчитай\w*|вычисл\w*|рассчитай\w*|сумм\w*|итог\w*|средн\w*"
-    r"|процент\w*|разниц\w*|день недели|который час|как\w* дат\w*|какое число|дроб\w*"
-    r"|умнож\w*|раздел\w*)\b",
+    r"\b(?:how (?:many|much|long|old|far)|count|count up|number of|total|sum|add up|add these"
+    r"|average|mean of|the mean|median|standard deviation|variance|day of the week|weekday"
+    r"|what (?:time|date|day)|which (?:date|day)|percent|percentage|calculate|calculation"
+    r"|compute|work out|convert|fraction|plus|minus|multiply|multiplied|divide|divided"
+    r"|subtract|what is \d|what's \d|\d+ times \d"
+    r"|скільки|порахуй|підрахуй|обчисли|розрахуй|сума|суму|суми|додай|відніми|помнож\w*"
+    r"|поділи|поділити|середнє|середній|середня|відсоток|відсотки|відсотків|відсотка"
+    r"|стандартне відхилення|день тижня|котра година|о котрій годині|яка дата|яку дату"
+    r"|яке число|дріб|плюс|мінус"
+    r"|сколько|посчитай|подсчитай|вычисли|рассчитай|сумма|сумму|суммы|итого|сложи|вычти"
+    r"|умножь|умножить|раздели|разделить|среднее|средний|средняя|процент|процента|процентов"
+    r"|стандартное отклонение|день недели|который час|какая дата|какую дату|какое число"
+    r"|какого числа|дробь)\b",
     re.IGNORECASE,
 )
 
@@ -113,26 +105,18 @@ _ASKS_TO_WORK_OUT = re.compile(
 def worked_out(draft: str, given: set[float], asked: str, said: str = "") -> list[str]:
     """What in `draft`, a reply to the person's message `asked`, looks worked out rather than
     given: each number none of `given` is (what the person, a file or a tool said), as written,
-    and a weekday that neither `asked` nor `said` (the other given text) names.
+    but a list's markers, quoted code and names (MP3, Qwen3.5); and a weekday that neither
+    `asked` nor `said` (the other given text) names. A year, a date, a time or a size counts
+    like any other number: "1461 days", "by 1200", "14:05", "5120MB" may each be a result.
 
     Only when the question has something to work out from: a number that isn't a date or a
-    year, or a word asking for one ("how many", "скільки", "сколько", "what time"). So "How
-    tall is Everest?", "Who won the 2018 World Cup?" and "Summarise memo.md" start nothing.
-
-    When the question itself asks to work something out (such a word, arithmetic, a
-    percentage), every number counts but a list's markers, quoted code and names (MP3,
-    Qwen3.5): a result may be a year, a date, a time or a size ("1461 days", "15:05",
-    "10 August 1998", "5120MB"), and a needless calculation is better than a shown guess.
-    Otherwise dates and times, years by their context ("in 1945", "the 1920s"), and numbers
-    glued to a word (4B, 1st) don't count either."""
+    year, or a word asking for one ("how many", "скільки", "сколько"). So "How tall is
+    Everest?", "Who won the 2018 World Cup?" and "Summarise memo.md" start nothing. Whether
+    the numbers found were worked out, when the question asks for none, the model says
+    (lectern.agent.loop), not a pattern here."""
     if not (numbers_in(_question_numbers(asked)) or _ASKS_TO_WORK_OUT.search(asked)):
         return []
-    explicit = asks_to_work_out(asked)
-    text = LIST_MARKER.sub(" ", _CODE.sub(" ", draft))
-    text = _NAMED.sub(" ", text)
-    if not explicit:
-        for pattern in (_DATES, _GLUED, _YEAR):
-            text = pattern.sub(" ", text)
+    text = _NAMED.sub(" ", LIST_MARKER.sub(" ", _CODE.sub(" ", draft)))
     found = [raw for raw, value in written_numbers(text) if value not in given]
     named = {m.casefold() for m in _WEEKDAYS.findall(f"{asked}\n{said}")}
     found += [m for m in _WEEKDAYS.findall(text) if m.casefold() not in named]
