@@ -149,8 +149,9 @@ Known limits of the rule:
 - A general-knowledge question in asking words with a number in it ("How many moons did
   Jupiter have in 2020?") gets a calculation with no way out.
 - An asking word not in the lists, or a count over a text that isn't set apart in the
-  message (no quotes, no colon after the request, no further lines), gets the way out: the
-  model decides, at the cost of a short call.
+  message (no quotes, no colon after the request, no further lines: "How many cities in this
+  list? Kyiv Lviv Odesa"), gets the way out, and the model decides. The 4B said there was
+  nothing to calculate for such a list once, and its wrong count was shown.
 - A number glued to a word the reply wrote (8GB, 4B, 1st) counts like any other.
 - "I couldn't calculate this…" and the added line are in English, as Lectern's other chat
   messages are.

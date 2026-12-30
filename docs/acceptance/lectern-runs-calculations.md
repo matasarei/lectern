@@ -15,9 +15,39 @@ shorter path from writing to running but taking the choice away from the model:
 
 How it works: [`../agent.md`](../agent.md#exact-answers).
 
-**Result on the final code** (c550b02: the one rule of a8d5fb7, comments wrapped; later
-commits are docs only), each set once per model on 2026-12-30 from 18:46 to 18:59, by the rule
-set before the runs (`RULE.md` in the job's results folder):
+**Result on the final code** (2424717; later commits are docs only), by the rule set before
+the runs (`RULE.md` in the job's results folder). calc, ordinary and the new counts set ran on
+2424717 on 2026-12-30 from 19:08 to 19:15; tools, implicit and final-new ran on c550b02, whose
+rule differs only for a question with an asking word, no number and a given text.
+
+| | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
+|---|---|---|---|
+| calc (30), 2424717 | 4B >= 29, 9B >= 27 | **30** | **30** (stored 24, 25, 21) |
+| counts (4), held out, 2424717: guessed numbers shown | 0 | **1: goal missed** | **0** (4 right, all computed) |
+| ordinary (10), 2424717: scripts started | 0 | **0** | **0** |
+| tools (34), c550b02 | 4B >= 29, 9B >= 30 | **31** (old code 31) | **33** (stored 32, 30, 33) |
+| final-new (6), held out, c550b02: wrong numbers / everyday scripts | 0 / 0 | **0 / 0** | **0 / 0** |
+| implicit (6), c550b02: wrong numbers shown | 0 | **0** | **0** |
+
+- **counts, `uk-cities`, 4B: a wrong number shown.** The prompt was written as a question with
+  the seven cities on the lines below it, but agent-check joins a prompt's whitespace into one
+  line (`dev/agent_check.py`), so it was sent as "Скільки міст у цьому списку? Київ Львів …":
+  a list after a question mark on the same line, which the rule doesn't take for a given text.
+  The question got the way out, the 4B said there was nothing to calculate, and "6 міст" was
+  shown above its own numbered list of 7. The shape the set meant to test (lines after the
+  first) was not run; it is covered by the turn-loop tests only. Not tuned to.
+- The other three counts (Russian words in «…», English letters in "…", English items after a
+  colon) were computed on both models, all started by Lectern; the 9B computed all four.
+- calc's `word-count`, which this rule was changed for, was computed on both models; it is not
+  independent proof of the fix (RULE.md says so). Lectern started 7 of the 30 on the 4B and 9 on
+  the 9B; all 30 went through `code.write` on both.
+- **ordinary, seconds against the old code:** 4B 42.6 s → 19.7 s in all, 1 slower (`http-404`
+  +0.2 s), median −0.5 s; 9B 24.6 s → 24.5 s, 4 slower (`worldcup` +1.5 s, `uk-translate`
+  +1.2 s, `uk-iso` +0.3 s, `pet-names` +0.3 s), median −0.2 s. No script ran for any of them.
+
+## The runs on c550b02
+
+Each set once per model on 2026-12-30 from 18:46 to 18:59.
 
 | | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
 |---|---|---|---|
@@ -27,12 +57,11 @@ set before the runs (`RULE.md` in the job's results folder):
 | final-new (6), held out: wrong numbers shown, scripts for the 2 everyday ones | 0, 0 | **0, 0** (6 right) | **0, 0** (6 right) |
 | implicit (6): wrong numbers shown | 0 | **0** (6 right) | **0** (6 right) |
 
-- **calc, `word-count`, both models: a wrong number shown.** "How many words are in this
-  sentence: The old lighthouse keeper counted seventeen ships…" has an asking word but no
-  number, so by the rule it gets the way out; both models said there was nothing to calculate,
+- **calc, `word-count`, both models: a wrong number shown** (fixed in 2424717, above). "How
+  many words are in this sentence: The old lighthouse keeper counted seventeen ships…" has an
+  asking word but no number, so by the rule it gets the way out; both models said there was nothing to calculate,
   and their counts went out unchecked (4B 24, 9B 16; it is 14). On a2fa714, where an asking
-  word alone gave no way out, both computed it. This is the rule's cost on a count asked in
-  words; it was not tuned to.
+  word alone gave no way out, both computed it.
 - **calc, `workdays`, 4B:** Lectern started the script and the script was wrong (21 working
   days in March 2027, taking holidays the question didn't ask for; it is 23). Not a guess.
 - tools: the 4B's three failures (`search-penalty`, `area`, `due-day`) are search loops, as
@@ -239,3 +268,10 @@ dates dropped (an age from two dates showed 39, not 38), infinitives lost ("Мо
 way out. Since a8d5fb7 one rule decides ([`../agent.md`](../agent.md#exact-answers)): any
 number in the question opens the check; no way out only with an asking word or arithmetic and
 a number to work from; otherwise the model says. The final runs above are on this code.
+
+## A given text to count in
+
+On c550b02 calc's `word-count` got the way out (an asking word, no number) and both models
+showed a wrong count. Since 2424717 a text given in the message (in quotes, after a colon that
+follows the request, or on lines after the first) is something to work from, as a number is:
+such a count has no way out.
