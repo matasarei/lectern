@@ -15,6 +15,7 @@ from lectern.runtime.planner import (
     MIN_CTX,
     DoesNotFit,
     ModelShape,
+    checkpoints_bytes,
     kv_bytes,
     plan,
     predicted_tps,
@@ -325,3 +326,59 @@ def test_without_a_pattern_every_layer_is_counted_as_full(tmp_path):
 def test_a_pattern_without_a_window_is_not_a_sliding_window(tmp_path):
     shape = read_shape(_write_sliding(tmp_path / "gemma.gguf", window=0))
     assert (shape.kv_layers, shape.kv_heads, shape.swa_layers) == (48, 8, 0)
+
+
+def test_a_sliding_window_models_checkpoints_are_32_copies_of_its_window():
+    # b11236's log: "created context checkpoint ... size = 320.013 MiB", up to 32 per slot.
+    assert checkpoints_bytes(GEMMA4_12B, "f16") == 32 * 320 * MIB
+    assert checkpoints_bytes(GEMMA4_12B, "q8_0") == 32 * 170 * MIB
+    assert checkpoints_bytes(DENSE_9B, "f16") == 0
+    assert checkpoints_bytes(QWEN35_4B, "f16") == 0
+
+
+def test_on_a_mac_the_checkpoints_must_fit_too():
+    # A 32 GB Mac's budget (2/3 of 32 GiB): the whole context with f16, the 10 GiB held.
+    p = _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
+              tier_ctx=32768, budget=int(32 * GIB * 2 / 3), unified=True)  # fmt: skip
+    assert (p.ctx, p.kv_type, p.on_gpu) == (32768, "f16", True)
+    assert p.checkpoint_bytes == 32 * 320 * MIB
+
+    def beside(resident: int):
+        return _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
+                     tier_ctx=32768, budget=int(32 * GIB * 2 / 3), unified=True,
+                     resident=resident)  # fmt: skip
+
+    # Beside 4 GiB already loaded: q8_0, which halves the checkpoints too (5.3 GiB).
+    assert (beside(4 * GIB).kv_type, beside(4 * GIB).coresident) == ("q8_0", True)
+    # Beside 9 GiB, Gemma and its checkpoints don't fit: it would be a swap. Without them
+    # (on a card) they would.
+    assert not beside(9 * GIB).coresident
+    card = _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
+                 tier_ctx=32768, budget=int(32 * GIB * 2 / 3), resident=9 * GIB)  # fmt: skip
+    assert card.coresident
+
+
+def test_on_a_video_card_the_checkpoints_dont_count_against_it():
+    p = _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.COMFORTABLE,
+              tier_ctx=32768, budget=int(14.4 * GIB), resident=4 * GIB)  # fmt: skip
+    assert p.coresident and p.checkpoint_bytes == 32 * 320 * MIB
+
+
+def test_a_16gb_mac_runs_gemma_alone_on_its_gpu_at_the_smallest_context():
+    # Not listed for the tier, but it can be chosen. With its checkpoints over the budget it
+    # gets the plan of a model that doesn't fit beside anything; it still fits on the GPU.
+    p = _plan(weights=GEMMA4_12B_WEIGHTS, shape=GEMMA4_12B, tier=Tier.RECOMMENDED,
+              tier_ctx=4096, budget=int(16 * GIB * 2 / 3), unified=True)  # fmt: skip
+    assert (p.ctx, p.kv_type, p.coresident, p.on_gpu) == (4096, "q8_0", False, True)
+
+
+def test_a_model_without_a_window_plans_as_on_a_card_on_a_mac():
+    for resident in (0, 2 * GIB):
+        mac, card = _plan(unified=True, resident=resident), _plan(resident=resident)
+        assert (mac.ctx, mac.kv_type, mac.est_bytes, mac.coresident, mac.checkpoint_bytes) == (
+            card.ctx,
+            card.kv_type,
+            card.est_bytes,
+            card.coresident,
+            0,
+        )

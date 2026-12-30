@@ -662,7 +662,8 @@ class ModelRuntime:
         available = self.commit_available()
         if available is None:
             return None
-        cost = int(plan.est_bytes * COMMIT_PER_ESTIMATED)
+        # The checkpoints are plain RAM, committed once; GPU memory is backed by more.
+        cost = int(plan.est_bytes * COMMIT_PER_ESTIMATED) + plan.checkpoint_bytes
         if available - cost >= COMMIT_MARGIN:
             return None
         return (
@@ -696,6 +697,11 @@ class ModelRuntime:
         handle = await self.runner_for(choice).start(spec)
         measured = handle.measured_memory()
         used = measured.device_bytes or measured.projected_bytes or plan.est_bytes
+        if self.unified:
+            # A sliding-window model's checkpoints grow in the same memory as a chat goes on
+            # (planner.checkpoints_bytes): held for them from the start, so that no other
+            # model loads into what a long chat will take.
+            used += plan.checkpoint_bytes
         resident = Resident(
             choice=choice, plan=plan, handle=handle, bytes=used, last_used=self.clock()
         )
