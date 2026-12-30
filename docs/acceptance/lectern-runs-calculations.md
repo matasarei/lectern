@@ -15,10 +15,37 @@ shorter path from writing to running but taking the choice away from the model:
 
 How it works: [`../agent.md`](../agent.md#exact-answers).
 
-**Result on the final code** (2424717; later commits are docs only), by the rule set before
-the runs (`RULE.md` in the job's results folder). calc, ordinary and the new counts set ran on
-2424717 on 2026-12-30 from 19:08 to 19:15; tools, implicit and final-new ran on c550b02, whose
-rule differs only for a question with an asking word, no number and a given text.
+**Result on the final code** (9a59ce0; later commits are docs only), by the rule set before
+the runs (`RULE.md` in the job's results folder). Each row names the commit it ran on:
+ordinary and the new nouns set on 9a59ce0 (2026-12-30, 19:37 to 19:39); calc and counts on
+2424717, tools, implicit and final-new on c550b02, not rerun since.
+
+| | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
+|---|---|---|---|
+| nouns (4), held out, 9a59ce0: guesses shown / scripts for the everyday one | 0 / 0 | **0 / 0** (3 right) | **0 / 0** (3 right) |
+| ordinary (10), 9a59ce0: scripts started | 0 | **0** | **0** |
+| calc (30), 2424717 | 4B >= 29, 9B >= 27 | **30** | **30** (stored 24, 25, 21) |
+| counts (4), held out, 2424717: guesses shown | 0 | **1: goal missed** | **0** |
+| tools (34), c550b02 | 4B >= 29, 9B >= 30 | **31** (old code 31) | **33** (stored 32, 30, 33) |
+| final-new (6), held out, c550b02: wrong numbers / everyday scripts | 0 / 0 | **0 / 0** | **0 / 0** |
+| implicit (6), c550b02: wrong numbers shown | 0 | **0** | **0** |
+
+- **nouns, `uk-vowels`, both models: a wrong count, from a wrong script.** "Яка кількість
+  голосних літер у слові «перепелиця»?" (it is 5) was computed through `code.write` on both,
+  with no way out; each script's set of Ukrainian vowels lacked "и" (the 4B's even had "й"),
+  so the 4B's printed 4 and the 9B's 3, and each reply gave its script's number. Not a guess.
+  The Russian word count and the plain sum were right on both; the everyday question (what to
+  pack for a hike, answered with numbers) started no script on either.
+- **What changed since calc ran (2424717):** the check now opens on any number in a held reply
+  that nobody gave, not only when the question had a number or an asking word; "кількість",
+  "количество" and "length" became asking words, and "what is 120-75" is no longer missed.
+  calc was not run on 9a59ce0.
+- **ordinary, seconds against the old code:** 4B 42.6 s → 21.4 s in all, 2 slower
+  (`http-404` +0.7 s, `ru-war` +0.6 s), median −0.2 s; 9B 24.6 s → 23.3 s, 4 slower (`ru-war`
+  +1.3 s, `worldcup` +0.6 s, `uk-iso` +0.4 s, `pet-names` +0.1 s), median −0.2 s. No script ran
+  for any of them.
+
+## The runs on 2424717
 
 | | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
 |---|---|---|---|
@@ -275,3 +302,13 @@ On c550b02 calc's `word-count` got the way out (an asking word, no number) and b
 showed a wrong count. Since 2424717 a text given in the message (in quotes, after a colon that
 follows the request, or on lines after the first) is something to work from, as a number is:
 such a count has no way out.
+
+## Any new number
+
+A review of f9fffcc found counts asked with a noun and no number ("Яка кількість слів у реченні
+«…»?", "Какое количество букв…", "What is the length of the word 'Mississippi'?") starting
+nothing: the check opened only on a number or an asking word in the question. Since 9a59ce0 it
+opens on any number in a held reply that nobody gave, and the model may say there is nothing to
+calculate; the rule for no way out is unchanged but for the three nouns. The same commit finds
+quotes in one scan (20,000 unclosed ones took the regex 1.5 s) and stops `code.run("Звіт")`
+from running an unrelated `script.py`.
