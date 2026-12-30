@@ -321,6 +321,24 @@ def test_todays_date_is_given_only_as_a_date():
     assert worked_out("It is 2027.", set(), "Which year is it?", today=today) == []
 
 
+@pytest.mark.parametrize(
+    ("today", "draft", "found"),
+    [
+        # a word that only begins like the month's name is no date: its number counts
+        (date(2027, 3, 5), "There are 5 marbles.", ["5"]),
+        (date(2026, 12, 30), "You made 30 decisions.", ["30"]),
+        (date(2027, 6, 5), "Там 5 червоних яблук.", ["5"]),
+        # the month's name, a case form or an abbreviation next to today's day is the date
+        (date(2027, 3, 5), "Today is 5 March, or 5 Mar.", []),
+        (date(2026, 12, 30), "Сьогодні 30 грудня, у грудні.", []),
+        (date(2027, 6, 5), "Сегодня 5 июня, 5 червня, June 5th, 5 Jun 2027.", []),
+        (date(2027, 9, 5), "On 5 Sept and 5 вересня.", []),
+    ],
+)
+def test_todays_date_is_known_by_whole_month_names(today, draft, found):
+    assert worked_out(draft, set(), "Count: a b", today=today) == found
+
+
 def test_long_runs_of_colons_blank_lines_and_quotes_take_no_time():
     """Each took a second or more at 20,000, growing with the square of the length."""
     started = time.perf_counter()

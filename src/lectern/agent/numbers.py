@@ -107,20 +107,22 @@ def worked_out(
     return list(dict.fromkeys(raw.strip() for raw in found))
 
 
-# Each month's name as it is written next to a day, in English, Ukrainian and Russian.
+# Each month's name as it is written next to a day: whole names, their usual case forms in
+# Ukrainian and Russian, and the usual English abbreviations; never a word that only begins like
+# one ("5 marbles", "30 decisions", "5 червоних яблук").
 _MONTH_NAMES = (
-    r"Jan\w*|січ\w*|январ\w*",
-    r"Feb\w*|лют\w*|феврал\w*",
-    r"Mar\w*|берез\w*|март\w*",
-    r"Apr\w*|квіт\w*|апрел\w*",
-    r"May|трав\w*|ма[йя]",
-    r"June?|черв\w*|июн\w*",
-    r"July?|лип\w*|июл\w*",
-    r"Aug\w*|серп\w*|август\w*",
-    r"Sep\w*|верес\w*|сентябр\w*",
-    r"Oct\w*|жовт\w*|октябр\w*",
-    r"Nov\w*|листопад\w*|ноябр\w*",
-    r"Dec\w*|груд\w*|декабр\w*",
+    r"January|Jan|січень|січня|січні|январь|января|январе",
+    r"February|Feb|лютий|лютого|лютому|февраль|февраля|феврале",
+    r"March|Mar|березень|березня|березні|март|марта|марте",
+    r"April|Apr|квітень|квітня|квітні|апрель|апреля|апреле",
+    r"May|травень|травня|травні|май|мая|мае",
+    r"June|Jun|червень|червня|червні|июнь|июня|июне",
+    r"July|Jul|липень|липня|липні|июль|июля|июле",
+    r"August|Aug|серпень|серпня|серпні|август|августа|августе",
+    r"September|Sept|Sep|вересень|вересня|вересні|сентябрь|сентября|сентябре",
+    r"October|Oct|жовтень|жовтня|жовтні|октябрь|октября|октябре",
+    r"November|Nov|листопад|листопада|листопаді|ноябрь|ноября|ноябре",
+    r"December|Dec|грудень|грудня|грудні|декабрь|декабря|декабре",
 )
 
 
@@ -129,7 +131,7 @@ def _today_written(today: date) -> re.Pattern[str]:
     not), or the whole date in numbers: 30 December 2026, December 30th, 30.12.2026,
     2026-12-30, 30/12/2026."""
     d, m, y = today.day, today.month, today.year
-    month = f"(?:{_MONTH_NAMES[m - 1]})"
+    month = f"(?:{_MONTH_NAMES[m - 1]})(?!\\w)"
     return re.compile(
         rf"\b0?{d}(?:st|nd|rd|th|-?(?:го|е|я))?\s+(?:of\s+)?{month}\.?(?:,?\s+{y})?\b"
         rf"|\b{month}\.?\s+0?{d}(?:st|nd|rd|th)?(?:,?\s+{y})?\b"
