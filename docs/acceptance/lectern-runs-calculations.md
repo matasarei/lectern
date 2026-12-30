@@ -19,11 +19,12 @@ How it works: [`../agent.md`](../agent.md#exact-answers).
 models meet the calc and tools goals. A review of 55c0c95 then found guesses that still got
 through (below, [After review](#after-review)); after that fix both models computed every
 held-out calculation, and the 9B started a needless calculation for 2 of the 10 ordinary
-prompts.
+prompts. With a way out for questions that ask for no number (01ccc0a), neither model started
+one for any ordinary prompt, and both computed all six held-out implicit calculations.
 
 Which code each result comes from: calc, tools and the 4B's calc-new from 631e3fc–fdb8ceb
 (first 4B run) and 415b0a5 (second 4B run, the 9B); calc-new-2 and the second ordinary runs
-from 12d5e93.
+from 12d5e93; the implicit set and the third ordinary runs from 01ccc0a.
 
 | | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
 |---|---|---|---|
@@ -115,7 +116,9 @@ Seconds per answer, the old code against the new, the same prompts and settings:
 
 - A general-knowledge number in an answer to a question that also has a number in it (an
   amount, not a date) still starts a calculation. Before 12d5e93 the ten ordinary prompts had
-  none on either model; on 12d5e93 the 9B had 2 (see [After review](#after-review)).
+  none on either model; on 12d5e93 the 9B had 2 (see [After review](#after-review)), and on 01ccc0a, where such a
+  question may say there is nothing to calculate, none on either model. A question that asks
+  for a number has no way out, and such a number in its answer is always computed.
 - "I couldn't calculate this…" is in English, as Lectern's other chat messages are.
 - `workdays` on the 4B: a script that ran and was wrong is not caught; its output is the answer.
 
@@ -154,3 +157,34 @@ shown guess. None of the other 8 was more than 1.0 s slower than the old code (`
 calling `translate`); on the 4B none of the 10 was slower (median −0.35 s).
 
 Not run again after 12d5e93: calc and tools.
+
+## A way out for questions that ask for no number
+
+The 9B's two needless calculations above were for questions that ask for no number (no word
+asking for one, no arithmetic, no percentage); in its stored arguments for `uk-iso` the model
+itself wrote that the question had nothing to calculate. Since 01ccc0a such a question's
+arguments request may answer `"calculate": false`, and then the held reply is shown as it was.
+If the model says there is something to calculate, the script gets one fix instead of three,
+and if it fails the turn ends with "I couldn't calculate this…", with no second start and no
+guess. A question that asks for a number has no way out.
+
+Then, by a rule added before the runs, a new held-out set **implicit** (6 calculations in
+English, Ukrainian and Russian that ask for no number in Lectern's words: prices and amounts,
+then "What do I pay?", "Що я заплачу?", "Что платит каждый?") and ordinary, once on each model,
+on 01ccc0a. Goals: no script started for ordinary on either model, and no wrong number shown
+for the implicit set.
+
+| | 4B | 9B |
+|---|---|---|
+| implicit (6): right, all computed | **6** (the model 4, Lectern 2) | **6** (the model 3, Lectern 3) |
+| implicit: took the way out | 0 | 0 |
+| ordinary (10): scripts started | **0** | **0** |
+| ordinary against the old code | median −0.35 s; 2 slower, by 0.6 s each | median −0.45 s; 2 slower (`uk-iso` +1.9 s, `pet-names` +0.1 s) |
+
+No implicit answer took the way out: each has a `code.write` call, which a turn that took it
+can't have. How many ordinary prompts took it can't be read from the runs (the app's own log
+lines weren't kept, and a way out leaves nothing in the chat); the 9B's `uk-iso`, +1.9 s, is
+about one extra model call, and `ru-ideas` took 1.9 s less than the old code instead of 112.7 s
+more.
+
+Not run again after 01ccc0a: calc, tools and calc-new-2.
