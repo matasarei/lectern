@@ -105,8 +105,8 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/export_docx/exact.py` | 460 | A scanned page as a Word page: frames, floating tables, pictures | `add_page`, `add_section`, `alignment` |
 | `src/lectern/modules/export_docx/joined.py` | 90 | The part of a block over a page break that a page written as running text has | `part_on`, `lines_of` |
 | `src/lectern/modules/export_odt/__init__.py` | 122 | ODT exporter module (`export-odt`, odfdo) | `OdtExporter`, `OdtModule` |
-| `src/lectern/runtime/supervisor.py` | 763 | Model lease supervisor, LRU eviction, memory budget, image reservations, shared-context room | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
-| `src/lectern/runtime/planner.py` | 214 | Estimates model + KV-cache memory (sliding-window layers sized apart) and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `swa_cells`, `FitPlan`, `DoesNotFit` |
+| `src/lectern/runtime/supervisor.py` | 769 | Model lease supervisor, LRU eviction, memory budget, image reservations, shared-context room | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
+| `src/lectern/runtime/planner.py` | 242 | Estimates model + KV-cache memory (sliding-window layers sized apart, their checkpoints held on unified memory) and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `swa_cells`, `checkpoints_bytes`, `FitPlan`, `DoesNotFit` |
 | `src/lectern/runtime/wiring.py` | 334 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `code_key`, `choices`, `cleanup_model`, `build_runtime` |
 | `src/lectern/runtime/gguf_header.py` | 95 | Fast GGUF header metadata reader (skips tokenizer arrays; per-layer arrays whole on request) | `read_metadata` |
 | `src/lectern/runners/base.py` | 62 | Runner protocol and spec types | `Runner`, `RunnerHandle`, `RunnerSpec`, `MeasuredMemory` |
@@ -152,7 +152,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | | `L122-207` | `_Char`, `_Line`, `_PageText`, `_read`, `_Spot`, `_occurrences` |
 | | `L210-616` | `_Editor`: `apply`, `_locate`, `_close_match`, `_replace`, `_draw`, `_shift_rest` |
 | | `L623-709` | `_Style`, `_colour`, `_font_name`, `_zero_width`, `_object_text` |
-| `src/lectern/runtime/supervisor.py` (763L) | `L64-127` | `Priority`, `ModelChoice`, `Resident`, `Lease`, `Reservation` |
+| `src/lectern/runtime/supervisor.py` (769L) | `L64-127` | `Priority`, `ModelChoice`, `Resident`, `Lease`, `Reservation` |
 | | `L130-368` | `ModelRuntime.__init__`, `state`, `needs_room`, `turn_started`, `waiting_for_person` |
 | | `L373-591` | `lease`, `hold_context` (room in a model's shared context), `_acquire`, `job_hold`, `reserve` (image VRAM reservation), `_try_reserve` |
 | | `L593-767` | `_try_admit`, `_spare_ram`, `_commit_short`, `_load`, `_unload`, `unload_idle`, `stop_all` |

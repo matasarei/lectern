@@ -311,10 +311,24 @@ Medians over two runs per cap (P: peak; F, N, S: follow-up, new chat and switch,
   then the first switch back to B), where the first rule's cap-4 runs had reused it. The
   command lines were the same.
 
-**So no cap is set and llama-server keeps its default.** A cap of 4 would hold about 7 GB less in
-a long chat, but it keeps a new chat's prompt only some of the time, and when it doesn't, a new
-chat waits 7–9 s longer. Qwen3.5's checkpoints are its recurrent state, which any reuse of a
-prompt needs; its command line is unchanged.
+- **The third rule** was the last: two runs of cap 8, nothing downloading, on the code after
+  MLX was removed. It used the second rule's limits against the medians of the four default runs
+  above, and it also required no full re-read of the prompt:
+
+  | | P, GB | F | N | S |
+  |---|---|---|---|---|
+  | none (32), 4 runs | 19.93 | 9.18 | 2.26 | 7.59 |
+  | 8 | 15.12 (15.06, 15.17) | 13.06 | 2.21 | 12.07 |
+  | limit | | 14.08 | 3.12 | 11.69 |
+
+  Nothing was read again and the new chat kept its prefix, but S was over. Switching back to
+  the long chat A took 20.7–23.3 s, against 12.8–20.5 s without a cap.
+
+**So no cap is set and llama-server keeps its default.** A cap of 4 would hold about 7 GB less
+in a long chat, but it keeps a new chat's prompt only some of the time, and when it doesn't, a
+new chat waits 7–9 s longer. A cap of 8 would hold about 5 GB less and keeps the prompt, but
+going back to a long chat is slower. There are no more cap runs. Qwen3.5's checkpoints are its
+recurrent state, which any reuse of a prompt needs; its command line is unchanged.
 
 **On the final code** (no cap, the planner below), `long` once and then `pdf` once with Gemma:
 the peak was 19.83 GB in `long` and 20.97 GB in `pdf`, which is the peak of the run. It ended at
@@ -338,5 +352,20 @@ llama.cpp's log. The estimate is now 9.48 GB (8.83 GiB) against the 9.36 GB load
 | 48 GB Mac | 32k, f16, 30.93 GiB | 32k, f16, 8.83 GiB |
 
 The other 17 GGUF models in the catalog get the same plans on all four machines, from their
-headers. The estimate is of what loads: the checkpoints above come on top of it, in a long
-chat, and the runtime doesn't count them.
+headers.
+
+The estimate is of what loads, and the checkpoints come on top of it in a long chat. An
+estimate that was right but held nothing for them would have let other models load into what a
+long chat takes: on a 32 GB Mac, 12.6 GiB would have looked free beside Gemma. So the planner
+also gives the most one slot's checkpoints may take, from the same header values: 32 copies of
+one sequence's window cache, 10 GiB with f16 (5.3 with q8_0). This is estimated. The 100-turn
+chat measured 22 of them, and the slot's saved prompts go into `--cache-ram`, which is bounded.
+Where they are held depends on the memory:
+- **On a Mac** (and with no GPU) they grow in the same memory as the model. The plan must fit
+  with them, and the runtime counts them from the load. A 32 GB Mac keeps 32k with f16 for
+  Gemma: 8.7 GiB loaded plus 10 GiB held, of 21.3 GiB. That leaves 2.6 GiB beside it, room for
+  the OCR reader but not the image model, which then swaps.
+- **A 16 GB Mac** (10.7 GiB), where Gemma isn't listed but can be chosen, gets it alone at 4k
+  with q8_0. That is the plan of a model that doesn't fit beside anything, still all on the GPU.
+- **On a video card** they are in the PC's RAM, not on the card. The card's budget is as before,
+  and on Windows the commit counts them once.

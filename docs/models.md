@@ -114,9 +114,12 @@ live in the long chat (7,040 MiB), beside up to 3 GiB of `--cache-ram`. Capped w
   for a new chat: 11–13 s to the first token, against 2.2 s.
 - 13.12 GB at 4 and 15.13 GB at 8. A second comparison of 4 against no cap gave 13.15 against
   20.02 GB. There a new chat took 9.96 s against 2.27 s, as the prefix wasn't kept.
+- A last comparison of 8 gave 15.12 GB and kept the prefix. Switching between the two chats
+  took 12.07 s (median), against 7.59 s and a limit of 11.69 s.
 
 So no cap is set: llama-server keeps its default for every model, and a long chat with Gemma
-reaches 20–21 GB. Two things come before Gemma can be the default:
+reaches 20–21 GB. On a Mac the runtime holds room for that from the load (see [Fitting a
+model](#fitting-a-model)). Two things come before Gemma can be the default:
 - that memory, about 7 GB over the 9B's in a long session;
 - the defaults themselves, with the tier tables.
 
@@ -377,9 +380,18 @@ as full-context, which over-estimates rather than under. For Gemma 4 12B at 32k 
 | 32 GB Mac | 32k, q8_0, 19.68 GiB | 32k, f16, 8.83 GiB |
 | 48 GB Mac | 32k, f16, 30.93 GiB | 32k, f16, 8.83 GiB |
 
-Every other GGUF in the catalog gets the same plans as before. The estimate is of what loads; the
-context checkpoints of a long chat come on top, and aren't counted (see Gemma under
-[the catalog](#the-catalog)).
+Every other GGUF in the catalog gets the same plans as before.
+
+The estimate is of what loads. A long chat's context checkpoints come on top (see Gemma under
+[the catalog](#the-catalog)), so each plan also says the most one slot's checkpoints may take
+(`planner.checkpoints_bytes`). That is llama-server's default of 32 copies of a sequence's window
+cache: 10 GiB for Gemma with f16, 5.3 with q8_0, and 0 for a model without a window. Where the
+memory is the computer's own (a Mac, or no GPU), the plan must fit with them, and the runtime
+counts them from the load, so nothing else loads into what a long chat takes. A 32 GB Mac keeps
+32k with f16 for Gemma and 2.6 GiB beside it: the OCR reader fits, the image model swaps. On a
+16 GB Mac, where Gemma can be chosen though it isn't listed, it runs alone at 4k with q8_0. On a
+video card they are in the PC's RAM: the card's budget is as before, and on Windows the commit
+counts them once.
 
 The planner tries, in order:
 
