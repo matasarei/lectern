@@ -127,7 +127,7 @@ def worked_out(draft: str, given: set[float], asked: str, said: str = "") -> lis
     glued to a word (4B, 1st) don't count either."""
     if not (numbers_in(_question_numbers(asked)) or _ASKS_TO_WORK_OUT.search(asked)):
         return []
-    explicit = bool(_ASKS_TO_WORK_OUT.search(asked) or _ARITHMETIC.search(_DATES.sub(" ", asked)))
+    explicit = asks_to_work_out(asked)
     text = LIST_MARKER.sub(" ", _CODE.sub(" ", draft))
     text = _NAMED.sub(" ", text)
     if not explicit:
@@ -137,6 +137,13 @@ def worked_out(draft: str, given: set[float], asked: str, said: str = "") -> lis
     named = {m.casefold() for m in _WEEKDAYS.findall(f"{asked}\n{said}")}
     found += [m for m in _WEEKDAYS.findall(text) if m.casefold() not in named]
     return list(dict.fromkeys(raw.strip() for raw in found))
+
+
+def asks_to_work_out(asked: str) -> bool:
+    """Whether the question itself asks for a number to be worked out: a word asking for one
+    ("how many", "скільки", "what time"), arithmetic between numbers, or a percentage. Such a
+    question gets its calculation with no way out (lectern.agent.loop)."""
+    return bool(_ASKS_TO_WORK_OUT.search(asked) or _ARITHMETIC.search(_DATES.sub(" ", asked)))
 
 
 def _question_numbers(text: str) -> str:

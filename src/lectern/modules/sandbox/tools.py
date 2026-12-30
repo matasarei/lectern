@@ -454,15 +454,14 @@ async def _write_and_test(
             }
         )
         problem = ""
-        for attempt in range(MAX_FIXES + 1):
+        fixes = MAX_FIXES if ctx.fixes is None else ctx.fixes
+        for attempt in range(fixes + 1):
             if problem:
                 # Only the latest failed attempt stays: three of 1,500 tokens each, with their
                 # errors, outgrew the 4B's 8,192 context.
                 del messages[2:-1]
                 messages.append({"role": "user", "content": problem})
-                ctx.emit(
-                    {"type": "progress", "label": f"Fixing the script ({attempt}/{MAX_FIXES})"}
-                )
+                ctx.emit({"type": "progress", "label": f"Fixing the script ({attempt}/{fixes})"})
             reply = await _ask_coder(ctx.runtime, lease, counter, messages)
             messages.append({"role": "assistant", "content": reply})
             code = extract_code(reply)
@@ -487,7 +486,7 @@ async def _write_and_test(
                 problem = output_problem(result, params.expected_output)
                 # A missing label is only a shape check: on the last try it doesn't outrank
                 # a script that printed its result.
-                if not problem or (attempt == MAX_FIXES and problem != PRINTED_NOTHING):
+                if not problem or (attempt == fixes and problem != PRINTED_NOTHING):
                     return await run_in_threadpool(
                         _save_script, ctx, params, inputs, code, result, lease.model_id
                     )
@@ -498,7 +497,7 @@ async def _write_and_test(
                 + f". Error output:\n{result.stderr[-ERROR_TAIL:]}\nFix the script."
             )
     raise ToolError(
-        f"Couldn't write a working script after {MAX_FIXES} fixes. Last problem: {problem[:600]} "
+        f"Couldn't write a working script after {fixes} fixes. Last problem: {problem[:600]} "
         "Show the formula and say the result is not computed."
     )
 

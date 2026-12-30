@@ -37,9 +37,16 @@ from lectern.agent.context import (
     runner_tokenizer,
     split_turns,
 )
-from lectern.agent.numbers import LIST_MARKER, numbers_in, worked_out, written_numbers
+from lectern.agent.numbers import (
+    LIST_MARKER,
+    asks_to_work_out,
+    numbers_in,
+    worked_out,
+    written_numbers,
+)
 from lectern.agent.prompts import (
     CALC_ARGUMENTS,
+    CALC_OR_NOTHING,
     CALL_CHECK,
     HELD_BLANK,
     HELD_GUARD,
@@ -389,6 +396,7 @@ async def run_tool(
     *,
     forced: bool = False,
     allowed: bool = False,
+    fixes: int | None = None,
 ) -> ToolResult:
     """Validate, confirm when the tool asks first, run. Raises TurnFailed on a second
     invalid call in this turn. `failed` holds this turn's calls that failed, by tool and
@@ -437,6 +445,7 @@ async def run_tool(
         images=run.images,
         registry=run.registry,
         allowed=allowed,
+        fixes=fixes,
     )
     arguments = function["arguments"]
     if tool.prepare is not None:
@@ -682,12 +691,20 @@ async def run_turn(run: TurnRun) -> str:
             if may_check and not reply.calls and _worked_out(run, history, reply.content):
                 # A number from memory: Lectern computes it, and the draft is never shown
                 calc.started = True
+                explicit = asks_to_work_out(_asked(history))
                 if calls_left >= 2:  # writing the arguments, then the answer from the output
                     calls_left -= 1
-                    result = await _calculate(run, history, failures, failed)
-                    calc.failed = _failed_calculation("code.write", result.text)
-                    continue
-                calc.failed = True
+                    result = await _calculate(run, history, failures, failed, explicit=explicit)
+                    if result is not None:
+                        calc.failed = _failed_calculation("code.write", result.text)
+                        if explicit or not calc.failed:
+                            continue
+                        # Asked for no number, and the model said there was one to work out:
+                        # failed, it gets no more script runs, and no guess goes out
+                        reply = Reply(content=CALC_FAILED, calls=[])
+                    # None: nothing to calculate, the model said; the draft stands as it is
+                else:
+                    calc.failed = True
             if calc.failed and not reply.calls and _worked_out(run, history, reply.content):
                 # The calculation failed: what the reply states instead would be a guess
                 reply = Reply(content=CALC_FAILED, calls=[])
@@ -848,8 +865,10 @@ async def _lecterns_call(
     failed: dict[tuple[str, str], str],
     *,
     forced: bool = False,
+    fixes: int | None = None,
 ) -> ToolResult:
-    """A call Lectern makes for the model, run and stored like one the model made."""
+    """A call Lectern makes for the model, run and stored like one the model made. `fixes`:
+    fewer than code.write's own (`ToolContext.fixes`)."""
     call = {
         "id": f"call_{uuid.uuid4().hex[:12]}",
         "type": "function",
@@ -862,7 +881,7 @@ async def _lecterns_call(
         lambda: store_message(run, role="assistant", content="", tool_calls=json.dumps([call]))
     )
     run.emit({"type": "assistant", "message_id": message_id, "tool_calls": [call]})
-    result = await run_tool(run, call, failures, failed, forced=forced)
+    result = await run_tool(run, call, failures, failed, forced=forced, fixes=fixes)
     await _record(run, call, result)
     return result
 
@@ -874,12 +893,15 @@ async def _write_arguments(
     ask: str,
     wanted: list[str],
     optional: tuple[str, ...] = (),
+    choice: dict[str, dict] | None = None,
 ) -> dict:
     """The arguments `wanted` (and those `optional`, if the model gives them), written by the
     chat's model from the conversation and `ask`, its answer held to a JSON schema of just
-    those."""
+    those. `choice`: properties that aren't the tool's, asked for first (and returned)."""
     schema = tool.params.model_json_schema()
-    properties = {k: _plain(schema["properties"][k]) for k in (*wanted, *optional)}
+    properties = dict(choice or {})
+    properties.update({k: _plain(schema["properties"][k]) for k in (*wanted, *optional)})
+    wanted = [*(choice or {}), *wanted]
     async with run.runtime.lease("main", Priority.CHAT) as lease:
         built = await build_context(run, history, lease.plan.ctx, _counter(run, lease))
         body = {
@@ -905,7 +927,7 @@ async def _write_arguments(
         raise TurnFailed(f"The model didn't write the arguments for {tool.name}.") from None
     if not isinstance(written, dict):
         raise TurnFailed(f"The model didn't write the arguments for {tool.name}.")
-    return {k: written[k] for k in (*wanted, *optional) if k in written}
+    return {k: written[k] for k in (*wanted, *optional) if k in written}  # choice included
 
 
 def _plain(prop: dict) -> dict:
@@ -1050,31 +1072,55 @@ def _worked_out(run: TurnRun, history: History, draft: str) -> list[str]:
     given = {n for text in texts for n in numbers_in(text)}
     today = date.today()
     given.update((today.year, today.month, today.day))
-    asked = next(
-        (str(m.get("content") or "") for m in reversed(history.messages) if m["role"] == "user"),
-        "",
-    )
-    return worked_out(draft, given, asked, "\n".join(texts))
+    return worked_out(draft, given, _asked(history), "\n".join(texts))
+
+
+# Fixes a script Lectern starts for a question that asked for no number may get: one, so a
+# calculation that wasn't needed can't cost minutes (the 9B's ru-ideas took 117 s with three).
+QUICK_FIXES = 1
 
 
 async def _calculate(
-    run: TurnRun, history: History, failures: dict[str, int], failed: dict[tuple[str, str], str]
-) -> ToolResult:
+    run: TurnRun,
+    history: History,
+    failures: dict[str, int],
+    failed: dict[tuple[str, str], str],
+    *,
+    explicit: bool = True,
+) -> ToolResult | None:
     """code.write for the person's question, started by Lectern: the model writes only its
     arguments, held to their JSON schema (llama-server doesn't enforce `tool_choice`), and the
-    call and its result go into the transcript as the model's would."""
+    call and its result go into the transcript as the model's would. When the question itself
+    asked for no number (`explicit` false), the schema lets the model say there is nothing to
+    calculate instead: then nothing runs, and None is returned. Otherwise there is no way
+    out."""
     tool = run.registry.get(_CODE_WRITE)
     if tool is None:
         return ToolResult("Error: there is no script sandbox to compute this with.")
     log.info("A reply stated a number no tool gave: Lectern computes it (project %s, chat %s)",
              run.project.id, run.session_id)  # fmt: skip
+    choice = None if explicit else {"calculate": {"type": "boolean"}}
     try:
         arguments = await _write_arguments(
-            run, history, tool, CALC_ARGUMENTS, ["name", "brief"], optional=("inputs",)
-        )
+            run, history, tool, CALC_ARGUMENTS if explicit else CALC_OR_NOTHING,
+            ["name", "brief"], optional=("inputs",), choice=choice,
+        )  # fmt: skip
     except TurnFailed as exc:  # no arguments, so no call: the turn goes on without one
         return ToolResult(f"Error: {exc}")
-    return await _lecterns_call(run, tool, arguments, failures, failed)
+    if not explicit and arguments.pop("calculate", True) is False:
+        log.info("Nothing to calculate, the model said (project %s, chat %s)",
+                 run.project.id, run.session_id)  # fmt: skip
+        return None
+    fixes = None if explicit else QUICK_FIXES
+    return await _lecterns_call(run, tool, arguments, failures, failed, fixes=fixes)
+
+
+def _asked(history: History) -> str:
+    """The person's latest message in the turn so far."""
+    return next(
+        (str(m.get("content") or "") for m in reversed(history.messages) if m["role"] == "user"),
+        "",
+    )
 
 
 CALL_QUOTE_CHARS = 600  # how much of a held call's arguments the check, note and guard quote

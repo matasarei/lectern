@@ -14,7 +14,14 @@ from sqlalchemy import select
 
 from lectern.agent import loop
 from lectern.agent.core_tools import CORE_TOOLS
-from lectern.agent.prompts import CALC_ARGUMENTS, CALL_CHECK, HELD_BLANK, HELD_GUARD, HELD_NOTE
+from lectern.agent.prompts import (
+    CALC_ARGUMENTS,
+    CALC_OR_NOTHING,
+    CALL_CHECK,
+    HELD_BLANK,
+    HELD_GUARD,
+    HELD_NOTE,
+)
 from lectern.agent.tools import AgentTool, Registry, ToolContext, ToolError, ToolResult
 from lectern.agent.turns import TurnManager
 from lectern.core.auth import LOCAL_USER
@@ -139,6 +146,102 @@ def test_a_sum_answered_from_memory_is_computed_by_lectern_and_the_draft_never_s
     assert CALC_ARGUMENTS not in str(transcript(store, project))  # asked, never stored
     call = next(e for e in seen if e["type"] == "tool")
     assert call["name"] == "code.write" and "1284.50" in call["arguments"]
+
+
+# A question with a number in it that asks for none to be worked out (ordinary set, ru-ideas):
+# its answer's amount opens the gate, but the model may say there is nothing to calculate.
+IDEAS = "I have 3 startup ideas: flowers, bikes, English courses. Which is easiest to start?"
+IDEAS_DRAFT = "English courses: you can start with about 500 EUR."
+
+
+def _schema(request: dict) -> dict:
+    return request["response_format"]["json_schema"]["schema"]
+
+
+def test_a_question_that_asks_for_no_number_may_say_there_is_nothing_to_calculate(store):
+    manager, project, handle = _manager(store, [
+        text_reply(IDEAS_DRAFT),
+        arguments("Nothing to compute: advice.", calculate=False),
+    ])  # fmt: skip
+
+    status, seen = _run(manager, project, IDEAS)
+
+    assert status == "done" and RAN == [] and len(handle.requests) == 2
+    ask = handle.requests[1]
+    assert ask["messages"][-1] == {"role": "user", "content": CALC_OR_NOTHING}
+    assert _schema(ask)["properties"]["calculate"] == {"type": "boolean"}
+    assert _schema(ask)["required"] == ["calculate", "name", "brief"]
+    assert _shown(seen) == IDEAS_DRAFT  # the held reply, as it was: not failed, not replaced
+    assert transcript(store, project) == [("user", IDEAS, None), ("assistant", IDEAS_DRAFT, None)]
+
+
+def test_a_question_that_asks_for_a_number_has_no_way_out(store):
+    manager, project, handle = _manager(store, [
+        text_reply("That's 4172.03."),
+        arguments("Add 1284.50, 377.25, 99.99 and 2410.30.", calculate=False),  # ignored
+        text_reply("The sum is 4172.04."),
+    ])  # fmt: skip
+
+    status, seen = _run(manager, project, SUM)
+
+    assert status == "done" and RAN == ["code.write"]
+    ask = handle.requests[1]
+    assert ask["messages"][-1] == {"role": "user", "content": CALC_ARGUMENTS}
+    assert "calculate" not in _schema(ask)["properties"]
+    assert _shown(seen) == "The sum is 4172.04."
+
+
+def test_an_implicit_calculation_runs_when_the_model_says_there_is_one(store):
+    question = "Rent is 450 EUR a month and parking 35 EUR. What do I pay for a year?"
+    manager, project, handle = _manager(store, [
+        text_reply("You pay 5,800 EUR."),  # wrong: 5,820
+        arguments("12 months of 450 EUR rent and 35 EUR parking.", calculate=True),
+        text_reply("You pay 5,820 EUR a year."),
+    ])  # fmt: skip
+
+    status, seen = _run(manager, project, question)
+
+    assert status == "done" and RAN == ["code.write"]
+    assert _shown(seen) == "You pay 5,820 EUR a year." and "5,800" not in str(seen)
+
+
+FIXES: list[int | None] = []
+
+
+def _fails_noting_fixes(ctx: ToolContext, params: _Brief) -> ToolResult:  # noqa: ARG001
+    FIXES.append(ctx.fixes)
+    return _fails(ctx, params)
+
+
+def test_a_failed_implicit_calculation_ends_at_once_with_no_guess(store):
+    """It may cost one start with one fix: the 9B's ru-ideas took 117 s, Lectern's script
+    failing after three fixes and the model then writing one of its own."""
+    FIXES.clear()
+    failing = [AgentTool(name="code.write", description="Write and run a script.", params=_Brief,
+                         run=_fails_noting_fixes), CODE[1]]  # fmt: skip
+    manager, project, handle = _manager(store, [
+        text_reply(IDEAS_DRAFT), arguments("Cost of starting each idea.", calculate=True),
+    ], tools=failing)  # fmt: skip
+
+    status, seen = _run(manager, project, IDEAS)
+
+    assert status == "done" and len(handle.requests) == 2  # no model call after it
+    assert FIXES == [loop.QUICK_FIXES] and loop.QUICK_FIXES == 1
+    assert _shown(seen) == loop.CALC_FAILED and "500" not in _shown(seen)
+
+
+def test_an_explicit_calculation_keeps_code_writes_own_fixes(store):
+    FIXES.clear()
+    tools = [AgentTool(name="code.write", description="Write and run a script.", params=_Brief,
+                       run=lambda ctx, p: (FIXES.append(ctx.fixes), ToolResult("4172.04"))[1]),
+             CODE[1]]  # fmt: skip
+    manager, project, handle = _manager(store, [
+        text_reply("That's 4172.03."), arguments("Add them."), text_reply("4172.04"),
+    ], tools=tools)  # fmt: skip
+
+    _run(manager, project, SUM)
+
+    assert FIXES == [None]
 
 
 def test_a_fact_from_general_knowledge_is_shown_as_it_is(store):

@@ -72,6 +72,9 @@ class ToolContext:
     # What the tool's `prepare` found out, for its card and its run in this same call (the
     # context is made once per call): image.generate keeps why its prompt wasn't rewritten.
     prepared: Any = None
+    # How many fixes code.write may try, when the loop wants fewer than its own (a calculation
+    # Lectern started for a question that didn't ask for one). None: the tool's own.
+    fixes: int | None = None
 
 
 @dataclass

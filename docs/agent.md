@@ -122,6 +122,17 @@ a year, a date, a time or a size ("1461 days", "47 * 43 = 2011", "15:05", "10 Au
 years by their context ("in 1945", "1945 року", "the 1920s", "(2008)", "1939–1945") and numbers
 glued to a word (4B, 1st) don't count either; a bare number from 1000 to 2199 still does.
 
+A question that asks for no number itself (no such word, no arithmetic, no percentage) can
+still have a number in its answer that nobody gave: an amount in advice ("start with about
+500 EUR"), a year in a description. There the schema-held request (`CALC_OR_NOTHING`) also lets
+the model say there is nothing to calculate (`"calculate": false`): no script runs, and the
+held reply is shown as it was. On the 9B, "What is ISO 9001?" and "Which of my 3 startup ideas
+is easiest?" had a script written all the same (+8 s and +113 s), its own arguments saying there
+was nothing to compute. If the model says there is something, the script gets one fix
+(`QUICK_FIXES`) instead of three, and if it fails the turn ends there with the message below:
+no second start, no guess. A question that asks for a number gets no way out, and its script
+the usual three fixes.
+
 When a calculation fails (`code.write` or `code.run` gave an error, the person stopped it, the
 arguments couldn't be written, or no model call is left for the answer), the reply after it is
 held too. If it still states a number that looks worked out (a failed run's output doesn't
