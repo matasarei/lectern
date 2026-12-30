@@ -1017,12 +1017,11 @@ def test_the_top_uninstall_script_picks_by_system_too(tmp_path):
     assert not _bundle(tmp_path).exists()
 
 
-# --- MLX --------------------------------------------------------------------------------------
+# --- no extras: MLX was removed ---------------------------------------------------------------
 
 
-def test_on_a_mac_lectern_is_installed_with_mlx(tmp_path):
+def test_on_a_mac_lectern_is_installed_without_extras(tmp_path):
     wheel = _wheel(tmp_path, "0.1.0")
     assert _install(tmp_path, wheel).returncode == 0
     (installed,) = [line for line in _log(tmp_path) if line.startswith("uv pip install")]
-    # The wheel with its `mlx` extra: MLX's text server, which Models & memory can switch on.
-    assert installed.endswith(f"{wheel}[mlx]")
+    assert installed.endswith(str(wheel))  # the bare wheel, no `[mlx]`

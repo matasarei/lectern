@@ -25,7 +25,7 @@ describe("ocrStepText", () => {
     expect(step({ phase: "clean", read: 3 }, loading("main"))).toBe(
       "loading the chat model to clean the text…",
     );
-    // With MLX on, cleanup loads the chat's GGUF model by name: the same thing to say.
+    // A model chosen for cleanup loads by name: the same thing to say.
     expect(step({ phase: "clean", read: 3 }, loading("main@qwen3.5-4b"))).toBe(
       "loading the chat model to clean the text…",
     );

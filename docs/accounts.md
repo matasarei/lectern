@@ -83,7 +83,7 @@ document faithfully. A script is written from the chat model's brief, without th
 what it prints is figures. A long chat's summary is never shown, and the chat itself still gets
 the rules. Chats ask the models without thinking. `POST /api/chat` with `thinking: true`
 (nothing in Lectern sends it) gets no thinking from llama.cpp, which keeps it apart from the
-reply, but an MLX model may write it into the reply. Web search is off until an admin switches it
+reply. Web search is off until an admin switches it
 on, and each search asks first. When it is on, a search's line in the chat shows the pages' own
 text as found. The answer written from it follows the rules.
 

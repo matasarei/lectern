@@ -49,7 +49,7 @@ def test_without_references_the_chats_model_rewrites_the_draft_by_the_guide():
         "The request: a cat on a roof\nNo reference pictures are given: mention none."
     )
     assert body["temperature"] == 0 and body["stream"] is False
-    assert "response_format" not in body  # plain text, so MLX can answer it too
+    assert "response_format" not in body  # plain text
 
 
 def test_with_references_it_sees_follows_the_vision_model_and_gets_the_pictures():

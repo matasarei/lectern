@@ -307,7 +307,7 @@ def test_a_member_is_told_so_instead_of_a_card_that_offers_the_download(ctx):
 
 
 def test_a_member_is_told_so_when_only_the_cleanup_model_is_missing(ctx):
-    chat, _ = _chat_on_mlx(ctx, "paddleocr-vl-1.6")
+    chat, _ = _cleans_by_name(ctx, "paddleocr-vl-1.6")
 
     with pytest.raises(ToolError, match=f"isn't downloaded.*only an admin.*{chat.title}"):
         _question(_as_member(ctx), name="lease-scan.pdf")
@@ -346,9 +346,8 @@ class OnDisk(FakeDownloads):
         return entry.id in self.ids or (entry.format == "onnx" and self.layout)
 
 
-def _chat_on_mlx(ctx, *on_disk: str, **downloads):  # noqa: ANN001, ANN002, ANN003, ANN202
-    """The chat runs on its MLX build, as on a Mac set up with MLX: cleanup asks for the
-    usual chat model by name."""
+def _cleans_by_name(ctx, *on_disk: str, **downloads):  # noqa: ANN001, ANN002, ANN003, ANN202
+    """A model chosen for cleanup that isn't the chat's: cleanup asks for it by name."""
     ctx.runtime = FakeRuntime(swap=True, missing="paddleocr-vl-1.6" not in on_disk)
     ctx.runtime.cleanup_key = lambda: "main@qwen3.5-4b"
     ctx.downloads = OnDisk(*on_disk, **downloads)
@@ -357,8 +356,8 @@ def _chat_on_mlx(ctx, *on_disk: str, **downloads):  # noqa: ANN001, ANN002, ANN0
     return catalog.load().get("qwen3.5-4b"), events
 
 
-def test_on_mlx_the_card_says_it_downloads_the_usual_chat_model_as_well(ctx):
-    chat, _ = _chat_on_mlx(ctx)
+def test_the_card_says_it_downloads_the_cleanup_model_as_well(ctx):
+    chat, _ = _cleans_by_name(ctx)
 
     question = _question(ctx, name="lease-scan.pdf")
 
@@ -369,26 +368,25 @@ def test_on_mlx_the_card_says_it_downloads_the_usual_chat_model_as_well(ctx):
     ) in question
 
 
-def test_on_mlx_with_the_ocr_model_there_the_card_names_only_the_chat_model(ctx):
-    chat, _ = _chat_on_mlx(ctx, "paddleocr-vl-1.6")
+def test_with_the_ocr_model_there_the_card_names_only_the_cleanup_model(ctx):
+    chat, _ = _cleans_by_name(ctx, "paddleocr-vl-1.6")
 
     question = _question(ctx, name="lease-scan.pdf", then_export="odt")
 
     assert "PaddleOCR" not in question and "also" not in question
     size = f"{chat.size / 1e9:.1f} GB"
     assert f"It downloads {chat.title} ({size}, {chat.licence}) to clean up the pages." in question
-    assert "MLX" not in question  # a model chosen for cleanup is fetched the same way
     assert question.endswith("When it finishes: export to ODT.")
 
 
-def test_on_mlx_with_both_models_there_the_card_mentions_no_download(ctx):
-    _chat_on_mlx(ctx, "paddleocr-vl-1.6", "qwen3.5-4b")
+def test_with_both_models_there_the_card_mentions_no_download(ctx):
+    _cleans_by_name(ctx, "paddleocr-vl-1.6", "qwen3.5-4b")
 
     assert "downloads" not in _question(ctx, name="lease-scan.pdf")
 
 
-def test_on_mlx_starting_downloads_both_models_then_opens_the_session(ctx):
-    chat, events = _chat_on_mlx(ctx)
+def test_starting_downloads_both_models_then_opens_the_session(ctx):
+    chat, events = _cleans_by_name(ctx)
 
     result = _call(START, ctx, name="lease-scan.pdf")
 
@@ -400,8 +398,8 @@ def test_on_mlx_starting_downloads_both_models_then_opens_the_session(ctx):
     assert len(ctx.ocr_jobs.started) == 1 and result.action["type"] == "open_tab"
 
 
-def test_on_mlx_a_failed_chat_model_download_starts_no_session(ctx):
-    chat, _ = _chat_on_mlx(ctx, "paddleocr-vl-1.6", fail=True)
+def test_a_failed_cleanup_model_download_starts_no_session(ctx):
+    chat, _ = _cleans_by_name(ctx, "paddleocr-vl-1.6", fail=True)
 
     with pytest.raises(ToolError, match=f"{chat.title}'s download failed: disk full"):
         _call(START, ctx, name="lease-scan.pdf")

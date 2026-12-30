@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -16,12 +15,10 @@ from lectern.agent.core_tools import CORE_TOOLS
 from lectern.agent.tools import Registry
 from lectern.agent.turns import TurnManager
 from lectern.core.auth import LOCAL_USER
-from lectern.hardware.tiers import Tier
 from lectern.modules.image.tools import GENERATE
 from lectern.projects.tables import MessageRow
-from lectern.runtime.supervisor import ModelChoice, ModelRuntime
 
-from ...agent.fake_model import SHAPE, FakeHandle, FakeRunner, make_runtime, text_reply
+from ...agent.fake_model import FakeHandle, make_runtime, text_reply
 from .fakes import gate_reply, images
 from .test_tools import Downloads
 
@@ -204,28 +201,3 @@ def test_an_answer_that_isnt_the_arguments_ends_the_turn_with_a_reason(chat, sto
     errors = [e for e in manager.channel((project.id, 1)).events if e["type"] == "error"]
     assert errors[0]["detail"] == "The model didn't write the arguments for image.generate."
     assert not (tmp_path / "bin" / "argv.json").exists()
-
-
-def test_on_mlx_the_typed_text_is_the_prompt(chat, store, tmp_path):
-    def mlx_runtime(handle):  # noqa: ANN001, ANN202
-        handle.model_id = "qwen3.5-4b-mlx"
-        return ModelRuntime(
-            budget=8 * 1024**3, unified=True, tier=Tier.MINIMUM,
-            resolve=lambda role: ModelChoice(
-                role, "qwen3.5-4b-mlx", Path("/m/q"), 2 * 1024**3, SHAPE, 8192, format="mlx"
-            ),
-            runner_for=lambda choice: FakeRunner(handle),
-        )  # fmt: skip
-
-    manager, project, handle = chat(
-        [gate_reply("A red barn in deep snow, winter morning."), text_reply("Here it is.")],
-        runtime=mlx_runtime,
-    )
-
-    assert asyncio.run(_send(manager, project, "a red barn in snow", IMAGE)) == "done"
-    argv = _argv(tmp_path)
-    assert argv[argv.index("-p") + 1] == "A red barn in deep snow, winter morning."
-    gate = handle.requests[0]  # no schema call; the gate's plain one, which MLX can answer
-    assert "response_format" not in gate
-    assert gate["messages"][1]["content"].startswith("The request: a red barn in snow\n")
-    assert len(handle.requests) == 2

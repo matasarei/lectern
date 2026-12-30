@@ -13,7 +13,6 @@ flowchart TB
   AGENT --> RT["Model runtime · leases + budget"]
   OCRJOB --> RT
   RT --> LS["llama-server · CUDA / Vulkan / Metal / CPU"]
-  RT -.-> MLX["mlx_lm.server · Apple Silicon"]
   MODS --> BOX["Podman or Docker · the script sandbox"]
   MODS --> SD["sd-cli · one per picture"]
   MODS --> VOICE["Piper voices · in process, CPU"]
@@ -158,8 +157,8 @@ version in a folder of its own so a failed install leaves the running one alone:
 
 - **Linux:** a `systemctl --user` service (`packaging/linux/`); or the Docker image
   (`packaging/docker/`).
-- **macOS:** Lectern.app in `~/Applications`, a menu-bar app built with `swiftc`, with the
-  MLX extra (`packaging/macos/`).
+- **macOS:** Lectern.app in `~/Applications`, a menu-bar app built with `swiftc`
+  (`packaging/macos/`).
 - **Windows:** a tray app built with the `csc.exe` that ships with Windows
   (`packaging/windows/`). It stops Lectern by setting a named event (`serve --stop-event`,
   `core/winevent.py`): Windows has no Ctrl+C for a process with no console, and Lectern's

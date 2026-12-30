@@ -3,9 +3,7 @@
 Defaults must be permissively licensed. That rule is enforced when the catalog loads, so a
 catalog edit can't quietly make a restricted model the default.
 
-Defaults are GGUF models, run by llama.cpp everywhere. A model can also have an MLX build: the
-same model in MLX's format, which `replaces` it on an Apple Silicon Mac when MLX is switched on
-and the build is downloaded (runtime/wiring.py). A build is never a default itself.
+Chat models are GGUF models, run by llama.cpp everywhere.
 
 A model's `roomy_defaults` are the roles it is the default for on a comfortable machine with room
 to spare (hardware/tiers.py `roomy`), in place of the comfortable tier's own default. That is how
@@ -211,7 +209,7 @@ class CatalogEntry(BaseModel):
     title: str
     quant: str
     roles: list[Role]
-    format: Literal["gguf", "mlx", "sd", "piper", "onnx"]
+    format: Literal["gguf", "sd", "piper", "onnx"]
     repo: str
     revision: str = Field(pattern=r"^[0-9a-f]{40}$")
     licence: str
@@ -225,7 +223,6 @@ class CatalogEntry(BaseModel):
     image: ImageSettings | None = None  # for an image model
     translate: TranslateSettings | None = None  # for a translation model
     voice: VoiceSettings | None = None  # for a voice
-    replaces: str | None = None  # an MLX build: the id of the GGUF model it stands in for
     notes: str | None = None
 
     @property
@@ -349,21 +346,6 @@ class CatalogEntry(BaseModel):
             raise ValueError(f"{self.id}: a layout model is one .onnx file")
         return self
 
-    @model_validator(mode="after")
-    def _an_mlx_build_stands_in_for_a_model(self) -> CatalogEntry:
-        if self.format != "mlx":
-            if self.replaces is not None:
-                raise ValueError(f"{self.id}: only an MLX build replaces another model")
-            return self
-        if self.replaces is None:
-            raise ValueError(f"{self.id}: an MLX build says which model it `replaces`")
-        if self.defaults or self.roomy_defaults:
-            raise ValueError(f"{self.id}: an MLX build can't be a default")
-        # An MLX model is a folder, and the runtime takes it from the first file's place.
-        if self.files.model[0].path != "config.json":
-            raise ValueError(f"{self.id}: an MLX build's first file is its config.json")
-        return self
-
 
 class Catalog(BaseModel):
     schema_version: int = Field(alias="schema")
@@ -426,37 +408,12 @@ class Catalog(BaseModel):
                 raise ValueError(f"{entry.id}: superseded by {newer_id}, itself superseded")
         return self
 
-    @model_validator(mode="after")
-    def _each_mlx_build_replaces_its_own_gguf_model(self) -> Catalog:
-        replaced: dict[str, str] = {}
-        for build in self.models:
-            if build.replaces is None:
-                continue
-            model = self.get(build.replaces)
-            if model is None:
-                raise ValueError(
-                    f"{build.id}: replaces {build.replaces!r}, which isn't in the catalog"
-                )
-            if model.format != "gguf":
-                raise ValueError(f"{build.id}: what it replaces must be a GGUF model")
-            if set(model.roles) != set(build.roles):
-                raise ValueError(f"{build.id}: must have the same roles as {model.id}")
-            if model.id in replaced:
-                raise ValueError(f"two MLX builds of {model.id}: {replaced[model.id]}, {build.id}")
-            replaced[model.id] = build.id
-        return self
-
     def get(self, model_id: str) -> CatalogEntry | None:
         return next((m for m in self.models if m.id == model_id), None)
 
-    def mlx_build_of(self, model: CatalogEntry) -> CatalogEntry | None:
-        """The MLX build that stands in for this model, when it has one."""
-        return next((m for m in self.models if m.replaces == model.id), None)
-
     def choices_for(self, role: str) -> list[CatalogEntry]:
-        """The models a role can be given, in catalog order. An MLX build isn't one: it
-        comes with its model."""
-        return [m for m in self.models if role in m.roles and m.replaces is None]
+        """The models a role can be given, in catalog order."""
+        return [m for m in self.models if role in m.roles]
 
     def layout_model(self) -> CatalogEntry | None:
         """The model that finds what is where on a scanned page."""

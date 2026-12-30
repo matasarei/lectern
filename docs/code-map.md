@@ -17,7 +17,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/core/accounts.py` | 377 | Users, sign-in rate-limit/backoff, login cookies (`logins` table) | `init_admin`, `add_user`, `set_child`, `children`, `sign_in`, `open_login`, `end_login`, `Logins` |
 | `src/lectern/core/passwords.py` | 65 | Argon2id password hashing and 15-char policy | `hash_password`, `verify`, `verify_nobody`, `check_new`, `WeakPassword` |
 | `src/lectern/core/db.py` | 79 | SQLite engine setup (WAL, foreign keys) and in-process Alembic migration | `make_engine`, `migrate`, `make_sessionmaker`, `get_session` |
-| `src/lectern/core/settings.py` | 73 | Key-value settings in the app database | `get`, `update`, `put` |
+| `src/lectern/core/settings.py` | 83 | Key-value settings in the app database | `get`, `update`, `put` |
 | `src/lectern/core/tables.py` | 135 | App DB ORM models (`lectern.sqlite`) | `Base`, `UserRow`, `LoginRow`, `SettingRow`, `ProjectRow`, `DownloadRow`, `ImageTimingRow` |
 | `src/lectern/core/winevent.py` | 69 | Windows named-event stop signal for tray app (`serve --stop-event`) | `wait_for`, `set_event` |
 | `src/lectern/core/winloop.py` | 91 | Windows ProactorEventLoop wrapper surviving dropped accepts | `gone_before_accepted`, `new_loop` |
@@ -25,9 +25,9 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/api/accounts.py` | 222 | `/api/login`, `/api/logout`, `/api/password`, `/api/users` | `SignInGate`, `whoami`, `sign_in`, `sign_out`, `change_password`, `list_users`, `add_user` |
 | `src/lectern/api/projects.py` | 366 | Project CRUD, file import/download/markdown preview, items, search, tabs | `list_projects`, `create_project`, `import_file`, `artifact_content`, `project_items`, `search_project` |
 | `src/lectern/api/sessions.py` | 346 | Chat session routes, message send, confirmations, stop, follow-ups, pins | `new_chat`, `get_chat`, `send`, `events`, `decide`, `stop`, `stop_tool`, `run_follow_up` |
-| `src/lectern/api/models.py` | 265 | Model catalog, role assignments, downloads, updates, removal | `list_models`, `set_role_model`, `start_download`, `update_model`, `remove_model` |
-| `src/lectern/api/runtime.py` | 112 | Runtime state, event stream/WS, unload, MLX setting | `get_runtime`, `runtime_events`, `unload`, `get_settings`, `put_settings` |
-| `src/lectern/api/firstrun.py` | 209 | First-run wizard state and llama-server download | `get_first_run`, `advance_first_run`, `download_engine` |
+| `src/lectern/api/models.py` | 270 | Model catalog, role assignments, downloads, updates, removal | `list_models`, `set_role_model`, `start_download`, `update_model`, `remove_model` |
+| `src/lectern/api/runtime.py` | 88 | Runtime state, event stream/WS, unload, runtime settings | `get_runtime`, `runtime_events`, `unload`, `get_settings`, `put_settings` |
+| `src/lectern/api/firstrun.py` | 164 | First-run wizard state and llama-server download | `get_first_run`, `advance_first_run`, `download_engine` |
 | `src/lectern/api/export.py` | 90 | Document and file export endpoints | `exporters`, `export` |
 | `src/lectern/api/chat.py` | 136 | Direct single-turn `/api/chat` streaming endpoint (used by `lectern chat`) | `chat`, `ChatRequest` |
 | `src/lectern/api/system.py` | 56 | Hardware/tier report and sandbox engine probe | `system_report`, `get_system`, `check_sandbox` |
@@ -42,7 +42,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/projects/search.py` | 109 | SQLite FTS5 indexing and prefix search over `artifact_text` | `index`, `remove`, `chunks`, `match_expression`, `search` |
 | `src/lectern/projects/preview.py` | 79 | File tab preview classification and DOCX/ODT-to-Markdown conversion | `preview_kind`, `document_markdown` |
 | `src/lectern/projects/html_page.py` | 292 | Bundles a project HTML file's local CSS/images/scripts as `data:` URLs for `/view` | `inline_page` |
-| `src/lectern/agent/loop.py` | 1126 | Agent turn loop, tool execution, confirmation cards, exact-number checks | `TurnRun`, `run_turn`, `run_tool`, `call_model`, `load_history`, `maybe_compact` |
+| `src/lectern/agent/loop.py` | 1111 | Agent turn loop, tool execution, confirmation cards, exact-number checks | `TurnRun`, `run_turn`, `run_tool`, `call_model`, `load_history`, `maybe_compact` |
 | `src/lectern/agent/turns.py` | 616 | Concurrent turn manager, SSE/WS replay channels, follow-up scheduling | `TurnManager`, `Channel`, `Busy` |
 | `src/lectern/agent/core_tools.py` | 665 | Core chat tools (`project.*`, `document.*`, `artifact.*`, `session.*`, `tab.*`, `chat.*`) | `core_registry`, `asked_for_file`, `asked_to_delete`, `said_by_person` |
 | `src/lectern/agent/export_tools.py` | 234 | `export.formats` and `export.run` tools | `export_tools`, `write_export` |
@@ -60,12 +60,12 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/documents/standard.py` | 51 | The fonts and paper sizes that reading a page and writing it go by | `FACES`, `FONT_NAMES`, `SHEETS`, `sheet_of_size`, `sheet_of_shape` |
 | `src/lectern/documents/from_text.py` | 123 | Converts Markdown, plain text, PDF text layer, or DOCX into a `Document` | `parse_markdown`, `parse_text`, `parse_pages` |
 | `src/lectern/modules/__init__.py` | 146 | Entry-point loader (`lectern.modules`) and per-turn tool registry assembly | `Module`, `ToolEnv`, `load_modules`, `tool_registry`, `EnvProbe` |
-| `src/lectern/modules/ocr/jobs.py` | 707 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
+| `src/lectern/modules/ocr/jobs.py` | 709 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
 | `src/lectern/modules/ocr/clean.py` | 835 | LLM page cleanup, JSON schema validation, hallucination/drop guards | `clean_page`, `page_message`, `keep_this_page`, `restore_missing_lines`, `upright_tables` |
 | `src/lectern/modules/ocr/assemble.py` | 480 | Multi-page assembly (drops running headers/footers, merges split blocks/tables) | `assemble`, `PageInput` |
 | `src/lectern/modules/ocr/store.py` | 556 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
-| `src/lectern/modules/ocr/api.py` | 458 | `/api/projects/{id}/ocr/*` routes | `new_ocr`, `get_ocr`, `answer_doubt`, `answer_others`, `rerun_page`, `clean_page_again` |
-| `src/lectern/modules/ocr/tools.py` | 299 | `ocr.start` and `ocr.note` chat tools | `StartParams`, `NoteParams` |
+| `src/lectern/modules/ocr/api.py` | 457 | `/api/projects/{id}/ocr/*` routes | `new_ocr`, `get_ocr`, `answer_doubt`, `answer_others`, `rerun_page`, `clean_page_again` |
+| `src/lectern/modules/ocr/tools.py` | 298 | `ocr.start` and `ocr.note` chat tools | `StartParams`, `NoteParams` |
 | `src/lectern/modules/ocr/pages.py` | 203 | PDF 300-dpi rasterisation (pypdfium2) and image normalisation (Pillow) | `rasterise`, `page_count`, `page_file`, `page_dpi` |
 | `src/lectern/modules/ocr/recognise.py` | 128 | Calls vision runner on a page PNG and collects token logprobs | `recognise`, `model_input`, `PageText` |
 | `src/lectern/modules/ocr/layout.py` | 172 | PP-DocLayoutV4 on the CPU, in process: a page's tables, pictures and text blocks | `LayoutFinder`, `Region`, `regions_from` |
@@ -105,15 +105,13 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/export_docx/exact.py` | 460 | A scanned page as a Word page: frames, floating tables, pictures | `add_page`, `add_section`, `alignment` |
 | `src/lectern/modules/export_docx/joined.py` | 90 | The part of a block over a page break that a page written as running text has | `part_on`, `lines_of` |
 | `src/lectern/modules/export_odt/__init__.py` | 122 | ODT exporter module (`export-odt`, odfdo) | `OdtExporter`, `OdtModule` |
-| `src/lectern/runtime/supervisor.py` | 767 | Model lease supervisor, LRU eviction, memory budget, image reservations, shared-context room | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
+| `src/lectern/runtime/supervisor.py` | 763 | Model lease supervisor, LRU eviction, memory budget, image reservations, shared-context room | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
 | `src/lectern/runtime/planner.py` | 214 | Estimates model + KV-cache memory (sliding-window layers sized apart) and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `swa_cells`, `FitPlan`, `DoesNotFit` |
-| `src/lectern/runtime/wiring.py` | 389 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `code_key`, `choices`, `cleanup_model`, `build_runtime` |
+| `src/lectern/runtime/wiring.py` | 334 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `code_key`, `choices`, `cleanup_model`, `build_runtime` |
 | `src/lectern/runtime/gguf_header.py` | 95 | Fast GGUF header metadata reader (skips tokenizer arrays; per-layer arrays whole on request) | `read_metadata` |
 | `src/lectern/runners/base.py` | 62 | Runner protocol and spec types | `Runner`, `RunnerHandle`, `RunnerSpec`, `MeasuredMemory` |
 | `src/lectern/runners/llamacpp.py` | 292 | Spawns and monitors `llama-server` processes on `127.0.0.1` | `LlamaCppRunner`, `LlamaCppHandle`, `InstallingLlamaCppRunner` |
 | `src/lectern/runners/binaries.py` | 306 | Pinned `llama.cpp` release assets, variant selection, SHA-256 installer | `LlamaCppInstaller`, `select_variant`, `LLAMA_CPP_BUILD` |
-| `src/lectern/runners/mlx.py` | 167 | Spawns `mlx_text_server` for Apple Silicon chat models | `MlxRunner`, `mlx_supported`, `mlx_available` |
-| `src/lectern/runners/mlx_text_server.py` | 95 | Auth-guarded wrapper around `mlx_lm.server` | `guard`, `main` |
 | `src/lectern/runners/sdcpp.py` | 225 | Pinned `stable-diffusion.cpp` (`sd-cli`) release installer | `SdCppInstaller`, `select_variant`, `SD_CPP_BUILD` |
 | `src/lectern/hardware/probe.py` | 184 | Unified GPU/RAM hardware probe (NVIDIA, Vulkan, Apple Silicon, CPU) | `probe`, `HardwareInfo`, `Gpu`, `best_gpu`, `gpu_budget` |
 | `src/lectern/hardware/tiers.py` | 91 | Classifies hardware into `comfortable`, `recommended`, `minimum`, `below_minimum`, and whether a comfortable machine is roomy (the 35B chat default) | `Tier`, `tier_for`, `roomy`, `effective_tier` |
@@ -121,7 +119,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/hardware/vulkan.py` | 101 | Parses `llama-server --list-devices` for AMD/Intel/UMA GPUs | `list_devices`, `parse_devices`, `gpus_from_devices` |
 | `src/lectern/hardware/apple.py` | 56 | macOS `sysctl` Apple Silicon unified memory probe | `probe`, `MacInfo` |
 | `src/lectern/hardware/sandbox.py` | 50 | Detects Podman or Docker CLI availability | `detect`, `SandboxRuntime` |
-| `src/lectern/catalog/catalog.py` | 282 | Loads and validates `src/lectern/catalog/models.yaml` | `Catalog`, `CatalogEntry`, `load_catalog`, `parse` |
+| `src/lectern/catalog/catalog.py` | 455 | Loads and validates `src/lectern/catalog/models.yaml` | `Catalog`, `CatalogEntry`, `load_catalog`, `parse` |
 | `src/lectern/downloads/manager.py` | 680 | Resumable Hugging Face model downloads, staging updates, disk-space checks | `DownloadManager`, `DownloadState`, `UpdateState`, `EventHub` |
 | `src/lectern/downloads/fetch.py` | 86 | Resumable `.part` file downloader with SHA-256 verification | `fetch_verified`, `DownloadError` |
 | `src/lectern/dev/agent_check.py` | 445 | `lectern dev agent-check` harness (`calc`, `tools`, `long`, `web`, `ocr`, `pdf`) | `run_agent_check`, `load_set`, `answer_matches` |
@@ -134,7 +132,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 
 | File | Line range | Section / symbols |
 |---|---|---|
-| `src/lectern/agent/loop.py` (1126L) | `L75-187` | `TurnRun`, `History`, `load_history`, `as_openai`, `store_message`, `Reply` |
+| `src/lectern/agent/loop.py` (1111L) | `L75-187` | `TurnRun`, `History`, `load_history`, `as_openai`, `store_message`, `Reply` |
 | | `L190-378` | `call_model`, `build_context`, `maybe_compact`, `_stream` |
 | | `L384-647` | `run_tool` (a tool's `prepare`, then its card), `_lift` (a call that worked lifts a failed one: `AgentTool.retries`), `_with_card_values`, `_run_stoppable`, `_ask` (confirmation card wait) |
 | | `L653-961` | `run_turn` (8-step loop), `_forced_call` (Image toggle), `_write_arguments` |
@@ -154,11 +152,11 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | | `L122-207` | `_Char`, `_Line`, `_PageText`, `_read`, `_Spot`, `_occurrences` |
 | | `L210-616` | `_Editor`: `apply`, `_locate`, `_close_match`, `_replace`, `_draw`, `_shift_rest` |
 | | `L623-709` | `_Style`, `_colour`, `_font_name`, `_zero_width`, `_object_text` |
-| `src/lectern/runtime/supervisor.py` (767L) | `L64-127` | `Priority`, `ModelChoice`, `Resident`, `Lease`, `Reservation` |
+| `src/lectern/runtime/supervisor.py` (763L) | `L64-127` | `Priority`, `ModelChoice`, `Resident`, `Lease`, `Reservation` |
 | | `L130-368` | `ModelRuntime.__init__`, `state`, `needs_room`, `turn_started`, `waiting_for_person` |
 | | `L373-591` | `lease`, `hold_context` (room in a model's shared context), `_acquire`, `job_hold`, `reserve` (image VRAM reservation), `_try_reserve` |
 | | `L593-767` | `_try_admit`, `_spare_ram`, `_commit_short`, `_load`, `_unload`, `unload_idle`, `stop_all` |
-| `src/lectern/modules/ocr/jobs.py` (685L) | `L91-289` | `OcrJobs`: `settle`, `summary`, `start`, `resume`, `pause`, `rerun`, `reclean`, `stop_all` |
+| `src/lectern/modules/ocr/jobs.py` (709L) | `L91-289` | `OcrJobs`: `settle`, `summary`, `start`, `resume`, `pause`, `rerun`, `reclean`, `stop_all` |
 | | `L293-396` | `_work` queue loop, `_asked_for_more`, `notice`, `_run` |
 | | `L398-576` | Phases: `_rasterise`, `_recognise`, `_clean`, `_assemble`, `_leased_unless_paused` |
 | `src/lectern/downloads/manager.py` (680L) | `L45-126` | `DownloadState`, `Installed`, `UpdateState`, `EventHub` |
@@ -176,9 +174,9 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | | `L452-742` | `groupReplies`, `Transcript`, `FinishedActions` (export buttons & OCR step links) |
 | | `L744-1174` | `UserMessage`, `ToolLine`, `Progress`, `ScriptCode`, `CardFields`, `ConfirmCard` |
 | | `L1176-1291` | `LiveReply`, `PinnedStrip`, `UsageLine`, `CompactionNote`, `ModelWait` |
-| `web/src/routes/settings/models.tsx` (905L) | `L55-306` | `ModelsPage`, `runsOnItsBuild`, `cleansWithTheChats` |
-| | `L308-638` | `RoleRow` (role selector + download/licence prompt), `InstalledCard` (update/remove) |
-| | `L640-905` | `MemoryGauge`, `SettingsCard` (MLX toggle), `WebSearchCard`, `BraveKey`, `HeldFor` |
+| `web/src/routes/settings/models.tsx` (832L) | `L58-260` | `ModelsPage`, `writesWithTheChats` |
+| | `L262-582` | `RoleRow` (role selector + download/licence prompt), `InstalledCard` (update/remove) |
+| | `L583-832` | `MemoryGauge`, `SettingsCard`, `WebSearchCard`, `BraveKey`, `HeldFor` |
 
 ## 3. HTTP & WebSocket routes
 
@@ -199,20 +197,20 @@ All `/api/*` routes except `/api/login` require `current_user` (`src/lectern/api
 | `POST /api/users/{login}/disabled` | `require_admin` | `src/lectern/api/accounts.py:211 (set_disabled)` |
 | `GET /api/system` | `current_user` | `src/lectern/api/system.py:35 (get_system)` |
 | `GET /api/system/sandbox` | `current_user` | `src/lectern/api/system.py:42 (check_sandbox)` |
-| `GET /api/first-run` | `current_user` | `src/lectern/api/firstrun.py:191 (get_first_run)` |
-| `POST /api/first-run` | `require_admin` | `src/lectern/api/firstrun.py:201 (advance_first_run)` |
-| `POST /api/first-run/engine` | `require_admin` | `src/lectern/api/firstrun.py:178 (download_engine)` |
-| `GET /api/models` | `current_user` | `src/lectern/api/models.py:38 (list_models)` |
-| `PUT /api/models/roles/{role}` | `require_admin` | `src/lectern/api/models.py:130 (set_role_model)` |
-| `POST /api/models/{model_id}/download` | `require_admin` | `src/lectern/api/models.py:194 (start_download)` |
-| `POST /api/models/{model_id}/update` | `require_admin` | `src/lectern/api/models.py:216 (update_model)` |
-| `DELETE /api/models/{name}` | `require_admin` | `src/lectern/api/models.py:232 (remove_model)` |
-| `GET /api/models/events` (SSE + WS) | `current_user` | `src/lectern/api/models.py:256 (model_events)`, `:263 (model_events_socket)` |
-| `GET /api/runtime` | `current_user` | `src/lectern/api/runtime.py:28 (get_runtime)` |
-| `GET /api/runtime/events` (SSE + WS) | `current_user` | `src/lectern/api/runtime.py:36 (runtime_events)`, `:42 (runtime_events_socket)` |
-| `POST /api/runtime/unload` | `require_admin` | `src/lectern/api/runtime.py:53 (unload)` |
-| `GET /api/runtime/settings` | `current_user` | `src/lectern/api/runtime.py:73 (get_settings)` |
-| `PUT /api/runtime/settings` | `require_admin` | `src/lectern/api/runtime.py:91 (put_settings)` |
+| `GET /api/first-run` | `current_user` | `src/lectern/api/firstrun.py:146 (get_first_run)` |
+| `POST /api/first-run` | `require_admin` | `src/lectern/api/firstrun.py:156 (advance_first_run)` |
+| `POST /api/first-run/engine` | `require_admin` | `src/lectern/api/firstrun.py:133 (download_engine)` |
+| `GET /api/models` | `current_user` | `src/lectern/api/models.py:39 (list_models)` |
+| `PUT /api/models/roles/{role}` | `require_admin` | `src/lectern/api/models.py:140 (set_role_model)` |
+| `POST /api/models/{model_id}/download` | `require_admin` | `src/lectern/api/models.py:197 (start_download)` |
+| `POST /api/models/{model_id}/update` | `require_admin` | `src/lectern/api/models.py:221 (update_model)` |
+| `DELETE /api/models/{name}` | `require_admin` | `src/lectern/api/models.py:237 (remove_model)` |
+| `GET /api/models/events` (SSE + WS) | `current_user` | `src/lectern/api/models.py:261 (model_events)`, `:268 (model_events_socket)` |
+| `GET /api/runtime` | `current_user` | `src/lectern/api/runtime.py:27 (get_runtime)` |
+| `GET /api/runtime/events` (SSE + WS) | `current_user` | `src/lectern/api/runtime.py:35 (runtime_events)`, `:41 (runtime_events_socket)` |
+| `POST /api/runtime/unload` | `require_admin` | `src/lectern/api/runtime.py:52 (unload)` |
+| `GET /api/runtime/settings` | `current_user` | `src/lectern/api/runtime.py:71 (get_settings)` |
+| `PUT /api/runtime/settings` | `require_admin` | `src/lectern/api/runtime.py:82 (put_settings)` |
 | `GET /api/projects` | `current_user` | `src/lectern/api/projects.py:73 (list_projects)` |
 | `POST /api/projects` | `current_user` | `src/lectern/api/projects.py:78 (create_project)` |
 | `GET /api/projects/{project_id}` | `current_user` | `src/lectern/api/projects.py:86 (get_project)` |
@@ -240,22 +238,22 @@ All `/api/*` routes except `/api/login` require `current_user` (`src/lectern/api
 | `DELETE /api/projects/{project_id}/sessions/{session_id}/pins/{pin_id}` | `current_user` | `src/lectern/api/sessions.py:336 (unpin)` |
 | `GET /api/exporters` | `current_user` | `src/lectern/api/export.py:44 (exporters)` |
 | `POST /api/projects/{project_id}/export` | `current_user` | `src/lectern/api/export.py:54 (export)` |
-| `POST /api/projects/{project_id}/ocr` | `current_user` | `src/lectern/modules/ocr/api.py:169 (new_ocr)` |
-| `GET /api/projects/{project_id}/ocr/models` | `current_user` | `src/lectern/modules/ocr/api.py:194 (ocr_models)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}` | `current_user` | `src/lectern/modules/ocr/api.py:211 (get_ocr)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}/pages/{number}/image` | `current_user` | `src/lectern/modules/ocr/api.py:217 (page_image)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}/pages/{number}/text` | `current_user` | `src/lectern/modules/ocr/api.py:229 (page_text)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}/document` | `current_user` | `src/lectern/modules/ocr/api.py:242 (get_document)` |
-| `PUT /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}` | `current_user` | `src/lectern/modules/ocr/api.py:260 (answer_doubt)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}/others` | `current_user` | `src/lectern/modules/ocr/api.py:293 (answer_others)` |
-| `DELETE /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}` | `current_user` | `src/lectern/modules/ocr/api.py:321 (reopen_doubt)` |
-| `PATCH /api/projects/{project_id}/ocr/{session_id}/pages/{number}` | `current_user` | `src/lectern/modules/ocr/api.py:345 (change_page)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/pages/{number}/rerun` | `current_user` | `src/lectern/modules/ocr/api.py:370 (rerun_page)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/pages/{number}/clean` | `current_user` | `src/lectern/modules/ocr/api.py:391 (clean_page_again)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/start-now` | `current_user` | `src/lectern/modules/ocr/api.py:404 (start_now)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/pause` | `current_user` | `src/lectern/modules/ocr/api.py:413 (pause)` |
-| `POST /api/projects/{project_id}/ocr/{session_id}/resume` | `current_user` | `src/lectern/modules/ocr/api.py:423 (resume)` |
-| `GET /api/projects/{project_id}/ocr/{session_id}/events` (SSE + WS) | `current_user` | `src/lectern/modules/ocr/api.py:433 (events)`, `:447 (events_socket)` |
+| `POST /api/projects/{project_id}/ocr` | `current_user` | `src/lectern/modules/ocr/api.py:168 (new_ocr)` |
+| `GET /api/projects/{project_id}/ocr/models` | `current_user` | `src/lectern/modules/ocr/api.py:193 (ocr_models)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}` | `current_user` | `src/lectern/modules/ocr/api.py:210 (get_ocr)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}/pages/{number}/image` | `current_user` | `src/lectern/modules/ocr/api.py:216 (page_image)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}/pages/{number}/text` | `current_user` | `src/lectern/modules/ocr/api.py:228 (page_text)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}/document` | `current_user` | `src/lectern/modules/ocr/api.py:241 (get_document)` |
+| `PUT /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}` | `current_user` | `src/lectern/modules/ocr/api.py:259 (answer_doubt)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}/others` | `current_user` | `src/lectern/modules/ocr/api.py:292 (answer_others)` |
+| `DELETE /api/projects/{project_id}/ocr/{session_id}/doubts/{doubt_id}` | `current_user` | `src/lectern/modules/ocr/api.py:320 (reopen_doubt)` |
+| `PATCH /api/projects/{project_id}/ocr/{session_id}/pages/{number}` | `current_user` | `src/lectern/modules/ocr/api.py:344 (change_page)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/pages/{number}/rerun` | `current_user` | `src/lectern/modules/ocr/api.py:369 (rerun_page)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/pages/{number}/clean` | `current_user` | `src/lectern/modules/ocr/api.py:390 (clean_page_again)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/start-now` | `current_user` | `src/lectern/modules/ocr/api.py:403 (start_now)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/pause` | `current_user` | `src/lectern/modules/ocr/api.py:412 (pause)` |
+| `POST /api/projects/{project_id}/ocr/{session_id}/resume` | `current_user` | `src/lectern/modules/ocr/api.py:422 (resume)` |
+| `GET /api/projects/{project_id}/ocr/{session_id}/events` (SSE + WS) | `current_user` | `src/lectern/modules/ocr/api.py:432 (events)`, `:446 (events_socket)` |
 | `GET /api/web/settings` | `current_user` | `src/lectern/modules/web/api.py:40 (get_settings)` |
 | `PUT /api/web/settings` | `require_admin` | `src/lectern/modules/web/api.py:50 (put_settings)` |
 | `PUT /api/web/key` | `require_admin` | `src/lectern/modules/web/api.py:57 (put_key)` |
@@ -289,8 +287,8 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 | `task.after` | core | always | `src/lectern/agent/followups.py:306` |
 | `code.run` | `sandbox` | no | `src/lectern/modules/sandbox/tools.py:301` |
 | `code.write` | `sandbox` | only to build image / download a coder an admin chose | `src/lectern/modules/sandbox/tools.py:755` |
-| `ocr.start` | `ocr` | always | `src/lectern/modules/ocr/tools.py:207` |
-| `ocr.note` | `ocr` | no | `src/lectern/modules/ocr/tools.py:265` |
+| `ocr.start` | `ocr` | always | `src/lectern/modules/ocr/tools.py:229` |
+| `ocr.note` | `ocr` | no | `src/lectern/modules/ocr/tools.py:287` |
 | `pdf.edit` | `pdf_edit` | when the page would look different | `src/lectern/modules/pdf_edit/tools.py:53` |
 | `pdf.fill` | `pdf_edit` | no | `src/lectern/modules/pdf_edit/tools.py:67` |
 | `image.generate` | `image` | always, with the Image toggle too | `src/lectern/modules/image/tools.py:397` |
@@ -304,7 +302,7 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 |---|---|---|---|
 | `lectern.sqlite` (`src/lectern/migrations/`) | `users` | `src/lectern/core/tables.py:38 (UserRow)` | Local user (`id=1`) and accounts (`login`, `password_hash`, `role`, `disabled`, `child`, 0008) |
 | | `logins` | `src/lectern/core/tables.py:60 (LoginRow)` | Active browser logins (`id_hash` SHA-256, per-login `token`, expiry) |
-| | `settings` | `src/lectern/core/tables.py:75 (SettingRow)` | App settings (role models, MLX toggle, web search enabled) |
+| | `settings` | `src/lectern/core/tables.py:75 (SettingRow)` | App settings (role models, runtime settings, web search enabled) |
 | | `projects` | `src/lectern/core/tables.py:82 (ProjectRow)` | Projects (`owner_id`, `uuid`, `name`, `root_path`, `removed_at`) |
 | | `downloads` | `src/lectern/core/tables.py:104 (DownloadRow)` | Model download status, progress, and installed Hugging Face `revision` |
 | | `image_timings` | `src/lectern/core/tables.py:121 (ImageTimingRow)` | Last generation duration per image model and pixel count |

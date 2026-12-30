@@ -127,11 +127,6 @@
     "download": "Download",
     "resume": "Resume download",
     "engine": "Engine",
-    "engineChoice": "Engine for the chat",
-    "engineLlama": "llama.cpp",
-    "engineLlamaWhy": "Runs every model. The chat is most reliable on it when it uses its tools.",
-    "engineMlx": "MLX",
-    "engineMlxWhy": "Apple's own engine: faster replies, more mistakes when the chat uses its tools. Scanned pages still need llama.cpp and a small model to clean them up, both downloaded the first time you scan.",
     "engineName": "llama.cpp ({{variant}}), runs the models",
     "engineRetry": "Try the engine again",
     "engineStalled": "No data for 30 seconds: the download seems stuck. After two minutes without any it stops, and you can try again.",
@@ -157,13 +152,10 @@
     "acceptAndDownload": "Accept licence and download",
     "downloadModel": "Download {{title}}",
     "acceptAndDownloadModel": "Accept the {{licence}} licence and download {{title}}",
-    "mlxBuild": "MLX build",
-    "runsOnBuild": "runs on its MLX build · {{quant}}",
     "cleanWhat": "Cleans up scanned pages.",
     "layoutWhat": "Finds tables and pictures on scanned pages. Runs on the CPU.",
     "cleanShares": "The chat's own model: nothing more is loaded for it.",
     "coderNotNeeded": "not needed: the chat model writes the scripts, so this can be removed",
-    "chosen": "used for this role",
     "modelFor": "Model for {{role}}",
     "option": "{{title}} · {{size}}",
     "optionRecommended": "{{title}} · {{size}} · recommended",
@@ -230,10 +222,7 @@
       "title": "If you chat during a job",
       "pause_job_after_current_item": "Pause the job after the current page",
       "chat_waits": "Chat waits until the job has finished"
-    },
-    "mlx": "Use MLX for MLX models (Apple Silicon)",
-    "mlxMissing": "MLX isn't installed with this Lectern, so every model runs on llama.cpp. The Mac installer adds it; from a checkout, run `uv sync --extra mlx` and start Lectern again.",
-    "mlxWhy": "MLX is Apple's own engine and can be faster on a Mac. Switched on, a model that has an MLX build runs on it: download the build under Models by role. A usual model already on disk goes on running until then. On MLX the chat makes more mistakes when it uses its tools. Scanned pages are still read and cleaned up on llama.cpp: cleaning one loads the model on the clean row beside the chat's."
+    }
   },
   "webSearch": {
     "title": "Web search",

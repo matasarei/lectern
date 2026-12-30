@@ -263,7 +263,7 @@ def test_an_idle_model_gives_way_when_its_role_asks_for_another():
         async with runtime.events.listen() as queue:
             async with runtime.lease("main"):
                 pass
-            _resolving_to(runtime, "main-mlx")
+            _resolving_to(runtime, "main-other")
             async with runtime.lease("main") as lease:
                 served = (await lease.client.get("/v1/models")).json()
             async with runtime.lease("main"):
@@ -271,11 +271,11 @@ def test_an_idle_model_gives_way_when_its_role_asks_for_another():
             return served, [queue.get_nowait() for _ in range(queue.qsize())]
 
     served, events = asyncio.run(go())
-    assert served == {"model": "main-mlx"}
-    assert runner.started == ["main-model", "main-mlx"]
+    assert served == {"model": "main-other"}
+    assert runner.started == ["main-model", "main-other"]
     assert not runner.handles[0].alive  # the old one was stopped, not left behind
     assert [(r["role"], r["model_id"]) for r in runtime.state()["residents"]] == [
-        ("main", "main-mlx")
+        ("main", "main-other")
     ]
     unloaded = [e for e in events if e["event"] == "unloaded"]
     assert [(e["model_id"], e["reason"]) for e in unloaded] == [("main-model", "changed")]
@@ -287,7 +287,7 @@ def test_a_model_in_use_stays_until_it_is_idle_even_if_its_role_asks_for_another
 
     async def go():
         async with runtime.lease("main"):
-            _resolving_to(runtime, "main-mlx")
+            _resolving_to(runtime, "main-other")
             async with runtime.lease("main") as second:  # a reply is being written on it
                 during = (await second.client.get("/v1/models")).json()
             assert runner.handles[0].alive
@@ -295,8 +295,8 @@ def test_a_model_in_use_stays_until_it_is_idle_even_if_its_role_asks_for_another
             return during, (await lease.client.get("/v1/models")).json()
 
     during, after = asyncio.run(go())
-    assert during == {"model": "main-model"} and after == {"model": "main-mlx"}
-    assert runner.started == ["main-model", "main-mlx"]
+    assert during == {"model": "main-model"} and after == {"model": "main-other"}
+    assert runner.started == ["main-model", "main-other"]
 
 
 def test_a_reply_being_written_keeps_its_model_between_its_model_calls():
@@ -312,7 +312,7 @@ def test_a_reply_being_written_keeps_its_model_between_its_model_calls():
     async def go():
         await runtime.turn_started(message=True)
         first = await served()
-        _resolving_to(runtime, "main-mlx")  # its MLX build finished downloading, say
+        _resolving_to(runtime, "main-other")  # another model chosen for it, say
         second = await served()  # the same reply, after a tool call
         by_a_job = await served(Priority.JOB)  # OCR cleanup, on the same model meanwhile
         await runtime.turn_ended()
@@ -321,8 +321,8 @@ def test_a_reply_being_written_keeps_its_model_between_its_model_calls():
         await runtime.turn_ended()
         return first, second, by_a_job, next_turn
 
-    assert asyncio.run(go()) == ("main-model", "main-model", "main-model", "main-mlx")
-    assert runner.started == ["main-model", "main-mlx"]
+    assert asyncio.run(go()) == ("main-model", "main-model", "main-model", "main-other")
+    assert runner.started == ["main-model", "main-other"]
 
 
 def test_a_change_of_settings_unloads_what_no_reply_is_being_written_with():
@@ -363,9 +363,9 @@ def _residents(runtime: ModelRuntime) -> list[str]:
 
 
 def test_a_copy_loaded_by_name_goes_when_its_job_is_done_with_it_after_a_change():
-    """OCR cleanup's copy of a model, cleaning a page when another cleanup model is chosen
-    (or MLX is switched off): the next page asks for another copy, and nothing asks for
-    this one again. It goes once the page is done, not when something needs its room."""
+    """OCR cleanup's copy of a model, cleaning a page when another cleanup model is chosen:
+    the next page asks for another copy, and nothing asks for this one again. It goes once
+    the page is done, not when something needs its room."""
     runtime, runner = _runtime(16, {"main": 2, "main@old": 2})
 
     async def go():

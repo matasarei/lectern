@@ -77,14 +77,7 @@ class ModelChoice:
     shape: planner.ModelShape
     tier_ctx: int
     mmproj: Path | None = None
-    format: str = "gguf"  # or "mlx"
     extra_args: tuple[str, ...] = ()  # for its runner, beyond the usual ones
-
-    @property
-    def shares_context(self) -> bool:
-        """Its requests share one context of the planned size: llama-server's slots draw on one
-        KV cache. mlx_lm.server gives each request a cache of its own, and is given no size."""
-        return self.format != "mlx"
 
 
 class NotAvailable(Exception):
@@ -175,10 +168,9 @@ class ModelRuntime:
         self.activity: dict | None = None
         self.engine: Any = None  # wiring.Engine: the llama.cpp build, for first-run to fetch
         # The key OCR cleanup leases by, whose answer is held to a JSON schema: the chat's own
-        # model, unless wiring knows better. A model can be chosen for cleanup, and on a Mac
-        # with MLX on the chat's model is an MLX build, whose server can't do that; wiring
-        # then names a GGUF model. And the model cleanup uses when none is chosen for it (a
-        # catalog id; None here, where there's no catalog to pick from).
+        # model, unless wiring knows better: a model can be chosen for cleanup. And the model
+        # cleanup uses when none is chosen for it (a catalog id; None here, where there's no
+        # catalog to pick from).
         self.cleanup_key: Callable[[], str] = lambda: "main"
         self.cleanup_default: Callable[[], str | None] = lambda: None
         # The model chosen for each role in Models & memory (role → catalog id); wiring reads
@@ -424,8 +416,8 @@ class ModelRuntime:
         One alone always goes, however large: it was built to fit the context on its own.
         `on_wait` is called once, when it has to wait. Stopped or failed, its room is free."""
         resident = lease.resident
-        # A lease made outside `lease`, or a runner whose requests share no context (MLX)
-        if resident is None or not resident.choice.shares_context:
+        # A lease made outside `lease`
+        if resident is None:
             yield
             return
         ticket = next(self._tickets)
