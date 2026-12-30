@@ -8,13 +8,19 @@ import pytest
 from sqlalchemy import select
 
 from lectern.agent.core_tools import CORE_TOOLS
-from lectern.agent.tools import Registry, ToolError
+from lectern.agent.tools import Registry, ToolError, ToolResult
 from lectern.agent.turns import TurnManager
 from lectern.catalog import catalog
 from lectern.core.auth import LOCAL_USER
 from lectern.hardware.tiers import Tier
 from lectern.modules.sandbox.container import IMAGE, RunResult, SandboxError
-from lectern.modules.sandbox.tools import CODE_RUN, CODE_WRITE, extract_code, output_labels
+from lectern.modules.sandbox.tools import (
+    CODE_RUN,
+    CODE_WRITE,
+    _runs_the_script,
+    extract_code,
+    output_labels,
+)
 from lectern.projects import files
 from lectern.projects.tables import MessageRow, ScriptRunRow
 from lectern.runners.base import RunnerError
@@ -338,6 +344,24 @@ def test_a_dotted_name_is_saved_under_its_cleaned_name(make_ctx):
     for asked in ("calc-23-percent-3718.40", "calc-23-percent-3718-40"):
         ran = asyncio.run(CODE_RUN.run(ctx, CODE_RUN.validate({"name": asked})))
         assert ran.text.startswith("Ran scripts/calc-23-percent-3718-40.py"), asked
+
+
+def test_a_name_with_nothing_left_runs_no_other_script(make_ctx):
+    """A name in Cyrillic cleans to the fallback "script": code.run("Звіт") ran whatever
+    script.py there was."""
+    ctx, _ = ctx_for(make_ctx, [GOOD])
+    assert write(ctx, name="script").text.startswith("Wrote scripts/script.py")
+
+    with pytest.raises(ToolError, match="No script 'Звіт'"):
+        asyncio.run(CODE_RUN.run(ctx, CODE_RUN.validate({"name": "Звіт"})))
+
+
+def test_the_repeat_guard_lifts_no_run_by_a_name_with_nothing_left():
+    saved = ToolResult("Wrote scripts/script.py", refs=[{"name": "scripts/script.py"}])
+    assert not _runs_the_script(saved, "code.run", json.dumps({"name": "Звіт"}))
+    assert _runs_the_script(saved, "code.run", json.dumps({"name": "script"}))
+    dotted = ToolResult("Wrote …", refs=[{"name": "scripts/calc-3718-40.py"}])
+    assert _runs_the_script(dotted, "code.run", json.dumps({"name": "calc-3718.40"}))
 
 
 @pytest.mark.parametrize("name", [None, 7, ["penalty"]])

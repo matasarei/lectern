@@ -68,7 +68,10 @@ def script_stem(name: str) -> str:
 def find_script(ctx: ToolContext, name: str) -> ArtifactRow:
     """A script in scripts/, by its name with or without the folder and the .py, or by the
     name code.write made of it: "calc-3718.40" was saved as calc-3718-40.py."""
-    for stem in dict.fromkeys([script_stem(name), clean_script_name(name)]):
+    stems = [script_stem(name), clean_script_name(name)]
+    if stems[1] == FALLBACK_NAME:  # nothing left of the name ("Звіт"): not just any script.py
+        stems.pop()
+    for stem in dict.fromkeys(stems):
         wanted = f"{SCRIPTS}/{stem}.py".casefold()
         for row in _live(ctx):
             if row.path.casefold() == wanted:
@@ -765,8 +768,15 @@ def _runs_the_script(result: ToolResult, tool: str, arguments: str) -> bool:
     so a second "penalty" is saved as "penalty (2)"."""
     if tool != CODE_RUN.name:
         return False
-    saved = {clean_script_name(ref["name"]) for ref in result.refs}
-    return clean_script_name(json.loads(arguments)["name"]) in saved
+    asked = json.loads(arguments)["name"]
+    if script_stem(asked).casefold() in {
+        script_stem(ref["name"]).casefold() for ref in result.refs
+    }:
+        return True
+    cleaned = clean_script_name(asked)  # nothing left of it ("Звіт"): matches no other script
+    return cleaned != FALLBACK_NAME and cleaned in {
+        clean_script_name(r["name"]) for r in result.refs
+    }
 
 
 CODE_WRITE = AgentTool(

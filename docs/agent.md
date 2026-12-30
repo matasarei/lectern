@@ -109,22 +109,22 @@ transcript as the model's own would, and the model answers from the output. Once
 
 What counts as worked out, in one rule (`numbers.worked_out`, `numbers.asks_to_work_out`):
 
-1. The check opens when the question has a number (a year or a date too; not a name such as
-   MP3, a list's marker or quoted code) or a word asking for one ("how many", "total",
-   "порахувати", "посчитать"), and the held reply has a number nobody gave: no message of the
+1. The check opens whenever the held reply has a number nobody gave: no message of the
    person's, no tool result but a failed calculation's, no pin, summary or attached file, nor
-   today's date. A weekday nobody named counts too; so does an amount after its currency's code
-   (EUR1050).
+   today's date. A list's markers, quoted code and names (MP3, Qwen3.5) don't count; a year, a
+   date or an amount after its currency's code (EUR1050) does, and so does a weekday nobody
+   named.
 2. There is no way out when the question has both an asking word or arithmetic ("47 * 43",
-   "120 - 75", "15%") and something given to work from: a number, or a text given in the
+   "120 - 75", "15%"; the plain nouns too: "number of", "length", "кількість", "количество")
+   and something given to work from: a number, or a text given in the
    message itself, by its shape (a quoted passage, text after a colon that follows the request,
    or lines after the first: "How many words are in this sentence: …"): the calculation always runs, with code.write's
    three fixes. A hyphen or slash between numbers without spaces is a range or a code ("3-5
    ideas", "ISO 9001-2015", "24/7"), not a minus.
 3. In every other case the schema-held request (`CALC_OR_NOTHING`) lets the model say there is
    nothing to calculate (`"calculate": false`), and the held reply is shown as it was. So "Who
-   won the 2018 World Cup?" may cost one short model call, but no script; "How tall is Everest?"
-   and "Summarise memo.md" start nothing. If the model says there is something, the script
+   won the 2018 World Cup?" or "How tall is Everest?" may cost one short model call, but no
+   script; a reply with no new number ("Hi!", a summary of what the file said) costs none. If the model says there is something, the script
    gets one fix (`QUICK_FIXES`), and if that fails the turn ends with the message below: no
    second start, no guess. If it can't write the arguments at all, the reply stands with a line
    added: "(Lectern couldn't check these numbers with a calculation.)"
@@ -146,12 +146,15 @@ it replaced, which asked the model once: [`acceptance/m1b.md`](acceptance/m1b.md
 
 Known limits of the rule:
 
-- A general-knowledge question in asking words with a number in it ("How many moons did
-  Jupiter have in 2020?") gets a calculation with no way out.
-- An asking word not in the lists, or a count over a text that isn't set apart in the
-  message (no quotes, no colon after the request, no further lines: "How many cities in this
-  list? Kyiv Lviv Odesa"), gets the way out, and the model decides. The 4B said there was
-  nothing to calculate for such a list once, and its wrong count was shown.
+- A general-knowledge question in asking words with something given in it ("How many moons
+  did Jupiter have in 2020?", a quoted title, a second line after the question) gets a
+  calculation with no way out; if that script fails, the right answer the model wrote is lost
+  for "I couldn't calculate this…".
+- A count over a text that isn't set apart in the message (no quotes, no colon after the
+  request, no further lines: "How many cities in this list? Kyiv Lviv Odesa"), and a total over
+  a file, get the way out, and the model decides. The 4B once said there was nothing to
+  calculate for such a list and showed "6 міст" above its own list of seven, ending
+  "(Загалом 7 міст.)".
 - A number glued to a word the reply wrote (8GB, 4B, 1st) counts like any other.
 - "I couldn't calculate this…" and the added line are in English, as Lectern's other chat
   messages are.

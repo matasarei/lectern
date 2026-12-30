@@ -62,14 +62,15 @@ _WEEKDAYS = re.compile(
 )
 # Words that ask for a number to be worked out, in English, Ukrainian and Russian, in their
 # usual forms ("count", "counting", not "country"; "mean of", not "What does MP3 mean?").
-# A word missing here costs a short model call, not a guess (lectern.agent.loop): this list
-# isn't meant to grow.
+# They decide only whether a calculation has a way out (`asks_to_work_out`): a word missing
+# here costs a short model call, not a guess (lectern.agent.loop). Not meant to grow.
 _ASKS_TO_WORK_OUT = re.compile(
     r"\b(?:how (?:many|much|long|old|far)|count|counts|counting|counted|number of|total"
+    r"|length|кількість|кількості|количество|количества"
     r"|sum|add up|add these|average|mean of|the mean|median|standard deviation|variance"
     r"|day of the week|weekday|what (?:time|date|day)|which (?:date|day)|percent|percentage"
     r"|calculate|calculating|calculation|compute|computing|work out|convert|converting"
-    r"|fraction|plus|minus|multiply|multiplied|divide|divided|subtract|what is \d|what's \d"
+    r"|fraction|plus|minus|multiply|multiplied|divide|divided|subtract|what is \d+|what's \d+"
     r"|скільки|порахуй|порахуйте|порахувати|підрахуй|підрахуйте|підрахувати|обчисли"
     r"|обчисліть|обчислити|розрахуй|розрахуйте|розрахувати|сума|суму|суми|додай|додайте"
     r"|додати|відніми|відняти|помнож\w*|поділи|поділіть|поділити|середнє|середній|середня"
@@ -89,14 +90,9 @@ def worked_out(draft: str, given: set[float], asked: str, said: str = "") -> lis
     given: each number none of `given` is (what the person, a file or a tool said), as written,
     but a list's markers, quoted code and names (MP3, Qwen3.5); and a weekday that neither
     `asked` nor `said` (the other given text) names. A year, a date, a time or a size counts
-    like any other number.
-
-    Only when the question has a number (a year or a date too) or a word asking for one; so
-    "How tall is Everest?" and "Summarise memo.md" start nothing. Whether the numbers found
-    were worked out, the question decides when it asks for one (`asks_to_work_out`), and the
-    model otherwise (lectern.agent.loop)."""
-    if not (_question_numbers(asked) or _ASKS_TO_WORK_OUT.search(asked)):
-        return []
+    like any other number. Whether they were worked out, the question decides when it asks for
+    a number from what it gives (`asks_to_work_out`), and the model otherwise
+    (lectern.agent.loop)."""
     found = [raw for raw, value in written_numbers(_bare(draft)) if value not in given]
     named = {m.casefold() for m in _WEEKDAYS.findall(f"{asked}\n{said}")}
     found += [m for m in _WEEKDAYS.findall(draft) if m.casefold() not in named]
@@ -113,11 +109,25 @@ def asks_to_work_out(asked: str) -> bool:
     return bool(asks and (_question_numbers(asked) or _gives_text(asked, asks.start())))
 
 
-# A passage given in quotes or as code: "…", “…”, «…», „…“, '…', ```…```.
-_QUOTED = re.compile(
-    r"\"[^\"\n]{2,}\"|“[^”]{2,}”|«[^»]{2,}»|„[^“”]{2,}[“”]|```.+?```|(?<!\w)'[^'\n]{2,}'(?!\w)",
-    re.DOTALL,
-)
+# A passage given in quotes or as code: "…", “…”, «…», „…“, ```…```, and '…' (bounded: an
+# apostrophe isn't a quote).
+_QUOTES = (('"', '"'), ("“", "”"), ("«", "»"), ("„", "“”"), ("```", "```"))
+_APOSTROPHES = re.compile(r"(?<!\w)'[^'\n]{2,200}'(?!\w)")
+
+
+def _quoted(text: str) -> bool:
+    """Whether `text` has a passage in quotes: an opening quote and its closing one with at least
+    two characters between. One scan for each kind, so a message of unclosed quotes costs no
+    more than reading it (a regex took 1.5 s over 20,000 of them, holding up the server)."""
+    for opening, closings in _QUOTES:
+        start = text.find(opening)
+        if start == -1:
+            continue
+        start += len(opening)
+        ends = [end for end in (text.find(c, start) for c in closings) if end != -1]
+        if ends and min(ends) - start >= 2:
+            return True
+    return bool(_APOSTROPHES.search(text))
 
 
 def _gives_text(asked: str, start: int) -> bool:
@@ -126,7 +136,7 @@ def _gives_text(asked: str, start: int) -> bool:
     first."""
     after = asked[start:]
     return bool(
-        _QUOTED.search(asked)
+        _quoted(asked)
         or re.search(r":\s*\S+\s+\S+", after)
         or len([line for line in asked.splitlines() if line.strip()]) > 1
     )

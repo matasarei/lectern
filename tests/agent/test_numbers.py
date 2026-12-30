@@ -41,15 +41,17 @@ def test_a_total_from_a_file_is_found_when_the_question_asks_for_one():
     assert _found("It comes to 1,313.25.", asked, memo) == ["1,313.25"]
 
 
-def test_reading_a_file_alone_starts_nothing():
+def test_what_a_file_read_gave_is_not_found():
     """On the 4B (job w89, tools set): "Summarise memo.md" was answered with the memo's
-    "Thursday", and "What sections does the lease have?" with "no section 4": a file read
-    opened the gate, and the calculation Lectern started was a script that printed the
-    memo. A question with nothing to work out from opens nothing, whatever was read."""
+    "Thursday", and the calculation Lectern started was a script that printed the memo. A
+    weekday or a number the file gave is given; a new one is found, and since the question
+    asks for none, the model says whether it was worked out."""
     memo = "The printer is broken; a technician comes on Thursday."
     assert _found("A technician comes on Thursday.", "Summarise memo.md.", memo) == []
     outline = "#c2 1. Сторони #c3 2. Предмет #c5 5. Строк дії"
-    assert _found('There is no section "4".', "What sections does the lease have?", outline) == []
+    asked = "What sections does the lease have?"
+    assert _found('There is no section "4".', asked, outline) == ["4"]
+    assert not asks_to_work_out(asked)
 
 
 def test_a_weekday_a_file_gave_is_not_found():
@@ -79,13 +81,7 @@ def test_given_numbers_dates_names_and_lists_are_not_found(asked, draft):
 @pytest.mark.parametrize(
     ("asked", "draft"),
     [
-        # general knowledge: nothing in the question to work a number out from
-        ("When did the Second World War end?", "The war ended in 1945."),
-        ("How tall is Mount Everest?", "Mount Everest is 8,849 m high."),
-        ("What is the boiling point of water?", "Water boils at 100 °C at sea level."),
-        ("Когда закончилась Вторая мировая война?", "2 сентября 1945 года, через 6 лет."),
-        # plain talk
-        ("Give me tips for sleeping well.", "Here are 3 tips: go to bed by 11, no coffee."),
+        # plain talk: no number in the reply that nobody gave
         ("Hi!", "Hello! How can I help?"),
         ("Привіт!", "Привіт! Чим можу допомогти?"),
     ],
@@ -274,3 +270,43 @@ def test_a_text_given_to_count_in_is_something_to_work_from(asked):
 )
 def test_an_asking_word_with_nothing_given_keeps_the_way_out(asked):
     assert not asks_to_work_out(asked)
+
+
+@pytest.mark.parametrize(
+    ("asked", "draft", "found"),
+    [
+        # a new number in any reply is found, whatever the question; when the question asks
+        # for none, the model says whether it was worked out (a short call, no script)
+        ("When did the Second World War end?", "The war ended in 1945.", ["1945"]),
+        ("How tall is Mount Everest?", "Mount Everest is 8,849 m high.", ["8,849"]),
+        ("Give me tips for sleeping well.", "3 tips: go to bed by 11, no coffee.", ["3", "11"]),
+        # a count asked with no number and no asking word on the list: the old gate missed these
+        ("Яка кількість слів у реченні «Мама мила раму»?", "Там 4 слова.", ["4"]),
+        ("Какое количество букв в слове «молоко»?", "В нём 5 букв.", ["5"]),
+        ("What is the length of the word 'Mississippi'?", "It has 11 letters.", ["11"]),
+    ],
+)
+def test_any_new_number_in_a_reply_is_found(asked, draft, found):
+    assert _found(draft, asked) == found
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Яка кількість слів у реченні «Мама мила раму»?",
+        "Какое количество букв в слове «молоко»?",
+        "What is the length of the word 'Mississippi'?",
+        "What is 120-75?",
+    ],
+)
+def test_length_and_count_nouns_and_what_is_a_number_are_explicit(asked):
+    assert asks_to_work_out(asked)
+
+
+def test_unclosed_quotes_are_read_in_one_scan():
+    """20,000 unclosed quotes took a regex 1.5 s, holding up the server; 100,000 of each kind
+    would have taken it minutes. One scan per kind reads them as fast as the text."""
+    for quote in ["“", "«", "„"]:  # opening quotes that never close
+        assert asks_to_work_out("How many " + f"{quote}x " * 100_000) is False
+    for quote in ["```", '"', "'"]:  # each closes the one before: only how long it takes
+        asks_to_work_out("How many " + f"{quote}x" * 100_000)

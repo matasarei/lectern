@@ -332,16 +332,52 @@ def test_a_range_or_an_asking_word_alone_leaves_the_model_a_way_out(store):
 
 
 def test_country_and_mean_are_not_requests_to_compute(store):
-    for question, draft in [
-        ("Which country hosted the 2008 Olympics?", "China, in Beijing, in 2008."),
-        ("What does MP3 mean?", "MPEG-1 Audio Layer III, from 1993."),
+    """Neither is an asking word: a new number in the reply gets the way out, never a forced
+    script; with none, nothing is asked."""
+    manager, project, handle = _manager(store, [text_reply("China, in Beijing, in 2008.")])
+    status, seen = _run(manager, project, "Which country hosted the 2008 Olympics?")
+    assert status == "done" and len(handle.requests) == 1 and RAN == []
+
+    draft = "MPEG-1 Audio Layer III, from 1993."
+    manager, project, handle = _manager(store, [
+        text_reply(draft), arguments("Nothing to compute.", calculate=False),
+    ])  # fmt: skip
+    status, seen = _run(manager, project, "What does MP3 mean?")
+    assert status == "done" and RAN == [] and _shown(seen) == draft
+    assert "calculate" in _schema(handle.requests[1])["properties"]
+
+
+def test_a_count_asked_with_a_noun_is_computed(store):
+    """ "Яка кількість…", "Какое количество…" and "What is the length…" have no number and no
+    asking word the old gate knew: they started nothing, and a guess was shown."""
+    for question, guess, answer in [
+        ("Яка кількість слів у реченні «Кіт сидів на теплій печі»?", "Там 5 слів.", "6 слів."),
+        ("Какое количество букв в слове «молоко»?", "В нём 7 букв.", "6 букв."),
+        ("What is the length of the word 'Mississippi'?", "It has 10 letters.", "11 letters."),
     ]:
-        manager, project, handle = _manager(store, [text_reply(draft)])
+        manager, project, handle = _manager(store, [
+            text_reply(guess), arguments(question), text_reply(answer),
+        ])  # fmt: skip
 
         status, seen = _run(manager, project, question)
 
-        assert status == "done" and len(handle.requests) == 1 and RAN == [], question
-        assert _shown(seen) == draft
+        assert status == "done" and RAN == ["code.write"], question
+        assert "calculate" not in _schema(handle.requests[1])["properties"], question
+        assert _shown(seen) == answer and guess not in str(seen), question
+
+
+def test_a_new_number_in_any_reply_may_be_left_as_it_is(store):
+    """No number and no asking word in the question: the reply's new number is still asked
+    about once, and the model may say there is nothing to calculate."""
+    draft = "Here are 3 tips:\n1. Go to bed early\n2. No coffee"
+    manager, project, handle = _manager(store, [
+        text_reply(draft), arguments("Nothing to compute.", calculate=False),
+    ])  # fmt: skip
+
+    status, seen = _run(manager, project, "Give me tips for sleeping well.")
+
+    assert status == "done" and RAN == [] and len(handle.requests) == 2
+    assert _shown(seen) == draft
 
 
 def test_unwritable_arguments_for_a_question_asking_for_no_number_keep_the_reply(store):
@@ -390,8 +426,8 @@ def test_a_fact_from_general_knowledge_is_shown_as_it_is(store):
 def test_numbers_the_person_gave_list_markers_and_plain_talk_start_nothing(store):
     for question, draft in [
         ("Remind me: rent 250.00 UAH, due on the 10th.", "Rent: 250.00 UAH, due on the 10th."),
-        ("Give me tips for sleeping well.", "Here are 3 tips:\n1. Go to bed early\n2. No coffee"),
-        ("What does MP3 stand for?", "MP3 is MPEG-1 Audio Layer III, from the 1990s."),
+        ("Give me tips for sleeping well.", "Here are some tips:\n1. Go to bed early\n2. Tea"),
+        ("What does MP3 stand for?", "MP3 is MPEG-1 Audio Layer III."),
         ("Hi!", "Hello, how can I help?"),
     ]:
         manager, project, handle = _manager(store, [text_reply(draft)])
