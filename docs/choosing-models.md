@@ -51,8 +51,6 @@ Choose it from the list beside its job. The next reply uses it.
 - **For faster answers,** try a smaller one. It makes more mistakes.
 - **After a new video card,** the recommendation changes but your choice doesn't. Choose **Use
   it** to switch.
-- **On a Mac,** MLX gives somewhat faster replies, but the chat makes more mistakes when it uses
-  its tools. Stay with llama.cpp unless speed matters more.
 
 ## Memory
 

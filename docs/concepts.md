@@ -89,9 +89,8 @@ The first time Lectern opens, an admin goes through two steps (`api/firstrun.py`
    exact answers are marked *not computed*, with a link to the setup steps and a button to
    check again.
 2. **Download.** The chat model for the tier (or another from the list), showing its size,
-   licence and the free disk space, and the llama.cpp build for the machine. On a Mac with MLX
-   switched on, the chat model's MLX build is downloaded instead. Nothing else is downloaded
-   up front: the OCR models and the sandbox image come the first time they're
+   licence and the free disk space, and the llama.cpp build for the machine. Nothing else is
+   downloaded up front: the OCR models and the sandbox image come the first time they're
    needed, each after asking.
 
 Then it opens the project list.

@@ -25,7 +25,6 @@ from lectern.hardware.probe import probe
 from lectern.hardware.tiers import effective_tier, roomy
 from lectern.modules.translate.languages import added_languages
 from lectern.projects.tables import iso
-from lectern.runners import mlx
 from lectern.runtime.supervisor import ModelInUse
 from lectern.runtime.wiring import CODE_ROLE, choices, cleans_pages, pick, role_model
 
@@ -62,10 +61,6 @@ def list_models(request: Request) -> dict:
     # nothing to choose (it isn't in settings.MODEL_DEFAULTS).
     if (layout := cat.layout_model()) is not None:
         defaults[LAYOUT_ROLE] = uses[LAYOUT_ROLE] = layout.id
-    runtime_settings = settings.get(
-        request.app.state.sessions, settings.RUNTIME_KEY, settings.RUNTIME_DEFAULTS
-    )
-    mlx_on = bool(runtime_settings["mlx_enabled"]) and mlx.mlx_available()
 
     # The translation models the languages added use: each language's own, and the one it had
     # while that downloads.
@@ -77,15 +72,8 @@ def list_models(request: Request) -> dict:
     }
 
     def used_by(m: catalog.CatalogEntry) -> list[str]:
-        """The roles that use the model now, cleanup of scanned pages among them. An MLX
-        build is used by the roles of the model it stands in for, while MLX is on; never by
-        cleanup, which it can't do."""
-        stands_for = m.replaces if mlx_on else None
-        roles = [
-            role
-            for role, model_id in uses.items()
-            if model_id == m.id or (model_id == stands_for and role != settings.CLEANUP)
-        ]
+        """The roles that use the model now, cleanup of scanned pages among them."""
+        roles = [role for role, model_id in uses.items() if model_id == m.id]
         return [*roles, TRANSLATE_ROLE] if m.id in translating else roles
 
     return {
@@ -108,7 +96,6 @@ def list_models(request: Request) -> dict:
                 "notes": m.notes,
                 "repo": m.repo,
                 "format": m.format,
-                "replaces": m.replaces,  # an MLX build: the model it stands in for
                 "suits_tier": m.suits(tier),  # listed for this computer's tier
                 "download": downloads.state(m).to_dict(),
                 "installed": _installed(downloads, m),  # None: nothing of it on disk
@@ -162,18 +149,6 @@ async def set_role_model(role: str, body: RoleModel, request: Request) -> dict:
         if entry is None:
             raise HTTPException(404, f"No model {model_id!r} in the catalog.")
         cleanup = role == settings.CLEANUP
-        if entry.replaces is not None and cleanup:
-            raise HTTPException(
-                409,
-                f"{entry.title} is an MLX build, which can't be held to the shape cleanup "
-                f"needs. Choose {entry.replaces}.",
-            )
-        if entry.replaces is not None:
-            raise HTTPException(
-                409,
-                f"{entry.title} is an MLX build. Choose {entry.replaces} and switch MLX on: "
-                "the build is used in its place.",
-            )
         if entry not in choices(role):
             raise HTTPException(
                 409,
@@ -226,12 +201,6 @@ async def start_download(
     entry = cat.get(model_id)
     if entry is None:
         raise HTTPException(404, f"No model {model_id!r} in the catalog.")
-    if entry.format == "mlx" and not mlx.mlx_supported():
-        # The page doesn't offer it here; a request made by hand shouldn't fill the disk
-        # with a model nothing on this machine can load.
-        raise HTTPException(
-            409, f"{entry.title} is an MLX model, and MLX only runs on Apple Silicon Macs."
-        )
     if entry.licence_notice and not (body and body.accept_licence):
         raise HTTPException(
             409,

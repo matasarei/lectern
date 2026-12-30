@@ -754,7 +754,7 @@ def _done(manager, project):
 
 
 def test_a_reply_has_a_speed_when_the_model_server_reports_none(setup, monkeypatch):
-    # MLX's server gives the token count and no timings; llama.cpp gives both.
+    # A server that gives the token count and no timings; llama.cpp gives both.
     _ticking_clock(monkeypatch)
     manager, project, _, _ = setup([text_reply("The", " lease", " runs", " from", " March.")])
     assert asyncio.run(turn(manager, project, "When does the lease start?")) == "done"

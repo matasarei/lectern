@@ -21,8 +21,7 @@ A module asks for a **role**, not a model:
 | `layout` | finds tables and pictures on scanned pages ([below](#the-layout-model)) |
 
 Cleaning up OCR pages has a choice of its own, `clean`: the chat's model unless another is
-picked. When the chat runs on MLX, cleanup uses the minimum tier's GGUF chat model, since it
-needs llama-server's JSON-schema output.
+picked.
 
 An admin picks a model for each role on the **Models & memory** page, except `translate` and
 `voice`, whose models are picked per language, and `layout`, which has one model. Any model the catalog
@@ -91,9 +90,8 @@ On an install that had one as its default, the scripts move to the chat model at
 the coder on disk included: a coder there doesn't become the role's choice, and keeping an
 installed model for a role on a tier change leaves this role alone. A coder an admin chose
 stays. Nothing is deleted: **Installed models** marks a coder nothing uses as not needed, for
-an admin to remove. The catalog also has MLX
-builds of the three Qwen3.5 chat models (see [MLX](#mlx)), and Z-Image-Turbo (Q4_K, 6.7 GB) as
-a second image model to choose.
+an admin to remove. The catalog also has Z-Image-Turbo (Q4_K, 6.7 GB) as a second image model
+to choose.
 
 Qwen3.6-35B-A3B was measured against the roomy machines' Qwen3.5-35B-A3B and isn't in the
 catalog. It is as fast, but calls `code.run` and `translate` less often, so it did worse on
@@ -165,7 +163,7 @@ newer version replaces it, named only where the language is offered that one; it
 this computer is meant for; or it isn't measured translating the language better than the chat
 model. Changing a language's model keeps the one it had translating until the new one is on
 disk; removing a language leaves its model on disk, for Models & memory to remove. Translation
-models run on llama-server, MLX or not.
+models run on llama-server.
 
 ## The layout model
 
@@ -258,17 +256,23 @@ certain to come back, and a crashed runner is started again on the next request.
   on a Mac. It is started with `--jinja`; OCR uses its log-probabilities and cleanup its
   JSON-schema output. An OCR model that gives places also gets `--special`: they come as special
   tokens, which llama-server otherwise leaves out of a reply.
-- **mlx_lm.server** runs the chat model on Apple Silicon (see below).
 - **sd-cli** (stable-diffusion.cpp) makes pictures: see [Image models](#image-models).
 - A Piper voice and the layout model have no runner: they run in the Lectern process (see
   [Voices](#voices) and [The layout model](#the-layout-model)).
 
-### MLX
+### MLX, removed
 
-On a Mac with Apple Silicon and mlx-lm installed (the Mac installer adds it), an admin can
-turn MLX on under Models & memory. The chat model then runs from its MLX build once that's
-downloaded; until then the GGUF build keeps running. MLX covers the `main` role only: OCR,
-handwriting, cleanup and code stay on llama-server.
+Lectern could run chat models on MLX until 2026-12. What its checks found:
+- **Gemma 4 12B on MLX** wrote `<image|>` inside Ukrainian words in 5 of 10 replies, and 0 of 20
+  on GGUF ([acceptance/gemma4-12b-mlx.md](acceptance/gemma4-12b-mlx.md)).
+- **Qwen3.5 9B on MLX** wrote `</think>` once, and Chinese inside Russian words once, in 60
+  replies, against none on GGUF. That is within chance, and it wasn't repeated
+  ([acceptance/qwen35-mlx.md](acceptance/qwen35-mlx.md)).
+- **Qwen3.5 4B on MLX** was as clean as its GGUF.
+
+The user chose precision, and one well-tested path, over a second engine. A stored MLX switch is
+ignored, the chat runs on the same model's GGUF, and a downloaded MLX build stays on disk, listed
+under Installed models for an admin to remove.
 
 ### Image models
 
@@ -428,8 +432,7 @@ holds its prompt and the most it may answer (`hold_context` in `runtime/supervis
 `agent/loop.py`) while it runs. A call that doesn't fit beside the ones running waits, in
 arrival order, and the chat says "Waiting for its turn" (a `queue` event); one alone always
 goes. A call stopped while it waits gives up its place, and one that ends, fails or is stopped
-frees its room. An MLX model holds none: `mlx_lm.server` gives each request a cache of its own,
-with no size shared between them (`ModelChoice.shares_context`). Only the chat's own calls and
+frees its room. Only the chat's own calls and
 `code.write`'s requests (`_ask_coder` in `modules/sandbox/tools.py`, on the chat's server where
 the chat's model writes the scripts) hold room so far: the plain `/api/chat` stream, OCR
 cleanup, translation and the image prompt check don't, and one of them beside large chats on
