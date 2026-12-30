@@ -15,39 +15,43 @@ shorter path from writing to running but taking the choice away from the model:
 
 How it works: [`../agent.md`](../agent.md#exact-answers).
 
-**Result on the final code** (a2fa714; later commits are docs only), each set once per model on
-2026-12-30 from 18:19 to 18:28, by the rule set before the runs (`RULE.md` in the job's results
-folder):
+**Result on the final code** (c550b02: the one rule of a8d5fb7, comments wrapped; later
+commits are docs only), each set once per model on 2026-12-30 from 18:46 to 18:59, by the rule
+set before the runs (`RULE.md` in the job's results folder):
 
 | | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
 |---|---|---|---|
 | calc (30) | 4B >= 29, 9B >= 27 | **28: goal missed** | **29** (stored 24, 25, 21) |
-| ordinary (10): scripts started | 0 | **0** (median −0.55 s against the old code) | **0** (median −0.1 s) |
-| implicit (6): wrong numbers shown | 0 | **0**, 6 right, all computed | **0**, 6 right, all computed |
+| tools (34) | 4B >= 29, 9B >= 30 | **31** (old code 31) | **33** (stored 32, 30, 33) |
+| ordinary (10): scripts started | 0 | **0** | **0** |
+| final-new (6), held out: wrong numbers shown, scripts for the 2 everyday ones | 0, 0 | **0, 0** (6 right) | **0, 0** (6 right) |
+| implicit (6): wrong numbers shown | 0 | **0** (6 right) | **0** (6 right) |
 
-- **calc, `penalty`, both models:** the model called `code.write` itself, and its own brief was
-  wrong. The 4B took April's rent as due on 10 May (20 days, 25.00 UAH); the 9B wrote a
-  formula of its own into the brief (`× days / 100 × 0.5%`, 0.625 UAH). Right: 62.50. The
-  script did what the brief said.
-- **calc, `digit-count-words`, 4B:** its own brief said "from 1 to 100" for "from one to two
-  hundred" (21, not 140). Until a2fa714 `code.write`'s description gave that very wording as
-  its example of numbers written in words; it is "a dozen" now, since an example from a test
-  set can't stay in a prompt. This is probably the cost of taking it out.
-- No calc answer was a guess: all 30 went through `code.write` on both models, Lectern starting
-  it for 10 on the 4B and 5 on the 9B.
-- implicit: the model started 4 of 6 on each model, Lectern 2, and none took the way out (each
-  has a `code.write` call, which a turn that took it can't have). How many ordinary prompts
-  took it can't be read: the app's own log lines aren't kept, and a way out leaves nothing in
-  the chat.
-- ordinary, slower than the old code: on the 4B 1 of 10 (`lease-summary` +0.6 s), on the 9B 3
-  (`uk-iso` +1.6 s, `uk-translate` +1.2 s, `birthday` +0.1 s).
-
-tools and the held-out calc-new-2 were not run on the final code; their results, and the
-earlier runs, are below with the commit each comes from.
+- **calc, `word-count`, both models: a wrong number shown.** "How many words are in this
+  sentence: The old lighthouse keeper counted seventeen ships…" has an asking word but no
+  number, so by the rule it gets the way out; both models said there was nothing to calculate,
+  and their counts went out unchecked (4B 24, 9B 16; it is 14). On a2fa714, where an asking
+  word alone gave no way out, both computed it. This is the rule's cost on a count asked in
+  words; it was not tuned to.
+- **calc, `workdays`, 4B:** Lectern started the script and the script was wrong (21 working
+  days in March 2027, taking holidays the question didn't ask for; it is 23). Not a guess.
+- tools: the 4B's three failures (`search-penalty`, `area`, `due-day`) are search loops, as
+  the old code's three were; the 9B's one (`landlord`) named the company in Russian spelling
+  ("Сервис"), the set wants Ukrainian.
+- No other calc answer was a guess: 29 of 30 went through `code.write` on each model, Lectern
+  starting 5 of them on each. final-new: the two sums of 1000-2199 amounts, the age and the
+  Ukrainian polite infinitive were all computed (Lectern started 2 on each model); the range
+  and the year question started no script.
+- **ordinary, seconds against the old code** (same prompts and settings): 4B 42.6 s → 19.0 s
+  in all, none slower, median −0.45 s; 9B 24.6 s → 26.9 s, 4 slower (`worldcup` 8.2 → 9.9 s,
+  `uk-iso` 1.7 → 3.5 s, `uk-translate` 0.8 → 2.1 s, `pet-names` 1.0 → 1.2 s), median −0.1 s.
+  The 9B's `worldcup` now has a number in its question, 2018, so it can cost the short
+  arguments call; no script ran for any of the ten.
 
 ## Earlier runs
 
-Calc, tools and the 4B's calc-new on 631e3fc–fdb8ceb (first 4B run) and 415b0a5 (second 4B
+On a2fa714 (before the one rule): calc 4B 28 (`penalty`, `digit-count-words`: the model's own
+briefs), 9B 29 (`penalty`); ordinary and implicit as above. Calc, tools and the 4B's calc-new on 631e3fc–fdb8ceb (first 4B run) and 415b0a5 (second 4B
 run, the 9B); calc-new-2 and ordinary on 12d5e93; implicit and ordinary on 01ccc0a. Both models
 met the calc and tools goals there:
 
@@ -225,3 +229,13 @@ year, date and glued-word exceptions are gone (the way out decides instead), the
 for a number are whole words, a calculation fails by its result's exit status
 (`ToolResult.failed`), and the held reply stands with a line in that last case. The final runs
 above are on this code.
+
+## One rule
+
+A review of 99bf9fd found the question's own patterns deciding too much: amounts of 1000-2199
+in a question dropped as years ("Rent 1200, utilities 1500: what do I pay?" started nothing),
+dates dropped (an age from two dates showed 39, not 38), infinitives lost ("Можеш
+порахувати…?"), and "3-5 ideas", "ISO 9001-2015" and "How long should I boil an egg?" with no
+way out. Since a8d5fb7 one rule decides ([`../agent.md`](../agent.md#exact-answers)): any
+number in the question opens the check; no way out only with an asking word or arithmetic and
+a number to work from; otherwise the model says. The final runs above are on this code.
