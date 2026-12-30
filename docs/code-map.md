@@ -78,7 +78,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/ocr/review.py` | 150 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks; an answer to a shaky or symbol question only while its page is unchanged (`answer_page`) | `Decision`, `page_fingerprint`, `answer_page`, `match_decisions`, `apply_decisions` |
 | `src/lectern/modules/ocr/text.py` | 75 | Detects and trims trailing repetition loops in OCR readings | `normalise`, `looped`, `cut_trailing_loop` |
 | `src/lectern/modules/sandbox/container.py` | 261 | Locked-down Podman/Docker execution (`lectern-sandbox:3`) | `Sandbox`, `RunResult`, `SandboxError`, `LOCKDOWN` |
-| `src/lectern/modules/sandbox/tools.py` | 772 | `code.write` (the chat's model, or a chosen coder, + test loop) and `code.run` tools | `run_script`, `stored_run`, `coder_request`, `ensure_coder`, `clean_script_name` |
+| `src/lectern/modules/sandbox/tools.py` | 766 | `code.write` (the chat's model, or a chosen coder, + test loop) and `code.run` tools | `run_script`, `stored_run`, `coder_request`, `ensure_coder`, `clean_script_name` |
 | `src/lectern/modules/pdf_edit/engine.py` | 709 | In-place PDF text replacement preserving embedded/system fonts (pypdfium2) | `apply_edits`, `Edit`, `Change`, `Result`, `EditFailed` |
 | `src/lectern/modules/pdf_edit/forms.py` | 300 | Reads and fills PDF AcroForm text fields and checkboxes | `form_fields`, `fill_form`, `Field`, `Filled` |
 | `src/lectern/modules/pdf_edit/embed.py` | 214 | Embeds an installed font in the fonts PDFium draws filled values in but doesn't embed (pypdf) | `embed_fonts`, `Embedded`, `FALLBACK_SANS` |
