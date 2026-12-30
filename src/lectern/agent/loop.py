@@ -1055,6 +1055,8 @@ async def _calculate(
     tool = run.registry.get(_CODE_WRITE)
     if tool is None:
         return ToolResult("Error: there is no script sandbox to compute this with.")
+    log.info("A reply stated a number no tool gave: Lectern computes it (project %s, chat %s)",
+             run.project.id, run.session_id)  # fmt: skip
     try:
         arguments = await _write_arguments(
             run, history, tool, CALC_ARGUMENTS, ["name", "brief"], optional=("inputs",)

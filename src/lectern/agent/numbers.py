@@ -80,6 +80,7 @@ _WEEKDAYS = re.compile(
 # with none of them, no digit and no file read ("How tall is Everest?") is general knowledge.
 _ASKS_TO_WORK_OUT = re.compile(
     r"\b(?:how (?:many|much|long|old)|count\w*|number of|total|sum|average|mean|median"
+    r"|day of the week|weekday|день тижня|день недели"
     r"|percent\w*|difference|calculat\w*|comput\w*|convert\w*"
     r"|скільки|порахуй\w*|підрахуй\w*|обчисл\w*|розрахуй\w*|сум[аиуі]|разом|середн\w*"
     r"|відсот\w*|різниц\w*"
@@ -93,17 +94,25 @@ def worked_out(draft: str, given: set[float], asked: str, *, read: bool = False)
     """What in `draft`, a reply to the person's message `asked`, looks worked out rather than
     given: each number none of `given` is (what the person, a file or a tool said), as written,
     and a weekday the person didn't name. Only when there is something to work out from: the
-    question has a digit, asks for a number in words ("how many", "скільки", "сколько",
-    "total"), or the turn `read` a file. So "How tall is Everest?" starts nothing. Never
-    counted: a list's markers, dates and times, years on their own (the war ended in 1945),
-    numbers that are part of a name (MP3, 4B, COVID-19), ordinals, and quoted code."""
-    if not (read or re.search(r"\d", asked) or _ASKS_TO_WORK_OUT.search(asked)):
+    question has a number that isn't a date or a year, asks for one in words ("how many",
+    "скільки", "сколько", "total", "day of the week"), or the turn `read` a file. So "How tall
+    is Everest?" and "Who won the 2018 World Cup?" start nothing. Never counted: a list's
+    markers, dates and times, years on their own (the war ended in 1945), numbers that are part
+    of a name (MP3, 4B, COVID-19), ordinals, and quoted code."""
+    if not (read or numbers_in(_plain_numbers(asked)) or _ASKS_TO_WORK_OUT.search(asked)):
         return []
-    text = _CODE.sub(" ", draft)
-    text = LIST_MARKER.sub(" ", text)
-    for pattern in (_DATES, _IN_A_WORD, _YEAR):
-        text = pattern.sub(" ", text)
+    text = _plain_numbers(draft)
     found = [raw for raw, value in written_numbers(text) if value not in given]
     named = {m.casefold() for m in _WEEKDAYS.findall(asked)}
     found += [m for m in _WEEKDAYS.findall(text) if m.casefold() not in named]
     return list(dict.fromkeys(raw.strip() for raw in found))
+
+
+def _plain_numbers(text: str) -> str:
+    """`text` without what isn't a number anyone worked out: quoted code, a list's markers,
+    dates and times, years, and numbers that are part of a name."""
+    text = _CODE.sub(" ", text)
+    text = LIST_MARKER.sub(" ", text)
+    for pattern in (_DATES, _IN_A_WORD, _YEAR):
+        text = pattern.sub(" ", text)
+    return text

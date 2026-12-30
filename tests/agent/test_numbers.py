@@ -71,6 +71,8 @@ def test_given_numbers_dates_names_and_lists_are_not_found(asked, draft):
         ("When did the Second World War end?", "The war ended in 1945."),
         ("How tall is Mount Everest?", "Mount Everest is 8,849 m high."),
         ("What is the boiling point of water?", "Water boils at 100 °C at sea level."),
+        ("Who won the 2018 FIFA World Cup?", "France won it, 4-2 against Croatia."),
+        ("Когда закончилась Вторая мировая война?", "2 сентября 1945 года, через 6 лет."),
         # plain talk
         ("Give me tips for sleeping well.", "Here are 3 tips: go to bed by 11, no coffee."),
         ("Hi!", "Hello! How can I help?"),
