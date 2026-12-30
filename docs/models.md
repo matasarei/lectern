@@ -262,12 +262,17 @@ certain to come back, and a crashed runner is started again on the next request.
 
 ### MLX, removed
 
-Lectern ran chat models on MLX until 2026-12; it was removed because MLX builds wrote stray
-markers into replies that their GGUF builds never did: Gemma 4 12B `<image|>` inside Ukrainian
-words ([acceptance/gemma4-12b-mlx.md](acceptance/gemma4-12b-mlx.md)), Qwen3.5 9B `</think>` and
-Chinese inside Russian words ([acceptance/qwen35-mlx.md](acceptance/qwen35-mlx.md)); precision
-comes before speed. A stored MLX switch is ignored, the chat runs on the same model's GGUF, and a
-downloaded MLX build stays on disk, listed under Installed models for an admin to remove.
+Lectern could run chat models on MLX until 2026-12. What its checks found:
+- **Gemma 4 12B on MLX** wrote `<image|>` inside Ukrainian words in 5 of 10 replies, and 0 of 20
+  on GGUF ([acceptance/gemma4-12b-mlx.md](acceptance/gemma4-12b-mlx.md)).
+- **Qwen3.5 9B on MLX** wrote `</think>` once, and Chinese inside Russian words once, in 60
+  replies, against none on GGUF. That is within chance, and it wasn't repeated
+  ([acceptance/qwen35-mlx.md](acceptance/qwen35-mlx.md)).
+- **Qwen3.5 4B on MLX** was as clean as its GGUF.
+
+The user chose precision, and one well-tested path, over a second engine. A stored MLX switch is
+ignored, the chat runs on the same model's GGUF, and a downloaded MLX build stays on disk, listed
+under Installed models for an admin to remove.
 
 ### Image models
 

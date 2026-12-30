@@ -375,9 +375,10 @@ models a checkout already downloaded.
 
 ### MLX was removed
 
-Earlier versions could run the chat on MLX. Its builds wrote stray markers into replies that
-the same models never wrote on llama.cpp, so Lectern runs every model on llama.cpp (Metal)
-again ([docs/models.md](docs/models.md#mlx-removed)). After the update, a chat that ran on MLX
+Earlier versions could run the chat on MLX. Lectern now runs every model on llama.cpp (Metal),
+one well-tested path rather than a second engine. Gemma 4 12B's MLX build wrote a stray marker
+inside Ukrainian words; the Qwen3.5 builds were checked too, and the measurements are in
+[docs/models.md](docs/models.md#mlx-removed). After the update, a chat that ran on MLX
 runs on the same model's usual file; if that isn't downloaded, Models & memory offers it. An
 MLX build you downloaded stays on disk until you remove it under "Installed models".
 

@@ -7,8 +7,8 @@ so these two were checked for the same kind of fault before anything else. The 4
 first, then the 9B, against their GGUF builds with the same prompts.
 
 **Outcome: MLX was removed from Lectern** ([models.md](../models.md#mlx-removed)). The user
-decided it after the 4B's second round: precision comes before speed, and any stray marker
-counts against MLX. What was measured:
+decided it after the 4B's second round, choosing precision and one well-tested path over a
+second engine. The measurements below don't show a fault on every MLX build. What was measured:
 - **First round, 60 replies a build, by the first rule:** the fault was shown for both, so
   neither was safe by that rule.
   - The 4B: 3 replies with a broken word on MLX, against 2 on GGUF, and no stray token on
@@ -22,9 +22,10 @@ counts against MLX. What was measured:
   - MLX as shipped: no stray token, 4 broken words and 2 wrong-language replies, against 0, 5
     and 1 on GGUF.
   - MLX with llama-server's sampling: 0, 5 and 0.
-- **The 9B's second round wasn't run:** stopped by the user's decision. Its first round, with
-  `</think>` and Chinese inside Russian words against none on GGUF, is the reason for the
-  removal. Whether matched sampling changes it is untested.
+- **The 9B's second round wasn't run:** stopped by the user's decision. So it has only its
+  first round: `</think>` once and Chinese inside Russian words once, in 60 replies, against
+  none on GGUF. That is within chance and wasn't repeated. Whether matched sampling changes it
+  is untested.
 - **Found before the second round:** the two servers didn't sample the same way. mlx-lm drew from
   the whole distribution at temperature 0.6; llama-server cut its tail
   ([below](#sampling-on-the-two-servers)).
@@ -148,10 +149,11 @@ first session, and is judged on its own replies only.
 Read from the code and from the servers' own output, before any second-round session:
 - **Lectern:** the chat loop sends `temperature` 0.6 and no other sampling value
   (`agent/loop.py`). Neither server was started with sampling flags.
-- **llama-server b11236:** every slot of the first round's 9B GGUF sessions logs
-  `top_k = 40, top_p = 0.950, min_p = 0.050`, with temperature 0.600 and the repeat, frequency
-  and presence penalties off. The GGUFs have no `general.sampling.*` keys, so these are
-  llama.cpp's own defaults.
+- **llama-server b11236:** the first round's 9B GGUF session logs
+  `top_k = 40, top_p = 0.950, min_p = 0.050` at each of its 98 slot launches, with temperature
+  0.600 and the repeat, frequency and presence penalties off. The source is its llama-server
+  log, `runs/lang-9b-gguf/run-dir/qwen3.5-9b/server.log`, in the job's test-run folder. The
+  GGUFs have no `general.sampling.*` keys, so these are llama.cpp's own defaults.
 - **mlx-lm 0.32.0:** `server.py` takes `top_p`, `top_k` and `min_p` from the request, else from
   its command line, which defaults to 1.0, 0 (off) and 0.0 (off), with the penalties off. The
   Qwen MLX builds have no `generation_config.json`.
