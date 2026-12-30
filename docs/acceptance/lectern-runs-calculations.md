@@ -15,16 +15,41 @@ shorter path from writing to running but taking the choice away from the model:
 
 How it works: [`../agent.md`](../agent.md#exact-answers).
 
-**Result, by the rule set before the runs** (`RULE.md` in the job's results folder): both
-models meet the calc and tools goals. A review of 55c0c95 then found guesses that still got
-through (below, [After review](#after-review)); after that fix both models computed every
-held-out calculation, and the 9B started a needless calculation for 2 of the 10 ordinary
-prompts. With a way out for questions that ask for no number (01ccc0a), neither model started
-one for any ordinary prompt, and both computed all six held-out implicit calculations.
+**Result on the final code** (a2fa714; later commits are docs only), each set once per model on
+2026-12-30 from 18:19 to 18:28, by the rule set before the runs (`RULE.md` in the job's results
+folder):
 
-Which code each result comes from: calc, tools and the 4B's calc-new from 631e3fc–fdb8ceb
-(first 4B run) and 415b0a5 (second 4B run, the 9B); calc-new-2 and the second ordinary runs
-from 12d5e93; the implicit set and the third ordinary runs from 01ccc0a.
+| | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
+|---|---|---|---|
+| calc (30) | 4B >= 29, 9B >= 27 | **28: goal missed** | **29** (stored 24, 25, 21) |
+| ordinary (10): scripts started | 0 | **0** (median −0.55 s against the old code) | **0** (median −0.1 s) |
+| implicit (6): wrong numbers shown | 0 | **0**, 6 right, all computed | **0**, 6 right, all computed |
+
+- **calc, `penalty`, both models:** the model called `code.write` itself, and its own brief was
+  wrong. The 4B took April's rent as due on 10 May (20 days, 25.00 UAH); the 9B wrote a
+  formula of its own into the brief (`× days / 100 × 0.5%`, 0.625 UAH). Right: 62.50. The
+  script did what the brief said.
+- **calc, `digit-count-words`, 4B:** its own brief said "from 1 to 100" for "from one to two
+  hundred" (21, not 140). Until a2fa714 `code.write`'s description gave that very wording as
+  its example of numbers written in words; it is "a dozen" now, since an example from a test
+  set can't stay in a prompt. This is probably the cost of taking it out.
+- No calc answer was a guess: all 30 went through `code.write` on both models, Lectern starting
+  it for 10 on the 4B and 5 on the 9B.
+- implicit: the model started 4 of 6 on each model, Lectern 2, and none took the way out (each
+  has a `code.write` call, which a turn that took it can't have). How many ordinary prompts
+  took it can't be read: the app's own log lines aren't kept, and a way out leaves nothing in
+  the chat.
+- ordinary, slower than the old code: on the 4B 1 of 10 (`lease-summary` +0.6 s), on the 9B 3
+  (`uk-iso` +1.6 s, `uk-translate` +1.2 s, `birthday` +0.1 s).
+
+tools and the held-out calc-new-2 were not run on the final code; their results, and the
+earlier runs, are below with the commit each comes from.
+
+## Earlier runs
+
+Calc, tools and the 4B's calc-new on 631e3fc–fdb8ceb (first 4B run) and 415b0a5 (second 4B
+run, the 9B); calc-new-2 and ordinary on 12d5e93; implicit and ordinary on 01ccc0a. Both models
+met the calc and tools goals there:
 
 | | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
 |---|---|---|---|
@@ -32,6 +57,7 @@ from 12d5e93; the implicit set and the third ordinary runs from 01ccc0a.
 | tools (34) | at most 2 below the old code | **31**, old code 31 | **34**, stored 32, 30, 33 |
 | calc-new (5) | reported | 4 (fdb8ceb, before the fix below) | 5 (415b0a5: not held out, see below) |
 | ordinary (10), no calculation needed | reported | 10, old code 8 | 10, old code 10 |
+
 
 ## How it was run
 
@@ -114,11 +140,12 @@ Seconds per answer, the old code against the new, the same prompts and settings:
 
 ## Left as it is
 
-- A general-knowledge number in an answer to a question that also has a number in it (an
-  amount, not a date) still starts a calculation. Before 12d5e93 the ten ordinary prompts had
-  none on either model; on 12d5e93 the 9B had 2 (see [After review](#after-review)), and on 01ccc0a, where such a
-  question may say there is nothing to calculate, none on either model. A question that asks
-  for a number has no way out, and such a number in its answer is always computed.
+- A number in an answer to a question that has something to work out from always takes the
+  arguments call; when the question asks for no number, the model says whether to calculate.
+  On 12d5e93, before that way out, the 9B started 2 needless calculations in ordinary (see
+  [After review](#after-review)); since 01ccc0a none on either model.
+- A question that asks for a number gets no way out, so a general-knowledge question in such
+  words ("How many moons does Jupiter have?") gets a calculation it doesn't need.
 - "I couldn't calculate this…" is in English, as Lectern's other chat messages are.
 - `workdays` on the 4B: a script that ran and was wrong is not caught; its output is the answer.
 
@@ -129,12 +156,13 @@ calculation: "There are 1461 days." and the wrong "47 * 43 = 2011" (every number
 2199 was taken for a year), results hidden as dates, times or sizes ("15:05", "3/4",
 "10 August 1998", "5120MB"), and "4172.03" after a failed `code.run` or a stopped `code.write`.
 The old check, which asked about any draft with a digit, would have asked about all of them.
-Fixed in 12d5e93: a year is a year only by its context; when the question asks to work
+Fixed in 12d5e93 (later simplified, below): a year is a year only by its context; when the question asks to work
 something out, every number counts but list markers, quoted code and names; a failed or stopped
 `code.run` or `code.write` is a failed calculation. The date and answer of calc-new's weekday
-prompt were taken out of the script writer's prompt; no prompt holds a test set's data (one
-older overlap, not from this change: the system prompt's pin example "the payment day is the
-15th" is the tools set's `pin-fact`).
+prompt were taken out of the script writer's prompt. (Not all test data was out of the prompts
+yet: `code.write`'s brief description still quoted the calc set's "from one to two hundred",
+until a2fa714. The system prompt's pin example "the payment day is the 15th" is the tools
+set's `pin-fact`; it is older than this change and left to a job of its own.)
 
 Then, by a rule added before the runs, a new held-out set **calc-new-2** (8 calculations in
 English, Ukrainian and Russian, five results between 1000 and 2199, a clock time and a date,
@@ -151,9 +179,7 @@ and `ru-ideas` (three startup ideas, +112.7 s: the script Lectern asked for had 
 compute and failed after its fixes, and the model then wrote one itself). Both answers were
 still right. The drafts aren't stored, so which number started them can't be read; both
 questions have a number that isn't a date (9001, 3), so the gate was open, and since years are
-no longer hidden by themselves a year or an amount in such an answer now counts. This is the
-general-knowledge case kept as it is: no model-judged way out, a needless calculation over a
-shown guess. None of the other 8 was more than 1.0 s slower than the old code (`uk-translate` +1.0 s, the model
+no longer hidden by themselves a year or an amount in such an answer now counts. This led to the way out below. None of the other 8 was more than 1.0 s slower than the old code (`uk-translate` +1.0 s, the model
 calling `translate`); on the 4B none of the 10 was slower (median −0.35 s).
 
 Not run again after 12d5e93: calc and tools.
@@ -187,4 +213,15 @@ lines weren't kept, and a way out leaves nothing in the chat); the 9B's `uk-iso`
 about one extra model call, and `ru-ideas` took 1.9 s less than the old code instead of 112.7 s
 more.
 
-Not run again after 01ccc0a: calc, tools and calc-new-2.
+## Simpler: every number counts
+
+A review of 5202c73 found the year and date patterns still guessing wrong: with no word asking
+for a number, "a total of 1050 EUR", "by 1200", "до 1500", "по 1200", "з 1100" and "14:05" were
+shown with no calculation, while "country" and "What does MP3 mean?" matched words asking for
+one and so had no way out. A crashed or timed-out `code.run` ("Ran … (exit 1 …)") wasn't taken
+for a failed calculation, and a question asking for no number whose arguments the model
+couldn't write lost a good answer to "I couldn't calculate this…". Since a2fa714 the reply's
+year, date and glued-word exceptions are gone (the way out decides instead), the words asking
+for a number are whole words, a calculation fails by its result's exit status
+(`ToolResult.failed`), and the held reply stands with a line in that last case. The final runs
+above are on this code.

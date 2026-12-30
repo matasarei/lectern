@@ -107,38 +107,34 @@ its answer held to their JSON schema (`CALC_ARGUMENTS`; llama-server doesn't enf
 `tool_choice`, but it does hold a reply to a schema). The call and its result go into the
 transcript as the model's own would, and the model answers from the output. Once a turn.
 
-What counts as worked out: a number that no message of the person's, no tool result that
-worked, no pin, summary or attached file gave, nor today's date; and a weekday nobody named.
+What counts as worked out: a number that no message of the person's, no tool result but a
+failed calculation's, no pin, summary or attached file gave, nor today's date; and a weekday
+nobody named. A list's markers, quoted code and names (MP3, Qwen3.5) don't count; a year, a
+date, a time or a size does ("1461 days", "by 1200", "14:05", "5120MB" may each be a result).
 Only when the question has something to work out from: a number that isn't a date or a year,
-or a word asking for one ("how many", "total", "what time", "day of the week", "скільки",
-"сколько"). So "When did the war end?" ("in 1945"), "How tall is Everest?", "Who won the 2018
-World Cup?" ("4-2 in the final") and "Summarise memo.md" (its "Thursday") start nothing, and
-neither does plain talk.
+or a word asking for one ("how many", "total", "what time", "скільки", "сколько"). So "When did
+the war end?", "How tall is Everest?", "Who won the 2018 World Cup?" ("4-2 in the final") and
+"Summarise memo.md" (its "Thursday") start nothing, and neither does plain talk.
 
-When the question itself asks to work something out (such a word, arithmetic, a percentage),
-every number counts but a list's markers, quoted code and names (MP3, Qwen3.5): a result may be
-a year, a date, a time or a size ("1461 days", "47 * 43 = 2011", "15:05", "10 August 1998",
-"5120MB"), and a needless calculation is better than a guess shown. Otherwise dates and times,
-years by their context ("in 1945", "1945 року", "the 1920s", "(2008)", "1939–1945") and numbers
-glued to a word (4B, 1st) don't count either; a bare number from 1000 to 2199 still does.
+Whether such a number was worked out, the question decides when it asks for one: a whole word
+asking for a number ("how many", "total", "add these", "standard deviation", "обчисли",
+"сложи"), arithmetic or a percentage (`numbers.asks_to_work_out`). Then the calculation always
+runs, with code.write's three fixes. For any other question the model decides: the
+schema-held request (`CALC_OR_NOTHING`) also lets it say there is nothing to calculate
+(`"calculate": false`), and the held reply is shown as it was. On the 9B, "What is ISO 9001?"
+and "Which of my 3 startup ideas is easiest?" had a script written though its own arguments
+said there was nothing to compute (+8 s, +113 s). If it says there is something, the script
+gets one fix (`QUICK_FIXES`), and if that fails the turn ends with the message below: no
+second start, no guess. If it can't write the arguments at all, the reply stands with a line
+added: "(Lectern couldn't check these numbers with a calculation.)"
 
-A question that asks for no number itself (no such word, no arithmetic, no percentage) can
-still have a number in its answer that nobody gave: an amount in advice ("start with about
-500 EUR"), a year in a description. There the schema-held request (`CALC_OR_NOTHING`) also lets
-the model say there is nothing to calculate (`"calculate": false`): no script runs, and the
-held reply is shown as it was. On the 9B, "What is ISO 9001?" and "Which of my 3 startup ideas
-is easiest?" had a script written all the same (+8 s and +113 s), its own arguments saying there
-was nothing to compute. If the model says there is something, the script gets one fix
-(`QUICK_FIXES`) instead of three, and if it fails the turn ends there with the message below:
-no second start, no guess. A question that asks for a number gets no way out, and its script
-the usual three fixes.
-
-When a calculation fails (`code.write` or `code.run` gave an error, the person stopped it, the
-arguments couldn't be written, or no model call is left for the answer), the reply after it is
-held too. If it still states a number that looks worked out (a failed run's output doesn't
-count as given), the chat says instead "I couldn't calculate this, so I'm not giving a number
-that wasn't computed." (in English, as the chat's other messages from Lectern are). A reply
-that only shows the formula stands. Measurements:
+When a calculation fails (`code.write` or `code.run` gave an error, its script exited with an
+error, timed out or printed nothing, or the person stopped it: `ToolResult.failed`; or, for a
+question asking for a number, the arguments couldn't be written or no model call is left),
+the reply after it is held too. If it still states a number that looks worked out (the failed
+run's output doesn't count as given), the chat says instead "I couldn't calculate this, so I'm
+not giving a number that wasn't computed." (in English, as the chat's other messages from
+Lectern are). A reply that only shows the formula stands. Measurements:
 [`acceptance/lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md); the check
 it replaced, which asked the model once: [`acceptance/m1b.md`](acceptance/m1b.md).
 
