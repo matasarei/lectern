@@ -14,7 +14,6 @@ from lectern.core import settings
 from lectern.downloads.manager import DownloadManager
 from lectern.hardware.probe import HardwareInfo, best_gpu, commit_available, ram_available
 from lectern.hardware.tiers import Tier, effective_tier, roomy
-from lectern.runners import mlx
 from lectern.runners.base import Runner
 from lectern.runners.binaries import LlamaCppInstaller, UnsupportedPlatform, select_variant
 from lectern.runners.llamacpp import InstallingLlamaCppRunner, install_reporting
@@ -98,8 +97,7 @@ def role_model(runtime: ModelRuntime, role: str) -> catalog.CatalogEntry | None:
 
 def code_key(runtime: ModelRuntime) -> str:
     """The lease code.write asks for: "main" when the code role's model is the chat's, so
-    the script is written on the chat's own server (its MLX build's too: mlx_lm.server takes
-    the coder's request as it takes the chat's) and no second copy loads. Otherwise "code",
+    the script is written on the chat's own server and no second copy loads. Otherwise "code",
     the model an admin chose for it, which loads beside the chat's."""
     coder, chat = role_model(runtime, CODE_ROLE), role_model(runtime, "main")
     shares = coder is not None and chat is not None and coder.id == chat.id
@@ -107,8 +105,7 @@ def code_key(runtime: ModelRuntime) -> str:
 
 
 def cleanup_choices() -> list[catalog.CatalogEntry]:
-    """The models that can clean up scanned pages: the chat's, in the format that can be held
-    to cleanup's JSON schema. An MLX build can't be, so it isn't one."""
+    """The models that can clean up scanned pages: the chat's."""
     return catalog.load().choices_for("main")
 
 
@@ -123,8 +120,8 @@ def cleans_pages(runtime: ModelRuntime) -> catalog.CatalogEntry:
 
 
 def cleanup_model(runtime: ModelRuntime) -> catalog.CatalogEntry | None:
-    """The model OCR cleanup asks for by name: one chosen for it, or a small one where the
-    chat runs on its MLX build. None where cleanup uses the copy the chat already runs on."""
+    """The model OCR cleanup asks for by name: one chosen for it. None where cleanup uses the
+    copy the chat already runs on."""
     return None if runtime.cleanup_key() == "main" else cleans_pages(runtime)
 
 
@@ -177,22 +174,17 @@ def _keep_what_is_installed(
     recommended = models.defaults_for(tier, roomy)
     chosen = settings.get(sessions, settings.MODELS_KEY, settings.MODEL_DEFAULTS)
 
-    def on_disk(entry: catalog.CatalogEntry) -> bool:
-        # Or as its MLX build: a Mac set up with MLX has the build and not the GGUF.
-        build = models.mlx_build_of(entry)
-        return downloads.is_downloaded(entry) or (
-            build is not None and downloads.is_downloaded(build)
-        )
-
     kept: dict[str, str] = {}
     for role, choice in chosen.items():
         default = recommended.get(role)
         if roles is not None and role not in roles:
             continue
-        if choice is not None or default is None or on_disk(default):
+        if choice is not None or default is None or downloads.is_downloaded(default):
             continue
         installed = [
-            m for m in models.choices_for(role) if m.permissive and m.suits(tier) and on_disk(m)
+            m
+            for m in models.choices_for(role)
+            if m.permissive and m.suits(tier) and downloads.is_downloaded(m)
         ]
         if installed:
             kept[role] = max(installed, key=lambda m: m.size).id
@@ -235,39 +227,14 @@ def build_runtime(
     def chosen() -> dict[str, str | None]:
         return settings.get(sessions, settings.MODELS_KEY, settings.MODEL_DEFAULTS)
 
-    def mlx_is_on() -> bool:
-        switched_on = settings.get(sessions, settings.RUNTIME_KEY, settings.RUNTIME_DEFAULTS)[
-            "mlx_enabled"
-        ]
-        return bool(switched_on) and mlx.mlx_available()
-
-    def mlx_build_for(key: str, entry: catalog.CatalogEntry) -> catalog.CatalogEntry | None:
-        """The MLX build that runs in place of a role's model, on a Mac with MLX switched on.
-        A GGUF already on disk goes on running until the build is downloaded, so the switch
-        alone breaks nothing. With neither on disk the build is the one to get: MLX is what
-        was asked for. A key that names a model ("main@qwen3.5-4b") gets that model, never a
-        build."""
-        if "@" in key:
-            return None
-        build = catalog.load().mlx_build_of(entry)
-        if build is None or not mlx_is_on():
-            return None
-        stands_in = downloads.is_downloaded(entry) and not downloads.is_downloaded(build)
-        return None if stands_in else build
-
     def cleanup_default() -> str | None:
-        """The model that cleans up scanned pages when none is chosen for it. The chat's own,
-        which is already loaded. Where the chat runs on its MLX build that copy can't clean
-        (MLX's server can't hold a model to a JSON schema), and the chat model's GGUF beside
-        its build would be the largest download there is: the minimum tier's chat model is
-        used, the one cleanup was tuned and timed on. None: no chat model to clean with."""
+        """The model that cleans up scanned pages when none is chosen for it: the chat's own,
+        which is already loaded. None: no chat model to clean with."""
         try:
             _, chat = pick("main", tier, chosen(), large)
         except NotAvailable:
             return None
-        if mlx_build_for("main", chat) is None:
-            return chat.id
-        return catalog.load().defaults_for(Tier.MINIMUM).get("main", chat).id
+        return chat.id
 
     def cleanup_key() -> str:
         """The lease cleanup asks for: "main" when its model is the copy the chat runs on,
@@ -280,51 +247,28 @@ def build_runtime(
         # A choice the catalog no longer offers for cleanup is as good as none.
         usable = wanted in {m.id for m in cleanup_choices()}
         model_id = wanted if usable else automatic
-        shares_the_chats = model_id == chat.id and mlx_build_for("main", chat) is None
-        return "main" if shares_the_chats else f"main@{model_id}"
+        return "main" if model_id == chat.id else f"main@{model_id}"
 
     def resolve(key: str) -> ModelChoice:
         role, entry = pick(key, tier, chosen(), large)
-        entry = mlx_build_for(key, entry) or entry
         if not downloads.is_downloaded(entry):
             raise NotAvailable(
                 f"{entry.title} isn't downloaded yet. Download it in Models & memory."
             )
         model_file = downloads.file_path(entry, entry.files.model[0])
         mmproj = entry.files.mmproj
-        if entry.format == "mlx":
-            # An MLX model is a folder; its first file sits in it.
-            model_file = model_file.parent
-            shape = mlx.read_shape(model_file)
-        else:
-            shape = _shape(model_file)
         return ModelChoice(
             role=role,
             model_id=entry.id,
             model_file=model_file,
             weights=entry.size,
-            shape=shape,
+            shape=_shape(model_file),
             tier_ctx=entry.ctx.get(tier) or entry.ctx.get(Tier.MINIMUM) or planner.MIN_CTX,
             mmproj=downloads.file_path(entry, mmproj) if mmproj else None,
-            format=entry.format,
             extra_args=_runner_args(entry, hw.ram_total),
         )
 
     def runner_for(choice: ModelChoice) -> Runner:
-        if choice.format == "mlx":
-            if not mlx.mlx_supported():
-                raise NotAvailable(
-                    f"{choice.model_id} is an MLX model, and MLX only runs on Apple Silicon "
-                    "Macs. Choose a GGUF model."
-                )
-            if not mlx.mlx_available():
-                raise NotAvailable(mlx.NOT_INSTALLED)
-            if not mlx_is_on():
-                raise NotAvailable(
-                    f"{choice.model_id} is an MLX model and MLX is off. Turn it on in "
-                    "Models & memory, or choose a GGUF model."
-                )
-            return mlx.MlxRunner(paths.home / "run", vision=choice.role in mlx.VISION_ROLES)
         try:
             variant = select_variant(hw)
         except UnsupportedPlatform as exc:

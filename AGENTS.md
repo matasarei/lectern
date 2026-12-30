@@ -1,7 +1,7 @@
 # Lectern — agent instructions
 
 A local AI workbench: a FastAPI app (`src/lectern`) serving a React/TypeScript UI (`web/`),
-running models on the user's own GPU via llama.cpp or MLX. One local user as installed;
+running models on the user's own GPU via llama.cpp. One local user as installed;
 accounts and a login once `lectern user init` has run. How it works is in `docs/` (index:
 `docs/README.md`; symbol, route, tool and table lookup: `docs/code-map.md`), what was tested
 where in `docs/acceptance/`. The docs describe what's built: a change in behaviour updates the
@@ -19,7 +19,7 @@ doc that describes it.
 | Run | `uv run lectern serve` → `http://127.0.0.1:8765` |
 | CI | `.github/workflows/ci.yml`, on pull requests and pushes to `main`: the lints, the web build, both test suites (Linux and Windows; `gpu`/`sandbox` tests skip) |
 
-These run on the host, not in a container, on purpose: the app needs the GPU (Metal/MLX here,
+These run on the host, not in a container, on purpose: the app needs the GPU (Metal here,
 CUDA on the Linux test machines), which a container can't reach on macOS. Host `python3` is
 3.9; always go through `uv`, which provides 3.12 from `.python-version`.
 

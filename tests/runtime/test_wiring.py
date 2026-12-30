@@ -10,7 +10,7 @@ from lectern.core.db import make_engine, make_sessionmaker, migrate
 from lectern.downloads.manager import DownloadManager
 from lectern.hardware.apple import MacInfo
 from lectern.hardware.probe import GIB, Gpu, HardwareInfo, gpu_budget
-from lectern.runners import mlx
+from lectern.runners.llamacpp import InstallingLlamaCppRunner
 from lectern.runtime import planner, wiring
 from lectern.runtime.supervisor import NotAvailable
 from lectern.runtime.wiring import CPU_RESERVE, budget_for, build_runtime, prompt_cache_mib
@@ -134,7 +134,7 @@ def test_a_role_gets_the_tiers_default(resolve):
 
 def test_a_role_and_model_gets_that_model(resolve):
     choice = resolve("ocr.hand@chandra-ocr-2")
-    # The role stays plain: the vision check for MLX runners looks at it.
+    # The role stays plain.
     assert (choice.role, choice.model_id) == ("ocr.hand", "chandra-ocr-2")
     assert choice.tier_ctx == 4096
 
@@ -174,11 +174,6 @@ def test_the_prompt_cache_grows_with_the_ram_up_to_the_default(ram_gib, mib):
     assert prompt_cache_mib(ram_gib * GIB) == mib
 
 
-def test_an_mlx_model_gets_no_llama_server_arguments():
-    build = next(m for m in catalog.load().models if m.format == "mlx")
-    assert wiring._runner_args(build, 16 * GIB) == ()
-
-
 def test_a_chosen_model_must_be_downloaded(resolve, monkeypatch):
     monkeypatch.setattr(DownloadManager, "is_downloaded", lambda self, entry: False)
     with pytest.raises(
@@ -211,136 +206,73 @@ def test_the_engines_download_progress_reaches_the_runtime(paths, monkeypatch):
     }
 
 
-# --- on a Mac: a model's MLX build in its place, when MLX is on and the build is there --------
+# --- on a Mac that had MLX: it was removed, and the GGUF of the same model runs ---------------
 
 
 @pytest.fixture
 def mac(paths, monkeypatch):
-    """The runtime of a 64 GB Apple Silicon Mac (roomy: the chat model is the 35B) with MLX
-    installed and every model downloaded. Returns (runtime, switch): switch(True) turns MLX on
-    in the settings."""
+    """The runtime of a 64 GB Apple Silicon Mac (roomy: the chat model is the 35B) with every
+    model downloaded, as a Lectern with MLX left it: the switch stored on, and the chat
+    model's MLX build in the models folder. Returns (runtime, sessions)."""
     monkeypatch.delenv("LECTERN_BUDGET_MB", raising=False)
     engine = make_engine(paths.app_db)
     migrate(engine)
     sessions = make_sessionmaker(engine)
+    settings.put(sessions, settings.RUNTIME_KEY, {**settings.RUNTIME_DEFAULTS, "mlx_enabled": True})
+    build = paths.models / "qwen3.5-35b-a3b-mlx"
+    build.mkdir(parents=True)
+    (build / "config.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(DownloadManager, "is_downloaded", lambda self, entry: True)
     monkeypatch.setattr(wiring, "_shape", lambda path: planner.ModelShape(8, 8, 1, 64, 64))
-    monkeypatch.setattr(mlx, "read_shape", lambda folder: planner.ModelShape(8, 8, 1, 64, 64))
-    monkeypatch.setattr(mlx, "mlx_supported", lambda: True)
-    monkeypatch.setattr(mlx, "mlx_available", lambda: True)
-    hw = HardwareInfo(
-        os="macos",
-        arch="arm64",
-        cpu="M4",
-        cpu_cores=8,
-        ram_total=64 * GIB,
-        ram_available=32 * GIB,
-        gpus=[Gpu("apple", "M4", 64 * GIB, None, unified=True)],
-        gpu_budget=48 * GIB,
-    )
-    runtime = build_runtime(paths, DownloadManager(paths.models, sessions), hw, sessions)
-
-    def switch(on: bool) -> None:
-        settings.put(sessions, settings.RUNTIME_KEY, {"mlx_enabled": on})
-
-    return runtime, switch
+    runtime = build_runtime(paths, DownloadManager(paths.models, sessions), _mac(64), sessions)
+    return runtime, sessions
 
 
-def test_with_mlx_on_a_role_gets_its_models_mlx_build(mac, paths):
-    runtime, switch = mac
-    switch(True)
+def test_with_mlx_left_on_the_chat_runs_on_the_gguf_of_its_model(mac, paths):
+    runtime, _ = mac
     choice = runtime.resolve("main")
-    assert (choice.role, choice.model_id, choice.format) == ("main", "qwen3.5-35b-a3b-mlx", "mlx")
-    assert choice.model_file == paths.models / "qwen3.5-35b-a3b-mlx"  # the folder, not a file
-    assert choice.mmproj is None
-    runner = runtime.runner_for(choice)
-    assert isinstance(runner, mlx.MlxRunner) and not runner.vision
-
-
-def test_mlx_is_a_choice_and_off_until_switched_on(mac):
-    runtime, switch = mac
-    assert runtime.resolve("main").model_id == "qwen3.5-35b-a3b"  # nothing was switched
-    switch(True)
-    switch(False)
-    assert runtime.resolve("main").model_id == "qwen3.5-35b-a3b"
-
-
-def test_until_the_mlx_build_is_downloaded_the_gguf_runs(mac, monkeypatch):
-    runtime, switch = mac
-    switch(True)
-    # Turning the switch on never breaks a chat: nothing changes until the build is there.
-    monkeypatch.setattr(
-        DownloadManager, "is_downloaded", lambda self, entry: entry.format == "gguf"
-    )
-    choice = runtime.resolve("main")
-    assert (choice.model_id, choice.format) == ("qwen3.5-35b-a3b", "gguf")
-
-
-def test_with_mlx_on_and_neither_file_downloaded_the_build_is_the_one_asked_for(mac, monkeypatch):
-    runtime, switch = mac
-    switch(True)
-    # The usual file only stands in while it is there. With nothing on disk MLX was asked
-    # for, so the build is what's missing, and cleanup is planned for the chat on its build.
-    monkeypatch.setattr(DownloadManager, "is_downloaded", lambda self, entry: False)
-    with pytest.raises(NotAvailable, match=r"Qwen3.5 35B-A3B \(MLX\) isn't downloaded yet"):
-        runtime.resolve("main")
-    assert runtime.cleanup_default() == "qwen3.5-4b"
-    assert runtime.cleanup_key() == "main@qwen3.5-4b"
-    assert wiring.cleanup_model(runtime).id == "qwen3.5-4b"
-    switch(False)
-    with pytest.raises(NotAvailable, match=r"Qwen3.5 35B-A3B isn't downloaded yet"):
-        runtime.resolve("main")
+    assert (choice.role, choice.model_id) == ("main", "qwen3.5-35b-a3b")
+    assert choice.model_file.suffix == ".gguf"
+    assert choice.model_file.parent == paths.models / "qwen3.5-35b-a3b"
+    assert isinstance(runtime.runner_for(choice), InstallingLlamaCppRunner)
+    # Cleanup and the scripts are on the chat's own copy again, as on every other machine.
     assert runtime.cleanup_key() == "main"
+    assert wiring.cleanup_model(runtime) is None
+    assert wiring.code_key(runtime) == "main"
 
 
-@pytest.mark.parametrize("missing", ["mlx_available", "mlx_supported"])
-def test_without_mlx_on_this_machine_the_switch_changes_nothing(mac, monkeypatch, missing):
-    runtime, switch = mac
-    switch(True)  # a setting carried over from another machine, say
-    monkeypatch.setattr(mlx, "mlx_available", lambda: False)  # false off Apple Silicon too
-    monkeypatch.setattr(mlx, missing, lambda: False)
-    assert runtime.resolve("main").model_id == "qwen3.5-35b-a3b"
+def test_the_stored_mlx_switch_is_ignored_without_an_error(mac):
+    _, sessions = mac
+    values = settings.get(sessions, settings.RUNTIME_KEY, settings.RUNTIME_DEFAULTS)
+    assert values == settings.RUNTIME_DEFAULTS
+    assert "mlx_enabled" not in values
 
 
-def test_a_named_model_is_what_runs_whatever_the_switch_says(mac):
-    runtime, switch = mac
-    switch(True)
-    assert runtime.resolve("main@qwen3.5-35b-a3b").format == "gguf"
-    assert runtime.resolve("main@qwen3.5-4b").model_id == "qwen3.5-4b"
-    switch(False)
-    # Asked for by name, an MLX build is resolved; whether it may run is runner_for's answer.
-    named = runtime.resolve("main@qwen3.5-4b-mlx")
-    assert named.format == "mlx"
-    with pytest.raises(NotAvailable, match="MLX is off"):
-        runtime.runner_for(named)
+def test_a_build_asked_for_by_name_is_not_in_the_catalog(mac):
+    runtime, _ = mac
+    with pytest.raises(NotAvailable, match="There's no model 'qwen3.5-35b-a3b-mlx' in the catalog"):
+        runtime.resolve("main@qwen3.5-35b-a3b-mlx")
 
 
-def test_a_role_whose_model_has_no_mlx_build_is_unchanged(mac):
-    runtime, switch = mac
-    switch(True)
-    assert runtime.resolve("ocr").format == "gguf"
-
-
-def test_cleanup_is_kept_off_the_mlx_build_and_on_the_model_it_was_tuned_on(mac, monkeypatch):
-    runtime, switch = mac
-    # MLX's server can't hold a model to a JSON schema, which OCR cleanup relies on.
-    assert runtime.cleanup_key() == "main"  # MLX off: the chat's own model can, and is loaded
-    assert runtime.cleanup_default() == "qwen3.5-35b-a3b"
-    assert wiring.cleanup_model(runtime) is None  # nothing but the chat's model to fetch
-    switch(True)
-    key = runtime.cleanup_key()
-    # Not the chat model's own GGUF (22 GB beside its MLX build): the minimum tier's chat
-    # model, the one cleanup was tuned and timed on.
-    assert key == "main@qwen3.5-4b"
-    assert runtime.cleanup_default() == "qwen3.5-4b"
-    assert runtime.resolve(key).format == "gguf"
-    assert runtime.resolve("main").format == "mlx"  # the chat itself is on MLX
-    assert wiring.cleanup_model(runtime).id == "qwen3.5-4b"
-
-    monkeypatch.setattr(
-        DownloadManager, "is_downloaded", lambda self, entry: entry.format == "gguf"
-    )
-    assert runtime.cleanup_key() == "main"  # the build isn't there: nothing to avoid
+def test_with_only_the_mlx_build_on_disk_the_gguf_is_asked_for_and_nothing_downloads(
+    mac, paths, monkeypatch
+):
+    runtime, sessions = mac
+    monkeypatch.setattr(DownloadManager, "is_downloaded", lambda self, entry: False)
+    started: list[str] = []
+    monkeypatch.setattr(DownloadManager, "start", lambda self, entry: started.append(entry.id))
+    # As for any model that isn't on disk: the chat says to download it, and nothing starts.
+    with pytest.raises(
+        NotAvailable,
+        match=r"^Qwen3.5 35B-A3B isn't downloaded yet\. Download it in Models & memory\.$",
+    ):
+        runtime.resolve("main")
+    assert started == []
+    # The build's folder stays where it is: Models & memory lists it for its owner to remove.
+    assert (paths.models / "qwen3.5-35b-a3b-mlx" / "config.json").is_file()
+    ids = {m.id for m in catalog.load().models}
+    unlisted = DownloadManager(paths.models, sessions).unlisted(ids)
+    assert [name for name, _ in unlisted] == ["qwen3.5-35b-a3b-mlx"]
 
 
 # --- a model chosen for a role, in place of the one recommended for the computer --------------
@@ -356,7 +288,6 @@ def card(paths, monkeypatch):
     sessions = make_sessionmaker(engine)
     monkeypatch.setattr(DownloadManager, "is_downloaded", lambda self, entry: True)
     monkeypatch.setattr(wiring, "_shape", lambda path: planner.ModelShape(8, 8, 1, 64, 64))
-    monkeypatch.setattr(mlx, "read_shape", lambda folder: planner.ModelShape(8, 8, 1, 64, 64))
     runtime = build_runtime(
         paths, DownloadManager(paths.models, sessions), _hw(int(7.4 * GIB)), sessions
     )
@@ -365,7 +296,6 @@ def card(paths, monkeypatch):
         chosen = settings.get(sessions, settings.MODELS_KEY, settings.MODEL_DEFAULTS)
         settings.put(sessions, settings.MODELS_KEY, {**chosen, role: model_id})
 
-    choose.sessions = sessions  # for the tests that switch MLX on as well
     return runtime, choose
 
 
@@ -398,7 +328,7 @@ def test_a_role_uses_the_model_chosen_for_it(card):
     [
         "gone-from-the-catalog",
         "paddleocr-vl-1.6",  # in the catalog, not a chat model
-        "qwen3.5-4b-mlx",  # a build belongs to its model: never a role's own choice
+        "qwen3.5-4b-mlx",  # an MLX build, from before MLX was removed
     ],
 )
 def test_a_stored_choice_that_cannot_be_used_falls_back_to_the_recommended(card, stored):
@@ -420,21 +350,6 @@ def test_the_roles_model_is_none_for_a_role_nothing_fills(card):
     assert wiring.role_model(runtime, "code").id == "qwen3.5-9b"  # the chat's model
 
 
-def test_with_mlx_on_the_chosen_models_build_runs_and_cleanup_names_the_chosen_gguf(
-    card, monkeypatch
-):
-    runtime, choose = card
-    monkeypatch.setattr(mlx, "mlx_supported", lambda: True)
-    monkeypatch.setattr(mlx, "mlx_available", lambda: True)
-    settings.put(choose.sessions, settings.RUNTIME_KEY, {"mlx_enabled": True})
-    choose("main", "qwen3.5-4b")
-    assert runtime.resolve("main").model_id == "qwen3.5-4b-mlx"
-    assert runtime.cleanup_key() == "main@qwen3.5-4b"
-    choose("main", "qwen3.5-9b")  # whatever the chat model, cleanup stays on the small one
-    assert runtime.resolve("main").model_id == "qwen3.5-9b-mlx"
-    assert runtime.cleanup_key() == "main@qwen3.5-4b"
-
-
 def test_a_model_chosen_for_cleanup_cleans_on_llama_cpp(card):
     runtime, choose = card  # the chat is on the 9B's GGUF
     choose("clean", "qwen3.5-4b")
@@ -447,18 +362,6 @@ def test_a_model_chosen_for_cleanup_cleans_on_llama_cpp(card):
     assert runtime.cleanup_key() == "main"
     assert wiring.cleans_pages(runtime).id == "qwen3.5-9b"
     assert wiring.cleanup_model(runtime) is None
-
-
-def test_a_model_chosen_for_cleanup_cleans_with_the_chat_on_mlx(card, monkeypatch):
-    runtime, choose = card
-    monkeypatch.setattr(mlx, "mlx_supported", lambda: True)
-    monkeypatch.setattr(mlx, "mlx_available", lambda: True)
-    settings.put(choose.sessions, settings.RUNTIME_KEY, {"mlx_enabled": True})
-    choose("clean", "qwen3.5-9b")
-    assert runtime.resolve("main").model_id == "qwen3.5-9b-mlx"
-    # The chat's own model, but not the copy the chat runs on: that one is the MLX build.
-    assert runtime.cleanup_key() == "main@qwen3.5-9b"
-    assert runtime.cleanup_default() == "qwen3.5-4b"
 
 
 def test_without_a_chat_model_in_the_catalog_nothing_is_named_for_cleanup(card, monkeypatch):
@@ -478,7 +381,7 @@ def test_without_a_chat_model_in_the_catalog_nothing_is_named_for_cleanup(card, 
     [
         "gone-from-the-catalog",
         "paddleocr-vl-1.6",  # in the catalog, not a chat model
-        "qwen3.5-4b-mlx",  # an MLX build can't be held to cleanup's schema
+        "qwen3.5-4b-mlx",  # an MLX build, from before MLX was removed
     ],
 )
 def test_a_cleanup_choice_that_cannot_be_used_falls_back_to_the_automatic_one(card, stored):
@@ -542,19 +445,21 @@ def test_a_fresh_install_stores_nothing_and_asks_for_the_recommended_model(start
 
 
 def test_of_several_installed_models_the_largest_is_kept(started):
-    on_disk = {"qwen3.5-4b", "qwen3.5-9b", "qwen3.5-9b-mlx"}
+    on_disk = {"qwen3.5-4b", "qwen3.5-9b"}
     started("recommended", on_disk, _card(32))
     _, chosen = started("comfortable", on_disk, _card(32))  # the 35B is recommended there
-    assert chosen["main"] == "qwen3.5-9b"  # and never an MLX build
+    assert chosen["main"] == "qwen3.5-9b"
 
 
-def test_a_model_on_disk_only_as_its_mlx_build_is_kept_too(started):
-    """A Mac set up with MLX has the build and not its GGUF: the role keeps that model, which
-    runs as its build, rather than asking for the new recommendation."""
+def test_a_model_on_disk_only_as_its_mlx_build_is_not_kept(started):
+    """A Mac set up with MLX may have the build and not its GGUF. MLX was removed: the build
+    is no model now, so the role follows the recommendation and asks for its download."""
     on_disk = {"qwen3.5-9b-mlx"}
     started("recommended", on_disk, _mac(64))
-    _, chosen = started("comfortable", on_disk, _mac(64))
-    assert chosen["main"] == "qwen3.5-9b"  # the model, as above; MLX runs it as its build
+    runtime, chosen = started("comfortable", on_disk, _mac(64))
+    assert chosen["main"] is None
+    with pytest.raises(NotAvailable, match="isn't downloaded yet. Download it in Models & memory"):
+        runtime.resolve("main")
 
 
 def test_on_the_same_computer_a_role_set_back_to_the_recommended_model_stays_there(started):
@@ -609,8 +514,9 @@ def test_a_role_that_was_given_a_model_is_left_alone(started):
 
 @pytest.fixture
 def machine(paths, monkeypatch):
-    """machine(hw, mlx_on) builds the runtime of that machine, its tier the one its hardware
-    has, with every model downloaded and MLX switched on or off. Returns the runtime."""
+    """machine(hw, had_mlx) builds the runtime of that machine, its tier the one its hardware
+    has, with every model downloaded; had_mlx: the MLX switch a Lectern with MLX stored on.
+    Returns the runtime."""
     monkeypatch.delenv("LECTERN_BUDGET_MB", raising=False)
     monkeypatch.delenv("LECTERN_TIER", raising=False)
     engine = make_engine(paths.app_db)
@@ -618,12 +524,9 @@ def machine(paths, monkeypatch):
     sessions = make_sessionmaker(engine)
     monkeypatch.setattr(DownloadManager, "is_downloaded", lambda self, entry: True)
     monkeypatch.setattr(wiring, "_shape", lambda path: planner.ModelShape(8, 8, 1, 64, 64))
-    monkeypatch.setattr(mlx, "read_shape", lambda folder: planner.ModelShape(8, 8, 1, 64, 64))
-    monkeypatch.setattr(mlx, "mlx_supported", lambda: True)
-    monkeypatch.setattr(mlx, "mlx_available", lambda: True)
 
-    def build(hw: HardwareInfo, mlx_on: bool = False):
-        settings.put(sessions, settings.RUNTIME_KEY, {"mlx_enabled": mlx_on})
+    def build(hw: HardwareInfo, had_mlx: bool = False):
+        settings.put(sessions, settings.RUNTIME_KEY, {"mlx_enabled": had_mlx})
         return build_runtime(paths, DownloadManager(paths.models, sessions), hw, sessions)
 
     return build
@@ -656,14 +559,12 @@ def test_the_default_chat_model_of_a_video_card(machine, gb, expected):
         (64, "qwen3.5-35b-a3b"),  # roomy: it fits easily
     ],
 )
-@pytest.mark.parametrize("mlx_on", [False, True])
-def test_the_default_chat_model_of_a_mac(machine, gb, expected, mlx_on):
-    runtime = machine(_mac(gb), mlx_on)
+@pytest.mark.parametrize("had_mlx", [False, True])
+def test_the_default_chat_model_of_a_mac(machine, gb, expected, had_mlx):
+    runtime = machine(_mac(gb), had_mlx)
     choice = runtime.resolve("main")
-    if mlx_on:
-        assert (choice.model_id, choice.format) == (f"{expected}-mlx", "mlx")
-    else:
-        assert (choice.model_id, choice.format) == (expected, "gguf")
+    # The same GGUF whether MLX was switched on before it was removed or not.
+    assert (choice.model_id, choice.model_file.suffix) == (expected, ".gguf")
 
 
 def test_only_the_chat_model_moves_off_the_35b(machine):
@@ -779,16 +680,15 @@ def test_after_the_update_the_35b_chosen_while_it_was_recommended_follows_the_9b
         (_mac(64), "qwen3.5-35b-a3b"),  # roomy
     ],
 )
-@pytest.mark.parametrize("mlx_on", [False, True])
+@pytest.mark.parametrize("had_mlx", [False, True])
 def test_on_every_tier_the_chat_model_writes_the_scripts_on_its_own_server(
-    machine, hw, chat, mlx_on
+    machine, hw, chat, had_mlx
 ):
-    runtime = machine(hw, mlx_on)
+    runtime = machine(hw, had_mlx)
     assert wiring.role_model(runtime, "code").id == chat
-    # Leased as the chat: no second model, and on MLX the chat's build, whose server takes the
-    # coder's request as it takes the chat's.
+    # Leased as the chat: no second model.
     assert wiring.code_key(runtime) == "main"
-    assert runtime.resolve(wiring.code_key(runtime)).format == ("mlx" if mlx_on else "gguf")
+    assert runtime.resolve(wiring.code_key(runtime)).model_id == chat
 
 
 def test_the_scripts_follow_the_chat_model_an_admin_chose(card):

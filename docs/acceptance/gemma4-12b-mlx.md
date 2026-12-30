@@ -8,8 +8,8 @@ that first check.
 **In Ukrainian it wrote Gemma's end-of-image token, `<image|>`, inside words.** It did so in
 the first Ukrainian reply, and in 5 of 10 Ukrainian replies when asked directly. It never did in
 English, and the GGUF build never drew that token. So the catalog has no MLX build of Gemma 4 12B.
-With MLX switched on it runs as GGUF, as does any chat model without an MLX build. Rejected on
-these numbers, with no further runs.
+Rejected on these numbers, with no further runs. Since then MLX has been removed from Lectern
+altogether, this page among the reasons ([models.md](../models.md#mlx-removed)).
 
 ## How it was run
 
@@ -59,7 +59,8 @@ build, which has no vision encoder. Which of the two is open.
 mlx-lm wasn't patched, and neither was tried.
 
 **The decision:** Gemma 4 12B stays on GGUF, and no MLX build of it is in the catalog. A later
-MLX build, or a later mlx-lm, would need this check again before it's added.
+MLX build, or a later mlx-lm, would have needed this check again before it was added; with MLX
+removed, none is.
 
 Raw outputs, the probes and their scripts are kept with the test runs of that job
 (`w85-gemma4-12b-mlx`), not in the repository.

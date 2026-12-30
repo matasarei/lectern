@@ -1026,8 +1026,8 @@ def test_a_session_still_at_work_isnt_clear(store, tmp_path):
 
 
 def test_cleanup_leases_the_model_the_runtime_names_for_it(store, tmp_path):
-    # Cleanup's answer is held to a JSON schema. Where the chat's own model can't be (an MLX
-    # build), or another model was chosen for cleanup, the runtime's cleanup_key names it.
+    # Cleanup's answer is held to a JSON schema. Where another model was chosen for cleanup,
+    # the runtime's cleanup_key names it.
     runtime, runner = _runtime(FakeServer())
     assert runtime.cleanup_key() == "main"  # as built: the chat's own model
     runtime.cleanup_key = lambda: "main@gguf-chat"

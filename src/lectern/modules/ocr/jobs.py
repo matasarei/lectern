@@ -497,8 +497,8 @@ class OcrJobs:
             tokens = await asyncio.to_thread(ocr_store.page_tokens, project.root, ocr, page)
             decided = await asyncio.to_thread(ocr_store.decisions, db, ocr.session_id)
             marked = mark_unsure(raw, unsure_words(tokens))
-            # The model that cleans pages, held to cleanup's JSON schema: the chat's own, one
-            # chosen for cleanup, or a small one where the chat runs on an MLX build.
+            # The model that cleans pages, held to cleanup's JSON schema: the chat's own, or one
+            # chosen for cleanup.
             clean_key = self.runtime.cleanup_key()
             try:
                 self._say_if_held(key, clean_key)

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, ApiError, apiPost } from "../../api/client";
@@ -49,7 +49,7 @@ const ROLE_COLOURS: Record<Role, string> = {
 };
 
 /** The role a loaded model serves. The runtime also loads a model by name
- * ("main@qwen3.5-9b": OCR cleanup's copy of the chat model while the chat runs on MLX). */
+ * ("main@qwen3.5-9b": a model chosen for OCR cleanup that isn't the chat's). */
 const roleOf = (resident: Resident) => resident.role.split("@")[0] as Role;
 
 /** Models & memory: the machine, live memory use, the model for each role, and how the
@@ -74,7 +74,6 @@ export function ModelsPage() {
         ? UPDATE_POLL_MS
         : false,
   });
-  const mlxOn = useRuntimeSettings().data?.values.mlx_enabled ?? false;
   const queryClient = useQueryClient();
   // The answer is the list again, with the role on the chosen model.
   const choose = useMutation({
@@ -170,8 +169,7 @@ export function ModelsPage() {
                 // Nothing to choose for someone who isn't an admin: the row names the model.
                 const choice: RoleChoice | undefined = admin
                   ? {
-                      // What the server says it can be given. An MLX build never is: it
-                      // comes with its model, and can't clean pages.
+                      // What the server says it can be given.
                       options: (models.data.choices[role] ?? []).flatMap(
                         (option) => byId.get(option) ?? [],
                       ),
@@ -180,26 +178,17 @@ export function ModelsPage() {
                       onChoose: (modelId) => choose.mutate({ role, modelId }),
                     }
                   : undefined;
-                // With MLX switched on, a model has its MLX build beside it. Not for cleanup,
-                // which a build can't do.
-                const build =
-                  mlxOn && role !== "clean"
-                    ? models.data.models.find((m) => m.replaces === model.id)
-                    : undefined;
                 if (role === "code" && writesWithTheChats(models.data)) {
-                  // The chat's own model writes the scripts, on the chat's server (its MLX
-                  // build's, when that is what the chat runs on): leased as the chat's.
-                  const chatBuild = build && runsOnItsBuild(model, build, live) ? build : undefined;
-                  const runs = chatBuild ?? model;
+                  // The chat's own model writes the scripts, on the chat's server: leased as
+                  // the chat's.
                   return (
                     <RoleRow
                       key={role}
                       role={role}
                       model={model}
                       choice={choice}
-                      runsOn={chatBuild}
-                      resident={loaded("main", runs.id)}
-                      live={live[runs.id]}
+                      resident={loaded("main", model.id)}
+                      live={live[model.id]}
                       sharesTheChats
                     />
                   );
@@ -213,59 +202,21 @@ export function ModelsPage() {
                       choice={choice}
                       resident={loaded(role, model.id)}
                       live={live[model.id]}
-                      sharesTheChats={cleansWithTheChats(models.data, mlxOn, live)}
+                      sharesTheChats={models.data.chosen.clean === models.data.chosen.main}
                     />
                   );
                 }
-                if (!build) {
-                  return (
-                    <RoleRow
-                      key={role}
-                      role={role}
-                      model={model}
-                      choice={choice}
-                      // Its own loaded copy: right after a change the role's old model can
-                      // still be loaded, finishing a reply.
-                      resident={loaded(role, model.id)}
-                      live={live[model.id]}
-                    />
-                  );
-                }
-                if (runsOnItsBuild(model, build, live)) {
-                  // The build is what runs: the role's one row is the build's. The usual
-                  // file isn't offered here; what still needs one (cleanup) has its own row.
-                  return (
-                    <RoleRow
-                      key={role}
-                      role={role}
-                      model={model}
-                      choice={choice}
-                      runsOn={build}
-                      resident={loaded(role, build.id)}
-                      live={live[build.id]}
-                    />
-                  );
-                }
-                // The usual file, on disk, runs until the build is: both rows, the build's
-                // with its Download.
                 return (
-                  <Fragment key={role}>
-                    <RoleRow
-                      role={role}
-                      model={model}
-                      choice={choice}
-                      resident={loaded(role, model.id)}
-                      live={live[model.id]}
-                      chosen
-                    />
-                    <RoleRow
-                      role={role}
-                      model={build}
-                      mlxBuild
-                      resident={loaded(role, build.id)}
-                      live={live[build.id]}
-                    />
-                  </Fragment>
+                  <RoleRow
+                    key={role}
+                    role={role}
+                    model={model}
+                    choice={choice}
+                    // Its own loaded copy: right after a change the role's old model can
+                    // still be loaded, finishing a reply.
+                    resident={loaded(role, model.id)}
+                    live={live[model.id]}
+                  />
                 );
               })}
             </tbody>
@@ -294,26 +245,6 @@ export function ModelsPage() {
   );
 }
 
-type Downloads = Record<string, CatalogModel["download"]>;
-
-/** With MLX on, a model's MLX build is the one its role runs on, as the runtime decides it:
- * always, except while the usual file is on disk and the build isn't yet (the file runs
- * until then). With neither on disk the build is the one to get: MLX was asked for. */
-function runsOnItsBuild(model: CatalogModel, build: CatalogModel, live: Downloads): boolean {
-  const onDisk = (m: CatalogModel) => (live[m.id] ?? m.download).status === "done";
-  return onDisk(build) || !onDisk(model);
-}
-
-/** Cleanup uses the copy of the model the chat itself runs on: the chat's own model, with
- * the chat on llama.cpp (on its MLX build the chat's copy can't clean, so cleanup loads one). */
-function cleansWithTheChats(list: ModelsResponse, mlxOn: boolean, live: Downloads): boolean {
-  if (list.chosen.clean !== list.chosen.main) return false;
-  const chat = list.models.find((m) => m.id === list.chosen.main);
-  const build = list.models.find((m) => m.replaces === list.chosen.main);
-  const buildInUse = mlxOn && chat && build && runsOnItsBuild(chat, build, live);
-  return !buildInUse;
-}
-
 /** The scripts are written by the chat's own model, on its server: nothing more loads. */
 function writesWithTheChats(list: ModelsResponse): boolean {
   return list.chosen.code !== undefined && list.chosen.code === list.chosen.main;
@@ -334,24 +265,14 @@ function RoleRow({
   choice,
   resident,
   live,
-  mlxBuild = false,
-  chosen = false,
-  runsOn,
   sharesTheChats = false,
 }: {
   role: ChoiceRole;
   model: CatalogModel;
-  /** On a role's own row; an MLX build's row has nothing to choose. */
+  /** For an admin: what the role can be given. */
   choice?: RoleChoice;
   resident?: Resident;
   live?: CatalogModel["download"];
-  /** The row of a model's MLX build, under the model's own. */
-  mlxBuild?: boolean;
-  /** Of a model and its MLX build not yet on disk, the one the runtime uses: the model. */
-  chosen?: boolean;
-  /** The model's MLX build, when that is what the role runs on: the row's size, licence,
-   * status and `resident`/`live` are the build's, under the model's name and choice. */
-  runsOn?: CatalogModel;
   /** Cleanup's or the scripts' row: its model is the copy the chat runs on, so nothing more
    * is loaded. */
   sharesTheChats?: boolean;
@@ -359,23 +280,21 @@ function RoleRow({
   const { t } = useTranslation();
   const admin = useIsAdmin();
   const queryClient = useQueryClient();
-  // What the row's facts are about: the model, or the MLX build the role runs on.
-  const shown = runsOn ?? model;
-  const state = live ?? shown.download;
+  const state = live ?? model.download;
   // Shown for what isn't on disk and isn't on its way: "none", a stopped or paused download.
   // Not on cleanup's row for the chat's own copy: the chat's row, just above, has it.
   const canStart =
     admin && !resident && !sharesTheChats && ["none", "failed", "paused"].includes(state.status);
   const start = useMutation({
     mutationFn: () =>
-      apiPost(`/api/models/${shown.id}/download`, { accept_licence: shown.licence_notice }),
+      apiPost(`/api/models/${model.id}/download`, { accept_licence: model.licence_notice }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["models"] }),
   });
-  const detail = runsOn ? t("modelsPage.runsOnBuild", { quant: runsOn.quant }) : model.quant;
+  const detail = model.quant;
   return (
     <tr className="border-t border-line align-top" data-role={role}>
       <td className="py-2 pr-4 font-mono text-xs">
-        {mlxBuild ? <span className="text-muted">{t("modelsPage.mlxBuild")}</span> : role}
+        {role}
       </td>
       <td className="py-2 pr-4">
         {choice && choice.options.length > 1 ? (
@@ -400,8 +319,7 @@ function RoleRow({
                         : "modelsPage.optionTooBig",
                     {
                       title: option.title,
-                      // Of the model in use, what runs: its MLX build's, as the Size column.
-                      size: formatBytes(option.id === model.id ? shown.size : option.size),
+                      size: formatBytes(option.size),
                     },
                   )}
                 </option>
@@ -445,10 +363,10 @@ function RoleRow({
           </span>
         )}
       </td>
-      <td className="py-2 pr-4 tabular-nums">{formatBytes(shown.size)}</td>
-      <td className="py-2 pr-4">{shown.licence}</td>
+      <td className="py-2 pr-4 tabular-nums">{formatBytes(model.size)}</td>
+      <td className="py-2 pr-4">{model.licence}</td>
       <td className="py-2">
-        <span data-testid={mlxBuild ? `status-${role}-mlx` : `status-${role}`}>
+        <span data-testid={`status-${role}`}>
           {resident ? (
             <span className={resident.status === "crashed" ? "text-danger" : "text-accent"}>
               {resident.status === "crashed"
@@ -463,12 +381,6 @@ function RoleRow({
             <StatusText state={state} />
           )}
         </span>
-        {chosen && (
-          <span className="text-muted" data-testid={`chosen-${role}`}>
-            {" · "}
-            {t("modelsPage.chosen")}
-          </span>
-        )}
         {state.status === "downloading" && <DownloadProgress state={state} />}
         {canStart && state.error && <ErrorNote message={state.error} />}
         {canStart && (
@@ -476,16 +388,16 @@ function RoleRow({
             className="btn-secondary mt-1 block w-fit"
             disabled={start.isPending}
             aria-label={
-              shown.licence_notice
+              model.licence_notice
                 ? t("modelsPage.acceptAndDownloadModel", {
-                    licence: shown.licence,
-                    title: shown.title,
+                    licence: model.licence,
+                    title: model.title,
                   })
-                : t("modelsPage.downloadModel", { title: shown.title })
+                : t("modelsPage.downloadModel", { title: model.title })
             }
             onClick={() => start.mutate()}
           >
-            {shown.licence_notice
+            {model.licence_notice
               ? t("modelsPage.acceptAndDownload")
               : state.bytes_done > 0
                 ? t("modelsPage.resume")
@@ -746,7 +658,7 @@ function SettingsCard() {
     onSuccess: (data) => queryClient.setQueryData(["runtime-settings"], data),
   });
   if (!current.data) return null;
-  const { values, implemented, mlx_supported, mlx_available } = current.data;
+  const { values, implemented } = current.data;
   const set = (patch: Partial<RuntimeSettingsValues>) => save.mutate({ ...values, ...patch });
 
   const group = (key: "when_models_dont_fit" | "chat_during_job", options: string[]) => (
@@ -780,22 +692,6 @@ function SettingsCard() {
         {group("when_models_dont_fit", ["swap_between_phases", "keep_one_loaded"])}
         {group("chat_during_job", ["pause_job_after_current_item", "chat_waits"])}
       </div>
-      {mlx_supported && (
-        <label className="flex gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={values.mlx_enabled}
-            disabled={!mlx_available || save.isPending}
-            onChange={(e) => set({ mlx_enabled: e.target.checked })}
-          />
-          <span>
-            {t("policy.mlx")}
-            <span className="block text-muted">
-              {t(mlx_available ? "policy.mlxWhy" : "policy.mlxMissing")}
-            </span>
-          </span>
-        </label>
-      )}
       {save.error && (
         <ErrorNote
           message={save.error instanceof ApiError ? save.error.detail : t("common.loadFailed")}
@@ -861,7 +757,7 @@ function WebSearchCard({ admin }: { admin: boolean }) {
   );
 }
 
-/** The Brave Search API key: set or removed, never shown. The field is cleared once saved. */
+/** The Brave Search API key: set or removed, never model. The field is cleared once saved. */
 function BraveKey({ isSet }: { isSet: boolean }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();

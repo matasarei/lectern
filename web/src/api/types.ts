@@ -64,9 +64,7 @@ export interface CatalogModel {
   licence_notice: boolean;
   notes: string | null;
   repo: string;
-  format: "gguf" | "mlx";
-  /** An MLX build: the id of the model it runs in place of, on a Mac with MLX switched on. */
-  replaces: string | null;
+  format: "gguf" | "sd" | "piper" | "onnx";
   /** Listed for this computer's tier. One that isn't can still be chosen, with a warning. */
   suits_tier: boolean;
   download: DownloadState;
@@ -117,14 +115,6 @@ export interface FirstRunModel {
   /** Listed for this computer's tier; one that isn't may be slow or not load. */
   suits_tier: boolean;
   download: DownloadState;
-  /** The same model in MLX's format: it runs in the model's place with MLX switched on. */
-  mlx_build: {
-    id: string;
-    title: string;
-    size: number;
-    licence: string;
-    download: DownloadState;
-  } | null;
 }
 
 export interface FirstRun {
@@ -132,8 +122,6 @@ export interface FirstRun {
   /** The model the chat uses: the recommended one unless another was chosen. */
   chat_model: FirstRunModel;
   chat_models: FirstRunModel[];
-  /** MLX on this computer: an Apple Silicon Mac, installed, and switched on. */
-  mlx: { supported: boolean; available: boolean; enabled: boolean };
   /** The llama.cpp build for this machine; null where there's none to download. */
   engine: EngineState | null;
   can_finish: boolean;
@@ -150,7 +138,7 @@ export interface EngineState {
 }
 
 /** What a model is loaded as: a role, or a role and a model by name ("main@qwen3.5-9b",
- * OCR cleanup's copy of the chat model while the chat runs on its MLX build). */
+ * a model chosen for OCR cleanup that isn't the chat's). */
 export type LeaseKey = Role | `${Role}@${string}`;
 
 export interface Resident {
@@ -186,7 +174,6 @@ export type RuntimeActivity =
   | { kind: "loading"; role: Role; model_id: string };
 
 export interface RuntimeSettingsValues {
-  mlx_enabled: boolean;
   when_models_dont_fit: "swap_between_phases" | "keep_one_loaded";
   chat_during_job: "pause_job_after_current_item" | "chat_waits";
 }
@@ -194,10 +181,6 @@ export interface RuntimeSettingsValues {
 export interface RuntimeSettings {
   values: RuntimeSettingsValues;
   implemented: Record<"when_models_dont_fit" | "chat_during_job", string[]>;
-  /** MLX runs only on Apple Silicon Macs; the switch is hidden elsewhere. */
-  mlx_supported: boolean;
-  /** And only where MLX is installed: without it the switch shows, off and disabled. */
-  mlx_available: boolean;
 }
 
 export type CardKind = "allow" | "retry";

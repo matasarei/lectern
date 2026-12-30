@@ -87,10 +87,10 @@ def test_a_restricted_licence_model_can_be_chosen(api):
         ("stt", "qwen3.5-4b", 404, "no 'stt' role"),
         ("main", "nope", 404, "No model 'nope'"),
         ("main", "paddleocr-vl-1.6", 409, "can't be used for the 'main' role"),
-        ("main", "qwen3.5-4b-mlx", 409, "MLX build"),
+        ("main", "qwen3.5-4b-mlx", 404, "No model 'qwen3.5-4b-mlx'"),  # MLX was removed
         ("clean", "nope", 404, "No model 'nope'"),
         ("clean", "paddleocr-vl-1.6", 409, "can't clean up scanned pages"),
-        ("clean", "qwen3.5-4b-mlx", 409, "can't be held to the shape cleanup needs"),
+        ("clean", "qwen3.5-4b-mlx", 404, "No model 'qwen3.5-4b-mlx'"),
     ],
 )
 def test_a_choice_that_cannot_be_made_is_refused_and_nothing_is_stored(
@@ -148,47 +148,28 @@ def test_the_list_says_which_model_cleans_pages_and_what_each_choice_can_be(api)
 
     # Nothing chosen, the chat on llama.cpp: the chat's own model cleans.
     assert (body["defaults"]["clean"], body["chosen"]["clean"]) == ("qwen3.5-4b", "qwen3.5-4b")
-    assert body["choices"]["clean"] == CHAT_MODELS  # never an MLX build: it can't clean
+    assert body["choices"]["clean"] == CHAT_MODELS
     assert body["choices"]["main"] == CHAT_MODELS
     assert body["choices"]["ocr"] == ["paddleocr-vl-1.6"]
     assert "chandra-ocr-2" in body["choices"]["ocr.hand"]
     assert set(body["choices"]) == set(body["chosen"])
 
 
-def test_with_the_chat_on_an_mlx_build_a_small_model_cleans(api, monkeypatch):
+def test_with_the_mlx_switch_left_on_the_chat_model_and_cleanup_are_the_gguf(api):
+    """MLX was removed. A switch an older Lectern stored on changes nothing: the chat, its
+    scripts and cleanup use the chat model's GGUF, and the list has no MLX build in it."""
     client, headers, app = api
-    monkeypatch.setattr("lectern.runners.mlx.mlx_supported", lambda: True)
-    monkeypatch.setattr("lectern.runners.mlx.mlx_available", lambda: True)
-    settings.put(app.state.sessions, settings.RUNTIME_KEY, {"mlx_enabled": True})
+    settings.put(
+        app.state.sessions, settings.RUNTIME_KEY, {**settings.RUNTIME_DEFAULTS, "mlx_enabled": True}
+    )
     _choose(client, headers, "main", "qwen3.5-9b")
-    _downloaded(app, "qwen3.5-9b-mlx")
 
     body = client.get("/api/models", headers=headers).json()
 
-    assert (body["chosen"]["main"], body["chosen"]["clean"]) == ("qwen3.5-9b", "qwen3.5-4b")
-    assert body["defaults"]["clean"] == "qwen3.5-4b"
+    assert (body["chosen"]["main"], body["chosen"]["clean"]) == ("qwen3.5-9b", "qwen3.5-9b")
     used_by = {m["id"]: m["used_by"] for m in body["models"]}
-    assert used_by["qwen3.5-4b"] == ["clean"]
-    # The scripts are written on the chat's own server, its MLX build's too.
-    assert used_by["qwen3.5-9b-mlx"] == ["main", "code"]
-
-
-def test_with_mlx_on_and_neither_file_on_disk_cleanup_is_planned_for_the_build(api, monkeypatch):
-    client, headers, app = api
-    monkeypatch.setattr("lectern.runners.mlx.mlx_supported", lambda: True)
-    monkeypatch.setattr("lectern.runners.mlx.mlx_available", lambda: True)
-    settings.put(app.state.sessions, settings.RUNTIME_KEY, {"mlx_enabled": True})
-    _choose(client, headers, "main", "qwen3.5-9b")
-
-    # MLX was asked for and nothing is there yet: the build is what the chat will run on,
-    # so the small model is the one to clean with, not the chat model's own 5.7 GB file.
-    body = client.get("/api/models", headers=headers).json()
-    assert (body["chosen"]["main"], body["chosen"]["clean"]) == ("qwen3.5-9b", "qwen3.5-4b")
-
-    # The usual file already on disk stands in until the build is: it cleans too.
-    _downloaded(app, "qwen3.5-9b")
-    body = client.get("/api/models", headers=headers).json()
-    assert body["chosen"]["clean"] == "qwen3.5-9b"
+    assert used_by["qwen3.5-9b"] == ["main", "code", "clean"]
+    assert not any(m["id"].endswith("-mlx") or "replaces" in m for m in body["models"])
 
 
 def test_a_model_chosen_for_cleanup_is_saved_and_the_automatic_one_stores_no_choice(api):
@@ -275,15 +256,24 @@ def test_the_list_says_what_is_installed_at_which_version_and_who_uses_it(api):
     assert models[""]["unlisted"] == [{"name": "model-of-an-older-lectern", "bytes": 7}]
 
 
-def test_an_mlx_build_is_used_by_its_models_role_while_mlx_is_on(api, monkeypatch):
+def test_an_mlx_build_left_on_disk_is_listed_with_its_size_and_removed_only_when_asked(api):
+    """A downloaded MLX build stays where it is: the list shows it as a folder no model owns,
+    with the room it takes, for an admin to remove; nothing uses it."""
     client, headers, app = api
-    monkeypatch.setattr("lectern.runners.mlx.mlx_available", lambda: True)
-    assert _models(client, headers)["qwen3.5-4b-mlx"]["used_by"] == []
+    left = app.state.downloads.models_dir / "qwen3.5-9b-mlx"
+    left.mkdir(parents=True)
+    (left / "config.json").write_bytes(b"{}")
+    (left / "model.safetensors").write_bytes(b"x" * 40)
 
-    settings.put(app.state.sessions, settings.RUNTIME_KEY, {"mlx_enabled": True})
+    models = _models(client, headers)
 
-    assert _models(client, headers)["qwen3.5-4b-mlx"]["used_by"] == ["main", "code"]
-    assert _models(client, headers)["qwen3.5-9b-mlx"]["used_by"] == []
+    assert models[""]["unlisted"] == [{"name": "qwen3.5-9b-mlx", "bytes": 42}]
+    assert "qwen3.5-9b-mlx" not in models
+    assert left.is_dir()  # listing it removed nothing
+
+    removed = client.delete("/api/models/qwen3.5-9b-mlx", headers=headers)
+    assert removed.status_code == 200 and removed.json()["unlisted"] == []
+    assert not left.exists()
 
 
 def test_removing_a_model_deletes_it_and_the_list_says_so(api):

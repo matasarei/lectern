@@ -56,7 +56,6 @@ from lectern.agent.tools import (
     ToolError,
     ToolResult,
 )
-from lectern.catalog import catalog
 from lectern.core.auth import User
 from lectern.downloads.fetch import DownloadError
 from lectern.projects import search
@@ -360,7 +359,7 @@ async def _stream(run: TurnRun, client: httpx2.AsyncClient, body: dict) -> Reply
                     if reply.first_token_at is None:
                         reply.first_token_at = time.perf_counter()
     if reply.tps is None and reply.tokens > 1 and reply.first_token_at is not None:
-        # A server that reports no speed of its own (MLX's): the tokens after the first, over
+        # A server that reports no speed of its own: the tokens after the first, over
         # the time since it arrived.
         elapsed = time.perf_counter() - reply.first_token_at
         if elapsed > 0:
@@ -844,20 +843,13 @@ async def _forced_call(
 
 async def _write_arguments(run: TurnRun, history: History, tool: AgentTool, given: dict) -> dict:
     """The required arguments the person didn't give, written by the chat's model from the
-    conversation, its answer held to a JSON schema of just those. An MLX server can't hold an
-    answer to a schema: there, each is the person's message as they typed it."""
+    conversation, its answer held to a JSON schema of just those."""
     schema = tool.params.model_json_schema()
     wanted = [k for k in schema.get("required", []) if k not in given]
     if not wanted:
         return {}
     properties = {k: _plain(schema["properties"][k]) for k in wanted}
     async with run.runtime.lease("main", Priority.CHAT) as lease:
-        entry = catalog.load().get(lease.model_id)
-        if entry is not None and entry.format == "mlx":
-            text = _last_user_text(history)
-            if any(p.get("type") != "string" for p in properties.values()):
-                raise TurnFailed(f"{tool.name} can't be asked for directly with this model.")
-            return dict.fromkeys(wanted, text)
         built = await build_context(run, history, lease.plan.ctx, _counter(run, lease))
         ask = (
             f"Write the arguments for {tool.name} from what I just asked: {tool.description} "
@@ -892,13 +884,6 @@ async def _write_arguments(run: TurnRun, history: History, tool: AgentTool, give
 def _plain(prop: dict) -> dict:
     """A property's schema without what a JSON-schema grammar doesn't need (titles)."""
     return {k: v for k, v in prop.items() if k not in ("title", "default")}
-
-
-def _last_user_text(history: History) -> str:
-    for message in reversed(history.messages):
-        if message.get("role") == "user" and isinstance(message.get("content"), str):
-            return message["content"]
-    return ""
 
 
 async def _record(run: TurnRun, call: dict, result: ToolResult) -> None:

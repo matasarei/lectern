@@ -5,7 +5,7 @@ The chat's model writes its prompt with the whole conversation and every tool in
 call that sees only the request and the image model's own guide (`ImageSettings.prompt_guide`
 in the catalog) writes a better one. With reference pictures the call goes to the vision model
 (the `ocr.hand` role), which sees them and can say what to take from each; without, to the
-chat's model. The reply is plain text, not held to a schema, so it works on MLX too.
+chat's model. The reply is plain text, not held to a schema.
 
 The gate never stands in the way of a picture: when it fails (no model, an error, a timeout,
 an empty reply) the draft stays as it was and the card says why. The person can change the
@@ -164,7 +164,7 @@ def _request(
 ) -> str | list[dict]:
     """The user message: what the person asked and the chat's draft (or the draft alone), then
     the references by number, with their pixels when the model can see them."""
-    if asked and asked.strip() != draft.strip():  # on MLX the typed text is the draft
+    if asked and asked.strip() != draft.strip():  # the same text is said once
         lines = [f"The person asked: {asked}", f"The chat's draft: {draft}", FROM_THE_ASKING]
     else:
         lines = [f"The request: {draft}"]

@@ -2,7 +2,7 @@
 
 A chat session is an agent: the `main` model answers, or calls a tool, Lectern runs the tool,
 and the result goes back to the model, up to eight model calls a turn. The loop is Lectern's
-own, on the OpenAI tool-calling API that llama-server (`--jinja`) and mlx-lm speak, with no
+own, on the OpenAI tool-calling API that llama-server (`--jinja`) speaks, with no
 agent framework (`src/lectern/agent/loop.py`). It keeps no state between calls: the history
 is read back from the project database before each one.
 
@@ -151,7 +151,7 @@ Qwen2.5-Coder that used to be the default, the 4B and the 35B did at least as we
 passed only within the noise allowance, and the chat's model is already loaded
 ([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)). So the `code` role has no default
 of its own and gets the chat's model, and `code.write` leases the chat's own server (`code_key`
-in `runtime/wiring.py`): nothing more loads or downloads, on the chat's MLX build too. Its
+in `runtime/wiring.py`): nothing more loads or downloads. Its
 requests hold their share of that server's context as the chat's calls do, so scripts written by
 several chats at once wait for room rather than all failing
 ([Models and memory](models.md#leases-and-swapping)), and they ask without thinking. An admin
@@ -178,8 +178,8 @@ say so rather than give a result of its own. The script and its progress show in
 
 Every model call is built by `agent/context.py` from parts in a fixed order, most stable
 first: the system prompt with the pins, the pending follow-ups, the attached files and the
-summary; then the turns. Tokens are counted with the runner's own tokenizer (an estimate on
-MLX). Room for the answer is kept free: 1536 tokens, or a quarter of the context when that's
+summary; then the turns. Tokens are counted with the runner's own tokenizer (an estimate when
+it has none). Room for the answer is kept free: 1536 tokens, or a quarter of the context when that's
 less.
 
 - **Pins** are kept word for word: at most 20, of up to 300 characters each, newest first in
@@ -255,10 +255,9 @@ Two ways in:
   The message asks for a picture itself: the model doesn't decide. The chat's model writes only
   the prompt, from the conversation, in one llama-server call held to a JSON schema of the
   missing arguments. `tool_choice` isn't enforced by llama-server, and the 4B answers in text
-  instead. On MLX, which can't hold an answer to a schema, the typed text is the prompt. The
-  gate then rewrites it and the same card asks (`card_when_forced`). The pictures attached to
-  the message are its references. The call and its result go into the transcript like any
-  other, then the model replies. The toggle goes off once the message is sent. Only a tool
+  instead. The gate then rewrites it and the same card asks (`card_when_forced`). The pictures
+  attached to the message are its references. The call and its result go into the transcript
+  like any other, then the model replies. The toggle goes off once the message is sent. Only a tool
   that declares `forced_question` can be asked for this way; any other ends the turn with a
   reason.
 
