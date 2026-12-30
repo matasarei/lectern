@@ -696,8 +696,10 @@ async def run_turn(run: TurnRun) -> str:
                 # A number from memory: Lectern computes it, and the draft is never shown
                 calc.started = True
                 explicit = asks_to_work_out(_asked(history))
-                if calls_left < 2:  # writing the arguments, then the answer from the output
+                if calls_left < 2 and explicit:  # the arguments, then the answer from it
                     calc.failed = True
+                elif calls_left < 2:  # asked for no number: the draft stands, saying so
+                    reply = Reply(content=f"{reply.content}\n\n{NOT_CALCULATED}", calls=[])
                 else:
                     calls_left -= 1
                     try:
@@ -1075,7 +1077,7 @@ class _Calc:
 def _worked_out(run: TurnRun, history: History, draft: str, calc: _Calc) -> list[str]:
     """What in a reply looks worked out (`numbers.worked_out`) that no message of the person's,
     no tool result but a failed calculation's, no pin, summary or attached file gave, nor
-    today's date."""
+    today's date where the reply writes it as a date."""
     texts = [
         str(message.get("content") or "")
         for message in history.messages
@@ -1085,9 +1087,7 @@ def _worked_out(run: TurnRun, history: History, draft: str, calc: _Calc) -> list
     texts += [pin.text for pin in history.state.pinned]
     texts += [history.state.summary, *(attached.text for attached in history.attachments)]
     given = {n for text in texts for n in numbers_in(text)}
-    today = date.today()
-    given.update((today.year, today.month, today.day))
-    return worked_out(draft, given, _asked(history), "\n".join(texts))
+    return worked_out(draft, given, _asked(history), "\n".join(texts), today=date.today())
 
 
 # Fixes a script Lectern starts for a question that asked for no number may get: one, so a

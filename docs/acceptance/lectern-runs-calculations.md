@@ -15,8 +15,9 @@ shorter path from writing to running but taking the choice away from the model:
 
 How it works: [`../agent.md`](../agent.md#exact-answers).
 
-**Result on the final code** (9a59ce0; later commits are docs only), by the rule set before
-the runs (`RULE.md` in the job's results folder). Each row names the commit it ran on:
+**Results**, by the rule set before the runs (`RULE.md` in the job's results folder), from
+9a59ce0 and earlier; the code changed after them without a model run (see [After the last
+runs](#after-the-last-runs)). Each row names the commit it ran on:
 ordinary and the new nouns set on 9a59ce0 (2026-12-30, 19:37 to 19:39); calc and counts on
 2424717, tools, implicit and final-new on c550b02, not rerun since.
 
@@ -312,3 +313,20 @@ opens on any number in a held reply that nobody gave, and the model may say ther
 calculate; the rule for no way out is unchanged but for the three nouns. The same commit finds
 quotes in one scan (20,000 unclosed ones took the regex 1.5 s) and stops `code.run("Звіт")`
 from running an unrelated `script.py`.
+
+## After the last runs
+
+A review of 6970dc0 found five things the runs didn't cover, fixed with no model run (the rule
+itself is unchanged):
+
+- Today's day, month and year were given numbers, so on the 5th, or in May, a guessed "5
+  words" went out unchecked. Today's date now counts as given only where the reply writes it
+  as a date, and the year alone; the turn-loop tests run on a fixed day
+  (`LECTERN_TEST_TODAY` sets another), and passed as on 5 January, 20 May and 10 October 2027.
+- A quoted text too short to count in («а», "s") ended the search for one: the next pair is
+  read now, still in one pass.
+- With no model call left, a question asking for no number lost its right answer to "I
+  couldn't calculate this…"; it now stands with the added line, as for unwritable arguments.
+- Long runs of colons in a question, or of blank lines in a reply, took over a second at
+  20,000; both patterns now read each character once.
+- `pdf.edit`'s description said a new total comes from `code_run`; it is `code_write`.

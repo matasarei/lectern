@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+from datetime import date
 
+import pytest
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -30,6 +33,24 @@ from lectern.projects.tables import MessageRow
 from .fake_model import FakeHandle, make_runtime, sse, text_reply, tool_reply
 
 RAN: list[str] = []
+
+# The day these tests run as: a fixed one, so no answer's number is today's day or month by
+# chance. LECTERN_TEST_TODAY=YYYY-MM-DD runs them as on another day.
+TODAY = date.fromisoformat(os.environ.get("LECTERN_TEST_TODAY", "2027-08-29"))
+
+
+class _Frozen(date):
+    day_of_the_run = TODAY
+
+    @classmethod
+    def today(cls) -> date:
+        return cls.day_of_the_run
+
+
+@pytest.fixture(autouse=True)
+def _today(monkeypatch):  # noqa: ANN001, ANN202
+    _Frozen.day_of_the_run = TODAY
+    monkeypatch.setattr(loop, "date", _Frozen)
 
 
 def transcript(store, project):  # noqa: ANN001, ANN201
@@ -309,6 +330,61 @@ def test_a_count_in_a_text_the_person_gave_has_no_way_out(store):
         assert status == "done" and RAN == ["code.write"], question
         assert "calculate" not in _schema(handle.requests[1])["properties"], question
         assert _shown(seen) == answer and guess not in str(seen), question
+
+
+def test_a_guess_equal_to_todays_day_is_computed(store):
+    """Today's day and month were given numbers: on 5 January a guessed "5 words" went out
+    unchecked. Only today's date as a reply writes it is given now."""
+    _Frozen.day_of_the_run = date(2027, 1, 5)
+    question = "How many words are in this sentence: the cat sat on the mat"
+    manager, project, handle = _manager(store, [
+        text_reply("There are 5 words."), arguments(question), text_reply("There are 6 words."),
+    ])  # fmt: skip
+
+    status, seen = _run(manager, project, question)
+
+    assert status == "done" and RAN == ["code.write"]
+    assert _shown(seen) == "There are 6 words." and "5 words" not in str(seen)
+
+
+def test_todays_date_written_as_a_date_is_given(store):
+    _Frozen.day_of_the_run = date(2027, 1, 5)
+    draft = "Today is 5 January 2027 (05.01.2027)."
+    manager, project, handle = _manager(store, [text_reply(draft)])
+
+    status, seen = _run(manager, project, "What is the date today?")
+
+    assert status == "done" and len(handle.requests) == 1 and _shown(seen) == draft
+
+
+def test_quotes_too_short_are_passed_over_for_the_next_pair(store):
+    """«а» and "s" are too short to be a text: the next pair is, and the count has no way out."""
+    for question, guess, answer in [
+        ("Скільки разів літера «а» є у слові «абракадабра»?", "4 рази.", "5 разів."),
+        ('How many "s" are in "Mississippi"?', "There are 3.", "There are 4."),
+    ]:
+        manager, project, handle = _manager(store, [
+            text_reply(guess), arguments(question), text_reply(answer),
+        ])  # fmt: skip
+
+        status, seen = _run(manager, project, question)
+
+        assert status == "done" and RAN == ["code.write"], question
+        assert "calculate" not in _schema(handle.requests[1])["properties"], question
+        assert _shown(seen) == answer, question
+
+
+def test_no_call_left_keeps_the_reply_to_a_question_asking_for_no_number(monkeypatch, store):
+    """With no model call left for the arguments, "Mount Everest is 8,849 m" lost its right
+    answer to CALC_FAILED: like unwritable arguments, it stands with the note."""
+    monkeypatch.setattr(loop, "MAX_MODEL_CALLS", 1)
+    draft = "Mount Everest is 8,849 m high."
+    manager, project, handle = _manager(store, [text_reply(draft)])
+
+    status, seen = _run(manager, project, "How tall is Mount Everest?")
+
+    assert status == "done" and RAN == [] and len(handle.requests) == 1
+    assert _shown(seen) == f"{draft}\n\n{loop.NOT_CALCULATED}"
 
 
 def test_a_range_or_an_asking_word_alone_leaves_the_model_a_way_out(store):

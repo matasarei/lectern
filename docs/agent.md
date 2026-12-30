@@ -109,16 +109,18 @@ transcript as the model's own would, and the model answers from the output. Once
 
 What counts as worked out, in one rule (`numbers.worked_out`, `numbers.asks_to_work_out`):
 
-1. The check opens whenever the held reply has a number nobody gave: no message of the
-   person's, no tool result but a failed calculation's, no pin, summary or attached file, nor
-   today's date. A list's markers, quoted code and names (MP3, Qwen3.5) don't count; a year, a
-   date or an amount after its currency's code (EUR1050) does, and so does a weekday nobody
-   named.
+1. The check opens whenever the held reply has a number nobody gave, or a weekday nobody
+   named: no message of the person's, no tool result but a failed calculation's, no pin,
+   summary or attached file, nor today's date where the reply writes it as a date ("30
+   December", "30.12.2026", or the year alone; a bare 30 or 12 is a number like any other). A
+   list's markers, quoted code and names (MP3, Qwen3.5) don't count; a year, a date or an
+   amount after its currency's code (EUR1050) does.
 2. There is no way out when the question has both an asking word or arithmetic ("47 * 43",
    "120 - 75", "15%"; the plain nouns too: "number of", "length", "кількість", "количество")
    and something given to work from: a number, or a text given in the
-   message itself, by its shape (a quoted passage, text after a colon that follows the request,
-   or lines after the first: "How many words are in this sentence: …"): the calculation always runs, with code.write's
+   message itself, by its shape (a quoted passage of two characters or more, «а» being passed
+   over for the next pair; text after a colon that follows the request; or lines after the
+   first: "How many words are in this sentence: …"): the calculation always runs, with code.write's
    three fixes. A hyphen or slash between numbers without spaces is a range or a code ("3-5
    ideas", "ISO 9001-2015", "24/7"), not a minus.
 3. In every other case the schema-held request (`CALC_OR_NOTHING`) lets the model say there is
@@ -126,8 +128,9 @@ What counts as worked out, in one rule (`numbers.worked_out`, `numbers.asks_to_w
    won the 2018 World Cup?" or "How tall is Everest?" may cost one short model call, but no
    script; a reply with no new number ("Hi!", a summary of what the file said) costs none. If the model says there is something, the script
    gets one fix (`QUICK_FIXES`), and if that fails the turn ends with the message below: no
-   second start, no guess. If it can't write the arguments at all, the reply stands with a line
-   added: "(Lectern couldn't check these numbers with a calculation.)"
+   second start, no guess. If it can't write the arguments at all, or no model call is left for
+   them, the reply stands with a line added: "(Lectern couldn't check these numbers with a
+   calculation.)"
 
 A missed or extra asking word thus costs a short call, not a guess; the lists aren't meant to
 grow. On the 9B, before the way out, "What is ISO 9001?" and "Which of my 3 startup ideas is

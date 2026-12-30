@@ -4,6 +4,7 @@ a tool would write from one the person or a tool result gave; agent-check, to sc
 from __future__ import annotations
 
 import re
+from datetime import date
 
 # A comma, dot or apostrophe joins digits only when digits follow at once ("4,172.04");
 # a space joins only a group of exactly three digits ("4 172,04"). So "300, 500 and 200"
@@ -46,7 +47,7 @@ def written_numbers(text: str) -> list[tuple[str, float]]:
 # Code is quoted, not stated: `print(2 + 2)` and a fenced block say nothing about a result.
 _CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.DOTALL)
 # A numbered list's markers ("1. ", "2) ") at the start of a line: not numbers anyone wrote.
-LIST_MARKER = re.compile(r"(?m)^\s*\d{1,3}[.)]\s")
+LIST_MARKER = re.compile(r"(?m)^[ \t]*\d{1,3}[.)]\s")
 # A number that is part of a name: MP3, x86, Qwen3.5, COVID-19; but not an amount after its
 # currency's code (EUR1050), which is set apart first.
 _NAMED = re.compile(r"[^\W\d_]-?\d[\d.,]*")
@@ -85,18 +86,56 @@ _ASKS_TO_WORK_OUT = re.compile(
 )
 
 
-def worked_out(draft: str, given: set[float], asked: str, said: str = "") -> list[str]:
+def worked_out(
+    draft: str, given: set[float], asked: str, said: str = "", today: date | None = None
+) -> list[str]:
     """What in `draft`, a reply to the person's message `asked`, looks worked out rather than
     given: each number none of `given` is (what the person, a file or a tool said), as written,
     but a list's markers, quoted code and names (MP3, Qwen3.5); and a weekday that neither
     `asked` nor `said` (the other given text) names. A year, a date, a time or a size counts
-    like any other number. Whether they were worked out, the question decides when it asks for
-    a number from what it gives (`asks_to_work_out`), and the model otherwise
-    (lectern.agent.loop)."""
-    found = [raw for raw, value in written_numbers(_bare(draft)) if value not in given]
+    like any other number; today's date only where the reply writes it as a date (`today`):
+    "30 December 2026", "30.12.2026", not a bare 30 or 12. Whether they were worked out, the
+    question decides when it asks for a number from what it gives (`asks_to_work_out`), and
+    the model otherwise (lectern.agent.loop)."""
+    text = _bare(draft)
+    if today is not None:
+        text = _today_written(today).sub(" ", text)
+        given = given | {today.year}
+    found = [raw for raw, value in written_numbers(text) if value not in given]
     named = {m.casefold() for m in _WEEKDAYS.findall(f"{asked}\n{said}")}
     found += [m for m in _WEEKDAYS.findall(draft) if m.casefold() not in named]
     return list(dict.fromkeys(raw.strip() for raw in found))
+
+
+# Each month's name as it is written next to a day, in English, Ukrainian and Russian.
+_MONTH_NAMES = (
+    r"Jan\w*|січ\w*|январ\w*",
+    r"Feb\w*|лют\w*|феврал\w*",
+    r"Mar\w*|берез\w*|март\w*",
+    r"Apr\w*|квіт\w*|апрел\w*",
+    r"May|трав\w*|ма[йя]",
+    r"June?|черв\w*|июн\w*",
+    r"July?|лип\w*|июл\w*",
+    r"Aug\w*|серп\w*|август\w*",
+    r"Sep\w*|верес\w*|сентябр\w*",
+    r"Oct\w*|жовт\w*|октябр\w*",
+    r"Nov\w*|листопад\w*|ноябр\w*",
+    r"Dec\w*|груд\w*|декабр\w*",
+)
+
+
+def _today_written(today: date) -> re.Pattern[str]:
+    """Today's date as a reply writes it: its day next to its month's name (with the year or
+    not), or the whole date in numbers: 30 December 2026, December 30th, 30.12.2026,
+    2026-12-30, 30/12/2026."""
+    d, m, y = today.day, today.month, today.year
+    month = f"(?:{_MONTH_NAMES[m - 1]})"
+    return re.compile(
+        rf"\b0?{d}(?:st|nd|rd|th|-?(?:го|е|я))?\s+(?:of\s+)?{month}\.?(?:,?\s+{y})?\b"
+        rf"|\b{month}\.?\s+0?{d}(?:st|nd|rd|th)?(?:,?\s+{y})?\b"
+        rf"|\b0?{d}[./]0?{m}[./]{y}\b|\b{y}-0?{m}-0?{d}\b",
+        re.IGNORECASE,
+    )
 
 
 def asks_to_work_out(asked: str) -> bool:
@@ -117,17 +156,26 @@ _APOSTROPHES = re.compile(r"(?<!\w)'[^'\n]{2,200}'(?!\w)")
 
 def _quoted(text: str) -> bool:
     """Whether `text` has a passage in quotes: an opening quote and its closing one with at least
-    two characters between. One scan for each kind, so a message of unclosed quotes costs no
-    more than reading it (a regex took 1.5 s over 20,000 of them, holding up the server)."""
+    two characters between («а» is too short, and the next pair is read). One pass for each
+    kind, so a message of unclosed quotes costs no more than reading it (a regex took 1.5 s over
+    20,000 of them, holding up the server)."""
     for opening, closings in _QUOTES:
-        start = text.find(opening)
-        if start == -1:
-            continue
-        start += len(opening)
-        ends = [end for end in (text.find(c, start) for c in closings) if end != -1]
-        if ends and min(ends) - start >= 2:
-            return True
+        at = 0
+        while (start := text.find(opening, at)) != -1:
+            start += len(opening)
+            ends = [end for end in (text.find(c, start) for c in closings) if end != -1]
+            if not ends:
+                break
+            end = min(ends)
+            if end - start >= 2:
+                return True
+            at = end + 1
     return bool(_APOSTROPHES.search(text))
+
+
+# Text after a colon: a word, a space and more. A word can't hold a colon, so each colon is
+# read once (20,000 of them took a looser pattern over a second).
+_AFTER_COLON = re.compile(r":\s*[^\s:]+\s+[^\s:]")
 
 
 def _gives_text(asked: str, start: int) -> bool:
@@ -137,7 +185,7 @@ def _gives_text(asked: str, start: int) -> bool:
     after = asked[start:]
     return bool(
         _quoted(asked)
-        or re.search(r":\s*\S+\s+\S+", after)
+        or _AFTER_COLON.search(after)
         or len([line for line in asked.splitlines() if line.strip()]) > 1
     )
 

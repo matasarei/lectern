@@ -4,6 +4,9 @@ not. No sandbox and no model: it reads text only."""
 
 from __future__ import annotations
 
+import time
+from datetime import date
+
 import pytest
 
 from lectern.agent.numbers import asks_to_work_out, numbers_in, worked_out
@@ -301,6 +304,31 @@ def test_any_new_number_in_a_reply_is_found(asked, draft, found):
 )
 def test_length_and_count_nouns_and_what_is_a_number_are_explicit(asked):
     assert asks_to_work_out(asked)
+
+
+def test_quotes_too_short_are_passed_over_for_the_next_pair():
+    assert asks_to_work_out("Скільки разів літера «а» є у слові «абракадабра»?")
+    assert asks_to_work_out('How many "s" are in "Mississippi"?')
+    assert not asks_to_work_out("How many «а» «б» «в» are there?")
+
+
+def test_todays_date_is_given_only_as_a_date():
+    today = date(2027, 5, 20)
+    assert worked_out("There are 20 words.", set(), "Count: a b", today=today) == ["20"]
+    assert worked_out("There are 5 of them.", set(), "Count: a b", today=today) == ["5"]
+    for written in ["20 May 2027", "May 20th", "20.05.2027", "2027-05-20", "20 травня", "20 мая"]:
+        assert worked_out(f"Today is {written}.", set(), "What day is it?", today=today) == []
+    assert worked_out("It is 2027.", set(), "Which year is it?", today=today) == []
+
+
+def test_long_runs_of_colons_blank_lines_and_quotes_take_no_time():
+    """Each took a second or more at 20,000, growing with the square of the length."""
+    started = time.perf_counter()
+    for text in [":" * 100_000, "How many" + ": " * 100_000, "x" + "\n\n" * 100_000 + "1. a",
+                 'How many ""' * 50_000, "How many «а»" * 50_000]:  # fmt: skip
+        asks_to_work_out(text)
+        worked_out(text, set(), text)
+    assert time.perf_counter() - started < 5  # generous: well under a second here
 
 
 def test_unclosed_quotes_are_read_in_one_scan():

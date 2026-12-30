@@ -50,7 +50,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/agent/context.py` | 294 | Context window assembly (pins, files, summary, turns) and token budgeting | `build`, `split_turns`, `answer_reserve`, `ContextTooSmall`, `runner_tokenizer` |
 | `src/lectern/agent/compaction.py` | 123 | Summarises older turns when context exceeds 75% | `fold_point`, `write_summary`, `summary_request` |
 | `src/lectern/agent/prompts.py` | 156 | System prompt builder for chat turns; the model-facing checks; a child's account's rules | `system_prompt`, `CALC_ARGUMENTS`, `CALC_OR_NOTHING`, `CHILD_RULES`, `child_rules` |
-| `src/lectern/agent/numbers.py` | 152 | Extracts numbers from text/tool arguments; tells a number worked out in a reply from one given, for the exact-calculation guard | `numbers_in`, `written_numbers`, `worked_out`, `asks_to_work_out` |
+| `src/lectern/agent/numbers.py` | 200 | Extracts numbers from text/tool arguments; tells a number worked out in a reply from one given, for the exact-calculation guard | `numbers_in`, `written_numbers`, `worked_out`, `asks_to_work_out` |
 | `src/lectern/agent/state.py` | 118 | Chat session pins and compaction summary persistence | `ChatState`, `load`, `pin`, `unpin`, `save_summary` |
 | `src/lectern/agent/tools.py` | 204 | `AgentTool` definition (`prepare`, card fields, `card_when_forced`, `retries`), JSON schema validation, result pagination | `AgentTool`, `ToolContext`, `ToolResult`, `Registry`, `CardValue`, `page` |
 | `src/lectern/agent/model_download.py` | 51 | Downloads a missing role model inside a tool after card confirmation | `on_disk`, `why_not`, `download` |
