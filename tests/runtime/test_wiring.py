@@ -166,6 +166,19 @@ def test_every_llama_server_is_held_to_a_share_of_the_ram(resolve, key):
     assert args[args.index("--cache-ram") + 1] == "1024"
 
 
+def test_only_a_model_with_sliding_window_layers_gets_a_checkpoint_cap(resolve, monkeypatch):
+    sliding = planner.ModelShape(48, 8, 1, 512, 512, 40, 8, 256, 256, 1024)
+    shapes = {"gemma-4-12b-it-Q4_K_M.gguf": sliding}
+    monkeypatch.setattr(
+        wiring, "_shape", lambda path: shapes.get(path.name, planner.ModelShape(8, 8, 1, 64, 64))
+    )
+    gemma = resolve("main@gemma-4-12b").extra_args
+    assert gemma[gemma.index("--ctx-checkpoints") + 1] == str(planner.CTX_CHECKPOINTS) == "8"
+    # Qwen3.5's checkpoints are its recurrent state: its arguments are as they were.
+    assert resolve("main").extra_args == ("--cache-ram", "1024")
+    assert resolve("main@qwen3.5-4b").extra_args == ("--cache-ram", "1024")
+
+
 @pytest.mark.parametrize(
     ("ram_gib", "mib"),
     [(8, 512), (16, 1024), (32, 2048), (128, 8192), (512, 8192)],  # never over its default

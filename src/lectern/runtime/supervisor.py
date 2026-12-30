@@ -654,7 +654,14 @@ class ModelRuntime:
         available = self.ram_available()
         if available is None:
             return None
-        return available + self.resident_bytes() - SHARED_RAM_MARGIN
+        # The checkpoints held for are still free RAM until a long chat takes it: counted once.
+        held = sum(r.plan.checkpoint_bytes for r in self._residents.values())
+        return available + self.resident_bytes() - held - SHARED_RAM_MARGIN
+
+    def _checkpoints_in_ram(self) -> bool:
+        """Whether a sliding-window model's checkpoints grow in the memory the budget is of:
+        unified memory, or a GPU that shares system RAM. On a video card they don't."""
+        return self.unified or self.ram_available() is not None
 
     def _commit_short(self, plan: planner.FitPlan) -> str | None:
         """Why loading this plan would leave too little commit, or None when it wouldn't (or
@@ -662,7 +669,8 @@ class ModelRuntime:
         available = self.commit_available()
         if available is None:
             return None
-        cost = int(plan.est_bytes * COMMIT_PER_ESTIMATED)
+        # The checkpoints are plain RAM, committed once; GPU memory is backed by more.
+        cost = int(plan.est_bytes * COMMIT_PER_ESTIMATED) + plan.checkpoint_bytes
         if available - cost >= COMMIT_MARGIN:
             return None
         return (
@@ -696,6 +704,11 @@ class ModelRuntime:
         handle = await self.runner_for(choice).start(spec)
         measured = handle.measured_memory()
         used = measured.device_bytes or measured.projected_bytes or plan.est_bytes
+        if self._checkpoints_in_ram():
+            # A sliding-window model's checkpoints grow in the same memory as a chat goes on
+            # (planner.checkpoints_bytes): held for them from the start, so that no other
+            # model loads into what a long chat will take.
+            used += plan.checkpoint_bytes
         resident = Resident(
             choice=choice, plan=plan, handle=handle, bytes=used, last_used=self.clock()
         )

@@ -13,8 +13,9 @@ This change adds Gemma to the catalog as a chat model to choose, with no default
 default is a change of its own, and that change needs three things first; see [Before it becomes
 the default](#before-it-becomes-the-default). The main one is memory: Gemma's llama-server
 reached 22.7 GB here, which the rule didn't weigh: in the 100-turn chat against 10.8 GB for the
-9B, and over a whole run against 12.3 GB. Most of Gemma's growth is probably llama.cpp's context
-checkpoints in the chat's slots; that part is an estimate, not measured.
+9B, and over a whole run against 12.3 GB. That most of Gemma's growth is llama.cpp's context
+checkpoints was measured after this. They are capped at 8 now, which brought a long chat's peak
+down to 11.7 GB (see [Memory in long chats](#memory-in-long-chats)).
 
 ## How it was run
 
@@ -213,7 +214,7 @@ context ([qwen36-chat.md](qwen36-chat.md#long-on-this-tier)).
 
 ## Before it becomes the default
 
-These are what the decision's own change needs. None of them is done here.
+These are what the decision's own change needs. The first two are done since.
 
 1. **Memory beyond the loaded size.** Both models' llama-servers grew during each run, Gemma's
    much more:
@@ -221,34 +222,15 @@ These are what the decision's own change needs. None of them is done here.
      also its peak over the whole run. It ended the runs at 14.8–16.3 GB.
    - The 9B: from 7.5 GB when `calc` began to 9.7–10.8 GB in the 100-turn chat, and
      11.7–12.3 GB at its peak over the whole run, in `pdf`. It ended the runs at 10.8–11.0 GB.
-   - For a model with windowed attention llama.cpp keeps context checkpoints, up to 32 per slot
-     ("context checkpoints enabled, max = 32"). The largest single checkpoint in run 3's log
-     is 320 MiB, at about 9,000 tokens.
-   - **Saved, inside `--cache-ram`:** when a slot goes idle, its prompt is saved to the prompt
-     cache with its checkpoints. The largest such entry was 2,949 MiB: 4,435 tokens with 8
-     checkpoints. That cache is capped at 3,072 MiB, and it was at most 3,046 MiB.
-   - **Live, outside `--cache-ram`:** the checkpoints of the conversations in the slots.
-     The log gives no running total of these. That they make up most of the rest, about 10.1 GB
-     (22.7 GB less 9.36 GB loaded and at most 3.19 GB of cache), is an estimate, not
-     measured.
-   - The runtime counts only the 9.36 GB.
+   - The runtime counts only the 9.36 GB loaded.
    - On this 48 GB Mac free and inactive memory went down to 11.7 GB and nothing swapped. On a
      32 GB Mac (34.4 GB) the same 22.7 GB would be 66% of the RAM, just under two thirds.
-   - Capping the checkpoints in `runners/llamacpp.py` (`--ctx-checkpoints`), then running the
-     sets again with the cap, comes before the default. If the RSS doesn't come down, the 9B's
-     comfort is the better deal.
-2. **The planner's estimate.** `runtime/gguf_header.py` keeps only the first value of an array,
-   and `planner.read_shape` takes every layer as full-context. So it puts Gemma's KV cache at
-   24 GiB for 32k with f16, where llama.cpp allocates 1,952 MiB (1.9 GiB), as its log shows:
-   - 512 MiB for the 8 global layers, one KV head of 512, 32,768 cells;
-   - 1,440 MiB for the 40 windowed layers, 4,608 cells.
 
-   The estimate came out at 33.2 GB before each load, against 9.36 GB loaded. This Mac had room,
-   so the runs got 32k with f16. On the tier's smaller machines the planner would cut it:
-   - a 16 GB card: 16k with a q8_0 cache;
-   - a 24 GB card or a 32 GB Mac: 32k, but q8_0.
-
-   Reading per-layer `head_count_kv` and the sliding window, with tests, fixes that.
+   Done since: the growth is llama.cpp's context checkpoints. They are capped at 8 for a model
+   with sliding-window layers, and the runtime holds room for them. On the final code the
+   long chat peaked at 11.66 GB. See [Memory in long chats](#memory-in-long-chats).
+2. **The planner's estimate.** Done: it put Gemma at 33.2 GB for 32k with f16, and now at
+   9.48 GB, against 9.36 GB loaded. See [The planner's estimate](#the-planners-estimate).
 3. **The defaults.** Gemma's `defaults: main: [comfortable]` takes over from the 9B's there, and
    the tables in [models.md](../models.md#hardware-tiers) and [choosing-models.md](../choosing-models.md)
    change with it. The roomy machines keep the 35B. No translation scores were measured for
@@ -257,3 +239,173 @@ These are what the decision's own change needs. None of them is done here.
 
 Raw outputs, the chats and scripts of every run, the harness and the rule are kept with the
 test runs of this job (`w84-gemma4-12b`), not in the repository.
+
+## Memory in long chats
+
+Measured after the runs above, on the same Mac, on 2026-12-29 (the cause and the first rule)
+and 2026-12-30 (the second rule and the check on the final code). The same engine, 32k with
+f16 and `--cache-ram 3072`. The rules were written before their runs, and the raw files, scripts
+and rules are kept with the test runs (`w86-gemma4-memory`), not in the repository.
+
+**A run** was a fresh server, the `long` set (99 filler turns and the quote, in chat A), then a
+probe in the same server:
+- two follow-ups in A ("follow-up");
+- a new chat B with one message ("new chat"), then 9 more turns in B;
+- A, B, A, B, one message each ("switch").
+
+The times are to the first token the chat's stream shows. The peak is the highest RSS of the
+chat's llama-server, sampled every second. GB here are 10^9 bytes, MiB 2^20. A cap is
+llama-server's `--ctx-checkpoints`; with none it keeps 32 per slot.
+
+### The cause
+
+A context checkpoint is llama-server's copy of a sequence's sliding-window cache, so that a
+prompt need not be read again: 320 MiB each for Gemma at 32k with f16. Peaks and llama-server's
+own log, two runs per cap; every run started at 9.40–9.41 GB:
+
+| cap | peak, GB (measured) | at the high point, from the log: checkpoints + prompt cache, MiB | start + those, against the peak |
+|---|---|---|---|
+| none (32) | 19.91 / 19.95 | 7,040 + 3,029 / 7,040 + 3,060 | +0% / +0% |
+| 0 | 11.41 / 11.49 | 0 + 1,877 / 0 + 1,950 | −0% / −0% |
+| 1 | 12.76 / 12.81 | 320 + 2,382 / 320 + 2,441 | −4% / −4% |
+| 2 | 12.95 / 12.97 | 640 + 2,234 / 640 + 2,262 | −4% / −4% |
+| 4 | 13.11 / 13.13 | 1,280 + 1,760 / 1,280 + 1,769 | −4% / −4% |
+| 8 | 15.13 / 15.13 | 2,240 + 2,723 / 2,240 + 2,726 | −3% / −3% |
+
+So the growth is the checkpoints and the prompt cache: the start plus the two is within 4% of
+every peak, and cap 0 takes 8.5 GB of the default's 10.5 GB of growth away. Without a cap, the
+100-turn chat's slot held 31 checkpoints (9,920 MiB) in all four default runs, while the prompt
+cache was empty ("cache state: 0 prompts, 0.000 MiB"). Its saved state
+would have been 10,384 MiB, over the 3,072 MiB of `--cache-ram`, so llama-server didn't keep it.
+The table's high point came later, in the probe's 10-turn chat B: 22 checkpoints (7,040 MiB)
+beside a prompt cache of up to 3 GiB. An earlier version of this page gave those 22 as the long
+chat's.
+
+### The cost, and the choice
+
+Medians over two runs per cap (P: peak; F, N, S: follow-up, new chat and switch, in seconds):
+
+| cap | P, GB | F | N | S |
+|---|---|---|---|---|
+| none (32) | 19.93 | 8.99 | 2.23 | 7.59 |
+| 0 | 11.45 | 13.21 | 11.39 | 15.20 |
+| 1 | 12.79 | 15.08 | 11.19 | 15.07 |
+| 2 | 12.96 | 16.24 | 12.78 | 16.24 |
+| 4 | 13.12 | 12.61 | 2.71 | 10.45 |
+| 8 | 15.13 | 11.66 | 2.70 | 10.63 |
+
+- **Caps 0 to 2** lose the new chat's prefix: B's first message read the 3,988-token system
+  prompt again, 11–13 s against 2.2 s.
+- **The first rule** let a cap through at 1.25 times the default's F, N and S plus 0.3 s. Caps 4
+  and 8 were over on F and S, so no cap. A download was running on the Mac meanwhile, and the
+  second run of most caps was slower than the first.
+- **The second rule** compared cap 4 with the default only: four runs, alternating, nothing
+  downloading. It allowed 1.25 times N plus 0.3 s, and 1.5 times F and S plus 0.3 s, since about
+  7 GB less matters more for a stable app than a few seconds:
+
+  | | P, GB | F | N | S |
+  |---|---|---|---|---|
+  | none (32) | 20.02 (20.20, 19.85) | 11.94 | 2.27 | 10.26 |
+  | 4 | 13.15 (13.15, 13.15) | 12.28 | 9.96 | 15.60 |
+  | limit | | 18.21 | 3.14 | 15.68 |
+
+  The quote was as right (wrong in all four, as in every run here). F and S were within their
+  limits, N wasn't: in both runs llama-server read the whole prompt again twice (the new chat,
+  then the first switch back to B), where the first rule's cap-4 runs had reused it. The
+  command lines were the same.
+
+- **The third rule** was the last: two runs of cap 8, nothing downloading, on the code after
+  MLX was removed. It used the second rule's limits against the medians of the four default runs
+  above, and it also required no full re-read of the prompt:
+
+  | | P, GB | F | N | S |
+  |---|---|---|---|---|
+  | none (32), 4 runs | 19.93 | 9.18 | 2.26 | 7.59 |
+  | 8 | 15.12 (15.06, 15.17) | 13.06 | 2.21 | 12.07 |
+  | limit | | 14.08 | 3.12 | 11.69 |
+
+  Nothing was read again and the new chat kept its prefix, but S was over. Switching back to
+  the long chat A took 20.7–23.3 s, against 12.8–20.5 s without a cap.
+
+Under these three rules no cap passed. Those results stand as they were.
+
+### Cap 8, decided after the results
+
+After the results the lead decided that S, as the rules used it, was the wrong measure. It
+pooled two different switches: back to the 100-turn chat A (about 20 s) and back to the short
+chat B (about 2 s). Without a cap their pooled median, 7.59 s, falls between 2.38 and 12.80 s
+and describes neither. Recomputed per direction from every stored run's probe, four runs per
+setting and eight switches each (medians, seconds; recorded in the rule file as a correction
+after the results):
+
+| cap | back to A | back to B | new chat | full re-reads |
+|---|---|---|---|---|
+| none (32) | 19.29 | 2.18 | 2.26 | none |
+| 8 | 20.19 | 3.25 | 2.40 | none |
+| 4 | 19.60 | 3.44 | 5.92 | 2 in each of two runs |
+
+**Cap 8 is set**, only for models whose header has sliding-window layers (Gemma 4); Qwen3.5's
+checkpoints are its recurrent state, which any reuse of a prompt needs, and its command line is
+unchanged.
+- With cap 8, going back to the long chat takes about 1 s longer and to a short one about 1 s
+  longer. No new chat read its prompt again.
+- Its long chat's peak was 15.12 GB (median of the rule-3 runs) against 19.93 GB.
+- Cap 4 stays out because of its new chats: two of four took 9.10 and 10.83 s, where the
+  prompt was read again.
+
+The cap-8 runs of the first rule ran with a download on the Mac and on the code before the MLX
+removal; those of the third without a download and after it.
+
+**On the final code** (cap 8 and the planner below), `long` once with Gemma: llama-server ran
+with `--ctx-checkpoints 8`, read no prompt again, and peaked at 11.66 GB (measured), against
+19.83 GB in the same set without a cap. Nothing swapped. Before the cap, the same code's
+planner with `long` and then `pdf` had peaked at 19.83 and 20.97 GB; `pdf` passed 11 of 15 there,
+against 12 of 15 in each run above.
+
+## The planner's estimate
+
+`runtime/gguf_header.py` kept only the first value of a per-layer array, and the planner took
+all 48 layers as full-context: 33.2 GB for 32k with f16. It now reads the KV heads per layer and
+the sliding-window pattern, and sizes the windowed layers' cache as llama-server does: the window
+for each of its 4 slots plus one batch of 512, never more than the context. At 32k with f16 that
+is 512 MiB for the 8 global layers and 1,440 MiB for the 40 windowed ones, the numbers in
+llama.cpp's log. The estimate is now 9.48 GB (8.83 GiB) against the 9.36 GB loaded, 1.3% over.
+
+| comfortable machine (estimated) | before | after |
+|---|---|---|
+| 16 GB card | 16k, q8_0, 13.30 GiB | 32k, f16, 8.83 GiB |
+| 24 GB card | 32k, q8_0, 19.68 GiB | 32k, f16, 8.83 GiB |
+| 32 GB Mac | 32k, q8_0, 19.68 GiB | 32k, f16, 8.83 GiB |
+| 48 GB Mac | 32k, f16, 30.93 GiB | 32k, f16, 8.83 GiB |
+
+The other 17 GGUF models in the catalog get the same plans on all four machines, from their
+headers.
+
+The estimate is of what loads, and the checkpoints come on top of it in a long chat. An
+estimate that was right but held nothing for them would have let other models load into what a
+long chat takes. So the planner also gives the most one slot's checkpoints may take, from the
+same header values: the cap's 8 copies of one sequence's window cache, 2.5 GiB with f16 (1.3
+with q8_0). This is estimated. With cap 8 a slot held at most 7 in these runs, and the
+checkpoints of a slot that goes idle move into `--cache-ram`, which is bounded. Where they are
+held depends on the memory:
+- **On a Mac**, a GPU sharing the PC's RAM, or no GPU, they grow in the same memory as the
+  model. The plan must fit with them, and the runtime counts them from the load: 12.04 GB for
+  Gemma on this Mac, 9.36 GB loaded plus 2.5 GiB. On a GPU sharing RAM they are counted once
+  in what can be spared, since they stay free RAM until a long chat takes them. Once a long chat
+  has filled them, it can count twice: an extra model swap or, when RAM is tight, a refusal of a
+  model that would have fitted after a swap (a known limit, below).
+- **A 32 GB Mac** (21.3 GiB) keeps 32k with f16 for Gemma and leaves 10.1 GiB beside it: the
+  OCR reader and the image model both fit.
+- **A 16 GB Mac** (10.7 GiB), where Gemma isn't listed but can be chosen, gets 4k with q8_0. With
+  f16 it and its checkpoints are 0.07 GiB over the budget. That leaves about 1.7 GiB beside it
+  (estimated).
+- **On a video card** they are in the PC's RAM, not on the card. The card's budget is as before,
+  and on Windows the commit counts them once.
+
+Known limits:
+- On Linux with a video card nothing counts the PC's RAM: Gemma's checkpoints there, at most
+  2.5 GiB with cap 8, aren't counted, as `--cache-ram` isn't.
+- One slot's checkpoints are held. Several long chats at once could take more.
+- On a GPU sharing the PC's RAM, checkpoints a long chat has filled can count twice in what can
+  be spared: an extra model swap or, when RAM is tight, a refusal of a model that would have
+  fitted after a swap. It is kept for a separate fix.

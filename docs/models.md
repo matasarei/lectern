@@ -102,12 +102,29 @@ with no default. Measured against Qwen3.5-9B for the comfortable tier
 ([acceptance/gemma4-12b-chat.md](acceptance/gemma4-12b-chat.md)), it passed 269 of the chat's
 285 checks against 237, and ran a script for every calculation. It is a third slower. Its
 llama-server reached 22.7 GB RSS in a 100-turn chat, against 10.8 GB for the 9B there and
-12.3 GB at the 9B's peak over a whole run (measured). That most of the growth is llama.cpp's
-context checkpoints, kept for its windowed attention, is an estimate. Three things come before
-it can be the default:
-- that memory, with the checkpoints capped and measured again;
-- the planner's estimate of its KV cache (it reads every layer as full-context);
-- the defaults themselves, with the tier tables.
+12.3 GB at the 9B's peak over a whole run (measured).
+
+That growth is llama.cpp's context checkpoints (measured,
+[Memory in long chats](acceptance/gemma4-12b-chat.md#memory-in-long-chats)). For a model with
+windowed attention, llama-server keeps copies per slot of a sequence's window cache, so that it
+need not read a prompt again; 32 of them by default. They are 320 MiB each for Gemma at 32k. The
+100-turn chat's slot held 31 of them (9,920 MiB), while the prompt cache (`--cache-ram`) was
+still empty. The cache held up to 3 GiB only later, beside the 22 checkpoints of a short chat
+that followed. Capped with `--ctx-checkpoints`, the peak of a long chat and a few more turns came
+down from 19.93 GB:
+- to 11.45 GB at 0, 12.79 GB at 1 and 12.96 GB at 2. These read the 3,988-token system prompt
+  again for a new chat: 11–13 s to the first token, against 2.2 s.
+- to 13.12–13.15 GB at 4, where two of four new chats read it again (9.10 and 10.83 s).
+- to 15.12 GB at 8. Every new chat kept the prompt (2.40 s against 2.26 s). Going back to the
+  long chat took 20.19 s against 19.29 s, and back to a short one 3.25 s against 2.18 s.
+
+The three rules written before these runs judged switching by one median over both directions,
+and by them no cap passed. The lead decided on cap 8 after the results, on the times by
+direction. So llama-server gets `--ctx-checkpoints 8` for a model with sliding-window layers
+(`runtime/wiring.py`), and every other model keeps its default; Qwen3.5's checkpoints are its
+recurrent state. On the final code Gemma's long chat peaked at 11.66 GB, and the runtime holds
+room for its checkpoints (see [Fitting a model](#fitting-a-model)). The defaults, with the tier
+tables, are what's left before Gemma can be the default.
 
 The three Qwen3.5 chat models were measured writing their own scripts in place of the
 `code` role's Qwen2.5-Coder on the calc set
@@ -349,7 +366,46 @@ to 36 GB, ¾ above, or `iogpu.wired_limit_mb` when it's set). With no GPU it is 
 
 A model's need is estimated as its file sizes, plus the KV cache for the context (from the
 model's header, read by `runtime/gguf_header.py`, which skips the tokenizer's arrays: gguf's
-own reader took 9 s over them on a 248k-token vocabulary), plus 300 MiB (`runtime/planner.py`). The planner tries, in order:
+own reader took 9 s over them on a 248k-token vocabulary), plus 300 MiB (`runtime/planner.py`).
+Where the header gives the KV heads per layer and marks the layers with a sliding window (Gemma
+4), those layers are sized as llama-server sizes them: the window for each of its 4 slots plus
+one batch of 512, never more than the context. A window without such a mark counts every layer
+as full-context, which over-estimates rather than under. For Gemma 4 12B at 32k with f16 that is
+512 + 1,440 MiB, as llama.cpp's log shows. Its estimate is 9.48 GB, against 9.36 GB loaded; read as
+48 full-context layers, it was 33.2 GB. On the comfortable tier's machines (estimated):
+
+| | before | after |
+|---|---|---|
+| 16 GB card | 16k, q8_0, 13.30 GiB | 32k, f16, 8.83 GiB |
+| 24 GB card | 32k, q8_0, 19.68 GiB | 32k, f16, 8.83 GiB |
+| 32 GB Mac | 32k, q8_0, 19.68 GiB | 32k, f16, 8.83 GiB |
+| 48 GB Mac | 32k, f16, 30.93 GiB | 32k, f16, 8.83 GiB |
+
+Every other GGUF in the catalog gets the same plans as before.
+
+The estimate is of what loads. A long chat's context checkpoints come on top (see Gemma under
+[the catalog](#the-catalog)), so each plan also says the most one slot's checkpoints may take
+(`planner.checkpoints_bytes`). That is the cap's 8 copies of a sequence's window cache
+(`planner.CTX_CHECKPOINTS`): 2.5 GiB for Gemma with f16, 1.3 with q8_0, and 0 for a model without
+a window. Where they grow in the same memory as the model, the plan must fit with them, and the
+runtime counts them from the load, so nothing else loads into what a long chat takes. That is a
+Mac, no GPU, or a GPU that shares the PC's RAM. On the last they are counted once in what can be
+spared, as they stay free RAM until a chat takes them. Once a long chat has filled them, they are
+held and no longer free, so it can count twice: an extra model swap or, when RAM is tight, a
+refusal of a model that would have fitted after a swap (a known limit, below).
+- A 32 GB Mac keeps 32k with f16 for Gemma and 10.1 GiB beside it: the OCR reader and the image
+  model fit.
+- On a 16 GB Mac, where Gemma can be chosen though it isn't listed, it gets 4k with q8_0 and about
+  1.7 GiB beside it.
+- On a video card they are in the PC's RAM: the card's budget is as before, and on Windows the
+  commit counts them once. On Linux nothing counts that RAM, so up to 2.5 GiB go uncounted there,
+  as `--cache-ram` does.
+- One slot's checkpoints are held; several long chats at once can take more.
+- On a GPU that shares the PC's RAM, filled checkpoints can count twice in what can be spared: an
+  extra model swap or, when RAM is tight, a refusal of a model that would have fitted after a
+  swap. That is a known limit, kept for a separate fix.
+
+The planner tries, in order:
 
 1. the tier's context with an f16 KV cache;
 2. the same context with a q8_0 KV cache;

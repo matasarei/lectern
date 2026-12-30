@@ -202,13 +202,20 @@ def prompt_cache_mib(ram_total: int) -> int:
     return min(ram_total // PROMPT_CACHE_SHARE, PROMPT_CACHE_MAX) // 1024**2
 
 
-def _runner_args(entry: catalog.CatalogEntry, ram_total: int) -> tuple[str, ...]:
+def _runner_args(
+    entry: catalog.CatalogEntry, ram_total: int, shape: planner.ModelShape
+) -> tuple[str, ...]:
     """What a model's own runner needs beyond the usual: for llama-server, the limit on the
-    conversations it keeps. And a line's place on the page, and a table's cells, come as special
-    tokens, which it leaves out of a reply unless it's told to keep them."""
+    conversations it keeps, and for a model with sliding-window layers (Gemma 4) on its context
+    checkpoints, which the planner holds room for (planner.CTX_CHECKPOINTS). Other models keep
+    llama-server's default: Qwen3.5's checkpoints are its recurrent state. And a line's place on
+    the page, and a table's cells, come as special tokens, which it leaves out of a reply unless
+    it's told to keep them."""
     if entry.format != "gguf":
         return ()
     args = ("--cache-ram", str(prompt_cache_mib(ram_total)))
+    if shape.swa_layers:
+        args += ("--ctx-checkpoints", str(planner.CTX_CHECKPOINTS))
     spots = entry.ocr is not None and entry.ocr.spotting is not None
     return (*args, "--special") if spots else args
 
@@ -257,15 +264,16 @@ def build_runtime(
             )
         model_file = downloads.file_path(entry, entry.files.model[0])
         mmproj = entry.files.mmproj
+        shape = _shape(model_file)
         return ModelChoice(
             role=role,
             model_id=entry.id,
             model_file=model_file,
             weights=entry.size,
-            shape=_shape(model_file),
+            shape=shape,
             tier_ctx=entry.ctx.get(tier) or entry.ctx.get(Tier.MINIMUM) or planner.MIN_CTX,
             mmproj=downloads.file_path(entry, mmproj) if mmproj else None,
-            extra_args=_runner_args(entry, hw.ram_total),
+            extra_args=_runner_args(entry, hw.ram_total, shape),
         )
 
     def runner_for(choice: ModelChoice) -> Runner:
