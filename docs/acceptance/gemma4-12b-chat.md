@@ -392,8 +392,8 @@ held depends on the memory:
   model. The plan must fit with them, and the runtime counts them from the load: 12.04 GB for
   Gemma on this Mac, 9.36 GB loaded plus 2.5 GiB. On a GPU sharing RAM they are counted once
   in what can be spared, since they stay free RAM until a long chat takes them. Once a long chat
-  has filled them they can count twice there, which errs on the safe side: at worst an extra
-  model swap.
+  has filled them, it can count twice: an extra model swap or, when RAM is tight, a refusal of a
+  model that would have fitted after a swap (a known limit, below).
 - **A 32 GB Mac** (21.3 GiB) keeps 32k with f16 for Gemma and leaves 10.1 GiB beside it: the
   OCR reader and the image model both fit.
 - **A 16 GB Mac** (10.7 GiB), where Gemma isn't listed but can be chosen, gets 4k with q8_0. With
@@ -406,3 +406,6 @@ Known limits:
 - On Linux with a video card nothing counts the PC's RAM: Gemma's checkpoints there, at most
   2.5 GiB with cap 8, aren't counted, as `--cache-ram` isn't.
 - One slot's checkpoints are held. Several long chats at once could take more.
+- On a GPU sharing the PC's RAM, checkpoints a long chat has filled can count twice in what can
+  be spared: an extra model swap or, when RAM is tight, a refusal of a model that would have
+  fitted after a swap. It is kept for a separate fix.

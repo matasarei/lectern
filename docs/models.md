@@ -390,9 +390,9 @@ The estimate is of what loads. A long chat's context checkpoints come on top (se
 a window. Where they grow in the same memory as the model, the plan must fit with them, and the
 runtime counts them from the load, so nothing else loads into what a long chat takes. That is a
 Mac, no GPU, or a GPU that shares the PC's RAM. On the last they are counted once in what can be
-spared, as they stay free RAM until a chat takes them. Once a long chat has filled them, they can
-count twice there, held and no longer free. That errs on the safe side: at worst a model swaps
-that could have stayed.
+spared, as they stay free RAM until a chat takes them. Once a long chat has filled them, they are
+held and no longer free, so it can count twice: an extra model swap or, when RAM is tight, a
+refusal of a model that would have fitted after a swap (a known limit, below).
 - A 32 GB Mac keeps 32k with f16 for Gemma and 10.1 GiB beside it: the OCR reader and the image
   model fit.
 - On a 16 GB Mac, where Gemma can be chosen though it isn't listed, it gets 4k with q8_0 and about
@@ -401,6 +401,9 @@ that could have stayed.
   commit counts them once. On Linux nothing counts that RAM, so up to 2.5 GiB go uncounted there,
   as `--cache-ram` does.
 - One slot's checkpoints are held; several long chats at once can take more.
+- On a GPU that shares the PC's RAM, filled checkpoints can count twice in what can be spared: an
+  extra model swap or, when RAM is tight, a refusal of a model that would have fitted after a
+  swap. That is a known limit, kept for a separate fix.
 
 The planner tries, in order:
 
