@@ -90,20 +90,20 @@ _ASKS_TO_WORK_OUT = re.compile(
 )
 
 
-def worked_out(draft: str, given: set[float], asked: str, *, read: bool = False) -> list[str]:
+def worked_out(draft: str, given: set[float], asked: str, said: str = "") -> list[str]:
     """What in `draft`, a reply to the person's message `asked`, looks worked out rather than
     given: each number none of `given` is (what the person, a file or a tool said), as written,
-    and a weekday the person didn't name. Only when there is something to work out from: the
-    question has a number that isn't a date or a year, asks for one in words ("how many",
-    "скільки", "сколько", "total", "day of the week"), or the turn `read` a file. So "How tall
-    is Everest?" and "Who won the 2018 World Cup?" start nothing. Never counted: a list's
-    markers, dates and times, years on their own (the war ended in 1945), numbers that are part
-    of a name (MP3, 4B, COVID-19), ordinals, and quoted code."""
-    if not (read or numbers_in(_plain_numbers(asked)) or _ASKS_TO_WORK_OUT.search(asked)):
+    and a weekday that neither `asked` nor `said` (the other given text) names. Only when the
+    question has something to work out from: a number that isn't a date or a year, or a word
+    asking for one ("how many", "скільки", "сколько", "total", "day of the week"). So "How tall
+    is Everest?", "Who won the 2018 World Cup?" and "Summarise memo.md" start nothing. Never
+    counted: a list's markers, dates and times, years on their own (the war ended in 1945),
+    numbers that are part of a name (MP3, 4B, COVID-19), ordinals, and quoted code."""
+    if not (numbers_in(_plain_numbers(asked)) or _ASKS_TO_WORK_OUT.search(asked)):
         return []
     text = _plain_numbers(draft)
     found = [raw for raw, value in written_numbers(text) if value not in given]
-    named = {m.casefold() for m in _WEEKDAYS.findall(asked)}
+    named = {m.casefold() for m in _WEEKDAYS.findall(f"{asked}\n{said}")}
     found += [m for m in _WEEKDAYS.findall(text) if m.casefold() not in named]
     return list(dict.fromkeys(raw.strip() for raw in found))
 

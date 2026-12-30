@@ -355,6 +355,8 @@ CODER_SYSTEM = """You write one Python 3.12 script for a sandbox. Rules:
 - Only the standard library and numpy, pandas, python-dateutil and openpyxl are installed.
 - Print the result to standard output, clearly labelled. Write files only to /out.
 - Compute everything; never hard-code a result you were asked to compute.
+- Dates, weekdays and durations: use datetime (and dateutil), never a calendar formula of your
+  own: a Zeller's congruence written out gave 9 May 2031 as a Thursday (it is a Friday).
 - The person's own message comes first. Where it and the task differ on a number, a date or a
   condition, the person's message is right; work out everything else in the script (days
   between dates, weekdays, totals), whatever the task says they are.

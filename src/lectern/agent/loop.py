@@ -1024,26 +1024,28 @@ def _worked_out(run: TurnRun, history: History, draft: str) -> list[str]:
     """What in a reply looks worked out (`numbers.worked_out`) that no message of the person's,
     no tool result that worked, no pin, summary or attached file gave, nor today's date. A
     failed calculation's error doesn't count as given: its numbers are a test run's."""
-    given = set()
-    for message in history.messages:
-        content = str(message.get("content") or "")
-        if message["role"] == "user" or (
+    texts = [
+        str(message.get("content") or "")
+        for message in history.messages
+        if message["role"] == "user"
+        or (
             message["role"] == "tool"
-            and not (message.get("name") == "code.write" and content.startswith("Error:"))
-        ):
-            given.update(numbers_in(content))
-    given.update(n for pin in history.state.pinned for n in numbers_in(pin.text))
-    given.update(numbers_in(history.state.summary))
-    given.update(n for attached in history.attachments for n in numbers_in(attached.text))
+            and not (
+                message.get("name") == "code.write"
+                and str(message.get("content") or "").startswith("Error:")
+            )
+        )
+    ]
+    texts += [pin.text for pin in history.state.pinned]
+    texts += [history.state.summary, *(attached.text for attached in history.attachments)]
+    given = {n for text in texts for n in numbers_in(text)}
     today = date.today()
     given.update((today.year, today.month, today.day))
-    asked, read = "", False
-    for message in reversed(history.messages):
-        if message["role"] == "user":
-            asked = str(message.get("content") or "")
-            break
-        read = read or message["role"] == "tool"
-    return worked_out(draft, given, asked, read=read)
+    asked = next(
+        (str(m.get("content") or "") for m in reversed(history.messages) if m["role"] == "user"),
+        "",
+    )
+    return worked_out(draft, given, asked, "\n".join(texts))
 
 
 async def _calculate(

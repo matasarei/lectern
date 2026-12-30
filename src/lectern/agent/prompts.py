@@ -71,9 +71,9 @@ admin can switch on Web search in Models & memory.
 # (docs/acceptance/lectern-runs-calculations.md). Never stored.
 CALC_ARGUMENTS = """Lectern computes exact results with a script. Write the arguments for \
 code_write for what I just asked: "name", a short file name; "brief", what the script must \
-compute, with my numbers, dates, words and file names copied exactly as I wrote them; \
-"inputs", the project files it reads, if any. Work nothing out yourself. Answer with the \
-JSON only."""
+compute (what, not how), with my numbers, dates, words and file names copied exactly as I \
+wrote them; "inputs", the project files it reads, if any. Work nothing out yourself. Answer \
+with the JSON only."""
 
 
 # Asked once by the loop, never stored, before running a call that would write into the

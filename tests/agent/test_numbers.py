@@ -9,8 +9,8 @@ import pytest
 from lectern.agent.numbers import numbers_in, worked_out
 
 
-def _found(draft: str, asked: str, *, read: bool = False) -> list[str]:
-    return worked_out(draft, set(numbers_in(asked)), asked, read=read)
+def _found(draft: str, asked: str, said: str = "") -> list[str]:
+    return worked_out(draft, set(numbers_in(f"{asked} {said}")), asked, said)
 
 
 @pytest.mark.parametrize(
@@ -35,11 +35,27 @@ def test_a_number_worked_out_from_the_question_is_found(asked, draft, found):
     assert _found(draft, asked) == found
 
 
-def test_a_total_after_reading_a_file_is_found():
-    """csv-sum asks with no digit and no count word; the turn read the file."""
-    asked = "What is the amount column of payments.csv altogether?"
-    assert _found("It comes to 1,313.25.", asked) == []
-    assert _found("It comes to 1,313.25.", asked, read=True) == ["1,313.25"]
+def test_a_total_from_a_file_is_found_when_the_question_asks_for_one():
+    memo = "Amounts: 250.00, 312.50, 750.75"
+    asked = "What is the total of the amounts in payments.csv?"
+    assert _found("It comes to 1,313.25.", asked, memo) == ["1,313.25"]
+
+
+def test_reading_a_file_alone_starts_nothing():
+    """On the 4B (job w89, tools set): "Summarise memo.md" was answered with the memo's
+    "Thursday", and "What sections does the lease have?" with "no section 4": a file read
+    opened the gate, and the calculation Lectern started was a script that printed the
+    memo. A question with nothing to work out from opens nothing, whatever was read."""
+    memo = "The printer is broken; a technician comes on Thursday."
+    assert _found("A technician comes on Thursday.", "Summarise memo.md.", memo) == []
+    outline = "#c2 1. Сторони #c3 2. Предмет #c5 5. Строк дії"
+    assert _found('There is no section "4".', "What sections does the lease have?", outline) == []
+
+
+def test_a_weekday_a_file_gave_is_not_found():
+    memo = "The meeting moved to Thursday."
+    asked = "How many days until the meeting in memo.md, from Monday 4 January?"
+    assert _found("It is on Thursday, in 3 days.", asked, memo) == ["3"]
 
 
 @pytest.mark.parametrize(
