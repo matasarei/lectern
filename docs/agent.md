@@ -477,5 +477,6 @@ asking what a word means doesn't. Results:
 [`m4.md`](acceptance/m4.md), [`pdf-edit.md`](acceptance/pdf-edit.md), and the roomy
 machines' chat model against a newer one, [`qwen36-chat.md`](acceptance/qwen36-chat.md),
 the chat models writing their own scripts against the coding models,
-[`chat-as-coder.md`](acceptance/chat-as-coder.md), and Gemma 4 12B against the 9B,
-[`gemma4-12b-chat.md`](acceptance/gemma4-12b-chat.md).
+[`chat-as-coder.md`](acceptance/chat-as-coder.md), Gemma 4 12B against the 9B,
+[`gemma4-12b-chat.md`](acceptance/gemma4-12b-chat.md), and Lectern starting the calculations
+itself, [`lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md).
