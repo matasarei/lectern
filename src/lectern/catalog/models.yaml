@@ -57,10 +57,9 @@ models:
       mmproj: null
 
   # A chat model to choose, no default yet: measured better than Qwen3.5-9B on the chat's checks
-  # for the comfortable tier (docs/acceptance/gemma4-12b-chat.md), but the default waits on
-  # two things: its memory (20-21 GB RSS in a long session, measured; llama.cpp's context
-  # checkpoints, which a cap brought down only at a cost in time to the first token, so none
-  # is set, and on a Mac the runtime holds room for them), and the defaults with the tier tables.
+  # for the comfortable tier (docs/acceptance/gemma4-12b-chat.md). The default waits on the
+  # defaults with the tier tables; its memory is done (llama.cpp's context checkpoints, capped
+  # at 8 for sliding-window models: a long chat peaked at 11.66 GB, measured, against 19.83).
   - id: gemma-4-12b
     title: Gemma 4 12B
     quant: Q4_K_M
