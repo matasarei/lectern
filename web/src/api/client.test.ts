@@ -167,6 +167,9 @@ describe("followEvents", () => {
   });
 
   it("keeps trying while the server can't be reached, waiting longer each time", async () => {
+    // Time moves only as the test moves it. With real time added on (shouldAdvanceTime), a
+    // busy machine's slow moment between the steps made the second wait end too soon.
+    vi.useFakeTimers({ shouldAdvanceTime: false });
     const sockets = installFakeSockets((socket, index) => {
       if (index < 2) return socket.drop(); // restarting: nothing answers
       socket.open();
