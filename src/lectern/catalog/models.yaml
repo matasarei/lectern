@@ -62,6 +62,9 @@ models:
   # llama.cpp's context checkpoints as the cause is an estimate), so a checkpoint cap and a
   # new measurement; a planner that reads its per-layer KV heads; and the defaults with the
   # tier tables.
+  # No MLX build of Gemma 4 12B: mlx-community/gemma-4-12B-it-4bit (rev 73bcf090) wrote its
+  # end-of-image token <image|> inside Ukrainian words, 5 of 10 replies in mlx-lm 0.32.0, where
+  # the GGUF never drew it (docs/acceptance/gemma4-12b-mlx.md). With MLX on it runs as GGUF.
   - id: gemma-4-12b
     title: Gemma 4 12B
     quant: Q4_K_M

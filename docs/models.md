@@ -270,6 +270,19 @@ turn MLX on under Models & memory. The chat model then runs from its MLX build o
 downloaded; until then the GGUF build keeps running. MLX covers the `main` role only: OCR,
 handwriting, cleanup and code stay on llama-server.
 
+The catalog has MLX builds of the three Qwen3.5 chat models only. A chat model without one, such
+as Gemma 4 12B, runs as GGUF with MLX on. Gemma's MLX build was left out because it wrote
+`<image|>` inside Ukrainian words ([acceptance/gemma4-12b-mlx.md](acceptance/gemma4-12b-mlx.md)).
+The 4B's and 9B's builds were checked for the same kind of fault, and both showed it by the
+check's rule ([acceptance/qwen35-mlx.md](acceptance/qwen35-mlx.md)):
+- **the 4B:** a word partly in another language or script in 3 of 60 replies, against 2 of 60 on
+  GGUF;
+- **the 9B:** `</think>` once and Chinese inside Russian words once, in 60 replies, against none
+  on GGUF.
+
+Their tool use, speed and memory on MLX weren't measured. An MLX build on disk that can't start
+stops the chat with an error until MLX is switched off. The GGUF isn't used in its place.
+
 ### Image models
 
 An image model doesn't stay loaded. stable-diffusion.cpp's `sd-cli` runs once per picture and
