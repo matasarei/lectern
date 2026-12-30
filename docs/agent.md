@@ -32,7 +32,7 @@ on.
 | `chat.pin`, `chat.unpin` | core | Pin a standing instruction or a confirmed fact, or remove one | pin: when the words aren't the person's |
 | `task.after` | core | Run a tool when an OCR session finishes | always |
 | `export.formats`, `export.run` | export modules | List the installed formats; export a Document, a PDF with text, a DOCX, an ODT or a text file as a new file; a scan's DOCX is an exact copy of its pages, or running text with `layout=flow` | export: when the format would lose something |
-| `code.write`, `code.run` | sandbox | Have the chat's model write and test a script; run it | no (building the image asks, and downloading a coding model an admin chose) |
+| `code.write`, `code.run` | sandbox | Compute an exact result: a script is written from a brief, run, and its output returned, in one step; run a saved script again | no (building the image asks, and downloading a coding model an admin chose) |
 | `ocr.start`, `ocr.note` | OCR | Start an OCR session, optionally exporting when it's done; set a page note | start: yes |
 | `image.generate` | image | Make a picture from a description, and from pictures in the project, and save it to `images/` ([below](#making-pictures)) | always, on a card the person can edit, with the Image toggle too |
 | `web.search`, `wiki.lookup`, `web.fetch` | web | Search the web, look a subject up on Wikipedia, save a page into the project | yes, each time |
@@ -57,7 +57,8 @@ gets the error back to fix; a second one to the same tool ends the turn. A call 
 failed with the same arguments isn't run again, unless a call that worked since changed what
 it failed on: once `code.write` has saved a script, a `code.run` of that script which failed
 earlier in the turn (it found no script, or an input was missing) runs again
-(`AgentTool.retries`). Anything a tool or a step of the turn raises
+(`AgentTool.retries`), by the name the model gave or the one it was saved under
+(`calc-3718.40` is saved as `calc-3718-40`). Anything a tool or a step of the turn raises
 that nothing expected ends the turn too, with "Something went wrong (…). It's in the log." in
 the chat and the traceback in the log (`agent/loop.py`, `run_turn`); the chat can be written
 to again at once.
@@ -91,15 +92,38 @@ is left out and the web tools take those questions.
 ### Exact answers
 
 Arithmetic beyond one step, sums, dates and durations, percentages, statistics, counts and
-unit conversions must come from a script: the model writes a brief for `code.write`, runs the
-script with `code.run`, and answers from its output. With no sandbox running, the prompt says
-instead to show the formula, say the result is not computed, and that starting Podman or
-Docker makes it possible.
+unit conversions must come from a script. For the model that is one step: it calls
+`code.write` with a brief, and gets back the script's output, or why it couldn't be computed
+([below](#writing-the-scripts)). With no sandbox running, the prompt says instead to show the
+formula, say the result is not computed, and that starting Podman or Docker makes it possible.
 
-A reply written without a tool is held back, not streamed, while the sandbox is offered. If
-it contains a number, the model is asked once whether it stated an exact result; if it then
-calls a tool, the held draft is dropped and the turn goes on from there. Measurements:
-[`acceptance/m1b.md`](acceptance/m1b.md).
+A prompt never guarantees a tool call, so Lectern doesn't leave it to the model. A reply written
+without a tool is held back, not streamed, while the sandbox is offered and the turn answers
+the person's message (directly, or after tools that only read the project). If it states a
+number that looks worked out and nobody gave (`numbers.worked_out`), the draft is dropped,
+never shown or stored, and Lectern starts the calculation itself: the chat's model writes only
+`code.write`'s arguments (a name, the brief with the person's words copied, the files it reads),
+its answer held to their JSON schema (`CALC_ARGUMENTS`; llama-server doesn't enforce
+`tool_choice`, but it does hold a reply to a schema). The call and its result go into the
+transcript as the model's own would, and the model answers from the output. Once a turn.
+
+What counts as worked out: a number that no message of the person's, no tool result that
+worked, no pin, summary or attached file gave, nor today's date; and a weekday nobody named. Never counted: a list's markers, dates and times, years on their own, numbers that
+are part of a name (MP3, 4B, COVID-19), ordinals and quoted code. And only when the question
+has something to work out from: a number that isn't a date or a year, or a word asking for one
+("how many", "total", "average", "day of the week", "скільки", "сколько"). So "When did the war
+end?" ("in 1945"), "How tall is Everest?", "Who won the 2018 World Cup?" ("4-2 in the final")
+and "Summarise memo.md" (its "Thursday") start nothing, and neither does plain talk. A weekday
+counts only when no message, file or tool result named it.
+
+When a calculation fails, Lectern's or the model's own (the script couldn't be written after
+its fixes, the arguments couldn't be written, or no model call is left for the answer), the
+reply after it is held too. If it still states a number that looks worked out (the failed test
+run's output doesn't count as given), the chat says instead "I couldn't calculate this: the
+script that would compute it failed, so I'm not giving a number I haven't computed." (in
+English, as the chat's other messages from Lectern are). A reply that only shows the formula
+stands. Measurements: [`acceptance/lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md);
+the check it replaced, which asked the model once: [`acceptance/m1b.md`](acceptance/m1b.md).
 
 The same goes for what a tool writes into the person's files. `artifact.write`, `pdf.edit` and
 `pdf.fill` declare what a call writes (`AgentTool.writes`). Before such a call runs, while the
@@ -108,7 +132,7 @@ result, no pin, no summary and no file attached to the chat gave, nor the text i
 (`pdf.edit`'s `find`); a numbered list's markers don't count. If there are any, the model is
 asked once a turn whether one is an exact result, quoting the call's arguments. If it then
 calls a tool, the draft call is dropped, never run or stored, and the model computes first; a
-total that came out of `code_run` is given, so its next call goes through. Otherwise the call
+total that came out of the script's output is given, so its next call goes through. Otherwise the call
 runs as it was.
 
 The dropped call is held for the rest of the turn, never stored. Until the model calls that
@@ -167,10 +191,15 @@ The script must compile and pass a test run on the real inputs: exit 0 within th
 and print something or write a file to `/out`. Where the expected output puts a label before a
 value ("Сума: <amount>"), the output must have that label too; the value itself isn't checked,
 since the coder can't know it. It gets up to three fixes, each with the error or the output,
-on the same lease. It's saved as `scripts/<name>.py` with a manifest
-`scripts/<name>.json`: entry point, image, the inputs and their SHA-256, expected output, the
-brief, the model and the test run. `code.run` on the same script and inputs returns the stored
-result of the earlier successful run. A run that printed nothing and wrote no file says so on
+on the same lease; each fix sees the request and only the attempt before it, since three
+attempts of up to 1,500 tokens with their errors outgrew the 4B's 8,192 context. It's saved
+as `scripts/<name>.py` with a manifest `scripts/<name>.json`: entry point, image, the inputs
+and their SHA-256, expected output, the brief, the model and the test run. That test run is
+the result: `code.write` returns its output, as `code.run` gives it (the first page of a long
+one, with the cursor for the rest), so writing and running are one step for the model.
+`code.run` runs a saved script again, on other inputs or for the next page; on the same script
+and inputs it returns the stored result of the earlier successful run. Chats from before keep
+their `code.write` and `code.run` calls as they were, and load as before. A run that printed nothing and wrote no file says so on
 its first line, the one the chat shows of the call: nothing was computed, and the model is to
 say so rather than give a result of its own. The script and its progress show in the chat.
 
