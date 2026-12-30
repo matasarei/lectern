@@ -20,7 +20,15 @@ from lectern.projects.tables import MessageRow, ScriptRunRow
 from lectern.runners.base import RunnerError
 from lectern.runtime.supervisor import NotAvailable
 
-from ..agent.fake_model import GIB, FakeHandle, make_runtime, text_reply, tool_reply
+from ..agent.fake_model import (
+    GIB,
+    FakeHandle,
+    counted,
+    make_runtime,
+    spy_on_holds,
+    text_reply,
+    tool_reply,
+)
 from .conftest import FakeDownloads, FakeSandbox, add
 
 GOOD = "```python\nprint('penalty', round(250 * 0.005 * 50, 2))\n```"
@@ -407,6 +415,51 @@ def test_scripts_written_at_once_on_one_server_wait_for_room_in_its_context(make
     two, _ = ctx_for(make_ctx, [], runtime=runtime)
     assert asyncio.run(scenario(one, two)) == 1  # the second waited for the first
     assert len(handle.requests) == 2
+
+
+def _ask(handle: FakeHandle, messages: list[dict]) -> tuple[str, list[int]]:  # noqa: ANN202
+    """One request to the coder on its own, and what it held of the model's context."""
+    from lectern.agent.context import Counter, runner_tokenizer
+    from lectern.modules.sandbox import tools
+    from lectern.runtime.supervisor import Priority
+
+    runtime = make_runtime(handle)
+    held = spy_on_holds(runtime)
+
+    async def go() -> str:
+        async with runtime.lease("main", Priority.CHAT) as lease:
+            counter = Counter(runner_tokenizer(lease.client))
+            return await tools._ask_coder(runtime, lease, counter, messages)
+
+    return asyncio.run(go()), held
+
+
+def test_the_coders_request_holds_no_more_than_the_context_leaves(monkeypatch):
+    """llama-server stops a reply where the context ends: the room held is up to there."""
+    from lectern.modules.sandbox import tools
+
+    monkeypatch.setattr(tools, "CODER_MAX_TOKENS", 8192)
+    messages = [{"role": "user", "content": "Task:\nSum 2 and 3."}]
+
+    written, held = _ask(FakeHandle([reply(GOOD)]), messages)
+
+    assert written == GOOD
+    assert counted(messages) < 100 and held == [8192]
+
+
+def test_a_request_too_long_for_the_coders_context_is_refused_and_says_so():
+    handle = FakeHandle([])
+    messages = [{"role": "user", "content": "слово " * 6000}]  # about 9,000 tokens of 8,192
+
+    with pytest.raises(ToolError) as refused:
+        _ask(handle, messages)
+
+    assert str(refused.value) == (
+        f"Writing the script failed: the request is too long for qwen3.5-4b (it is about "
+        f"{counted(messages):,} tokens, and the model's context holds 8,192). Shorten the brief, "
+        "or show the formula and say the result is not computed."
+    )
+    assert handle.requests == []
 
 
 @pytest.mark.parametrize(

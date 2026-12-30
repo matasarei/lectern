@@ -14,6 +14,7 @@ from lectern.agent.turns import Channel
 from lectern.core.auth import LOCAL_USER
 from lectern.hardware.tiers import Tier
 from lectern.modules.ocr import store as ocr_store
+from lectern.modules.ocr.clean import reply_room
 from lectern.modules.ocr.jobs import RESTARTED, OcrJobs
 from lectern.projects import files
 from lectern.projects.tables import ArtifactRow, OcrSessionRow
@@ -21,6 +22,7 @@ from lectern.runners.base import MeasuredMemory, RunnerError
 from lectern.runtime.planner import ModelShape
 from lectern.runtime.supervisor import ModelChoice, ModelRuntime, NotAvailable, Priority
 
+from ...agent.fake_model import spy_on_holds
 from ...projects.conftest import write_scan_pdf
 
 GIB = 1024**3
@@ -52,6 +54,9 @@ class FakeServer:
                 async def handler(request: httpx2.Request) -> httpx2.Response:
                     await asyncio.sleep(0)
                     body = json.loads(request.content)
+                    if request.url.path == "/tokenize":  # a cleanup's prompt, counted
+                        tokens = [0] * (len(body["content"]) // 4 + 1)
+                        return httpx2.Response(200, json={"tokens": tokens})
                     if "response_format" in body:  # a cleanup
                         page = body["messages"][1]["content"].split("<page>\n", 1)[1]
                         page = page.rsplit("\n</page>", 1)[0]
@@ -175,6 +180,25 @@ def test_a_tab_that_opens_later_gets_each_pages_latest_state_not_every_step(stor
     assert [e["phase"] for e in kept if e["type"] == "phase"] == ["assemble"]
     assert [e["seq"] for e in kept] == sorted(e["seq"] for e in kept)  # in the order sent
     assert len(_events(jobs, project, sid)) > len(kept)
+
+
+def test_each_cleanup_holds_its_share_of_the_chat_models_context(store, tmp_path):
+    """Pages are cleaned by the chat's own model, which may be answering chats meanwhile."""
+    server = FakeServer()
+    runtime, _ = _runtime(server)
+    held = spy_on_holds(runtime)
+    project, sid = _session(store, tmp_path, pages=2)
+    jobs = OcrJobs(runtime, store)
+
+    async def go():  # noqa: ANN202
+        await jobs.start(project, sid)
+        await jobs.idle()
+
+    asyncio.run(go())
+
+    assert len(server.cleanups) == 2
+    # Each page's prompt, and the room its reply may take, no more than the 4,096 planned.
+    assert len(held) == 2 and all(reply_room("") < tokens <= 4096 for tokens in held)
 
 
 def test_a_session_is_rasterised_then_every_page_read(store, tmp_path):

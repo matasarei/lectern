@@ -29,12 +29,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
-import httpx2
 from sqlalchemy import select, update
 
+from lectern.agent.context import hold_request
 from lectern.agent.turns import Channel
 from lectern.modules.ocr import store as ocr_store
-from lectern.modules.ocr.clean import CleanFailed, clean_page
+from lectern.modules.ocr.clean import CleanedPage, CleanFailed, clean_page
 from lectern.modules.ocr.doubts import mark_unsure, unsure_words
 from lectern.modules.ocr.layout import LayoutFinder
 from lectern.modules.ocr.pages import NotAPageSource, page_dpi, rasterise
@@ -44,7 +44,7 @@ from lectern.modules.ocr.style import measured
 from lectern.projects.store import Project, ProjectStore
 from lectern.projects.tables import OcrPageRow, OcrSessionRow, SessionRow, iso, now
 from lectern.runners.base import RunnerError
-from lectern.runtime.supervisor import ModelRuntime, NotAvailable, Priority
+from lectern.runtime.supervisor import Lease, ModelRuntime, NotAvailable, Priority
 from lectern.runtime.wiring import pick
 
 RESTARTED = "Lectern restarted"
@@ -98,6 +98,11 @@ def _event_kind(event: dict) -> tuple[str, int | None]:
 class _Queued:
     key: Key
     project: Project
+
+
+async def _read(lease: Lease, **page: object) -> PageText:
+    """The page read by the leased model."""
+    return await read_page(lease.client, **page)
 
 
 class OcrJobs:
@@ -457,7 +462,7 @@ class OcrJobs:
                 read = await self._leased_unless_paused(
                     key,
                     lease_key,
-                    functools.partial(read_page, image=image, settings=settings, regions=regions),
+                    functools.partial(_read, image=image, settings=settings, regions=regions),
                     on_leased=reading,
                 )
                 if read is None:  # paused while waiting for the model: this page wasn't read
@@ -513,7 +518,7 @@ class OcrJobs:
                     key,
                     clean_key,
                     functools.partial(
-                        clean_page,
+                        self._clean_one,
                         number=page.number,
                         raw=marked,
                         note=page.note,
@@ -566,11 +571,17 @@ class OcrJobs:
         )
         return True
 
+    async def _clean_one(self, lease: Lease, **page: object) -> CleanedPage:
+        """The page cleaned by the leased model, each request holding its share of the model's
+        context: the chat's own model may be answering chats meanwhile."""
+        hold = functools.partial(hold_request, self.runtime, lease)
+        return await clean_page(lease.client, hold=hold, **page)
+
     async def _leased_unless_paused(
         self,
         key: Key,
         lease_key: str,
-        work: Callable[[httpx2.AsyncClient], Awaitable[T]],
+        work: Callable[[Lease], Awaitable[T]],
         on_leased: Callable[[], Awaitable[None]] | None = None,
     ) -> tuple[str, T] | None:
         """Lease the model and do the work with it, or None when a pause comes first. Waiting
@@ -584,7 +595,7 @@ class OcrJobs:
                 leased.set()
                 if on_leased is not None:  # the page is read (and shown so) from now on
                     await on_leased()
-                return lease.model_id, await work(lease.client)
+                return lease.model_id, await work(lease)
 
         worker = asyncio.create_task(run())
         pause = asyncio.create_task(self._pause_signal(key).wait())

@@ -28,6 +28,7 @@ from dataclasses import dataclass
 import httpx2
 from PIL import Image
 
+from lectern.agent.context import TooLong, hold_request
 from lectern.agent.prompts import child_rules
 from lectern.core.auth import User
 from lectern.modules.image.generate import Reference
@@ -39,6 +40,10 @@ TIMEOUT = 60.0  # seconds for the rewrite, the model's loading not included
 MAX_TOKENS = 400
 MAX_PROMPT = 1500  # GenerateParams.prompt's own limit
 VISION_SIDE = 768  # the longest side of a reference shown to the vision model
+# The most one reference takes of the vision model's context: the vision models are Qwen3-VL's,
+# whose 16-pixel patches merged two by two make a token of each 32-pixel square, and its start
+# and end markers.
+PICTURE_TOKENS = (VISION_SIDE // 32) ** 2 + 2
 
 # A model's guide says how it wants its prompt written; what to do with reference pictures is
 # said here, and only when there are some: told about them with none given, the 4B wrote "take
@@ -127,11 +132,17 @@ async def rewrite(
     }
     role = "ocr.hand" if see else "main"
     try:
-        async with runtime.lease(role, Priority.CHAT) as lease:
-            async with asyncio.timeout(TIMEOUT):
-                response = await lease.client.post("/v1/chat/completions", json=body)
+        async with (
+            runtime.lease(role, Priority.CHAT) as lease,
+            # The chat's own model may be answering chats meanwhile: they share its context.
+            hold_request(runtime, lease, messages, MAX_TOKENS, picture_tokens=PICTURE_TOKENS),
+            asyncio.timeout(TIMEOUT),
+        ):
+            response = await lease.client.post("/v1/chat/completions", json=body)
     except NotAvailable as exc:
         return Gated(draft, f"no model could rewrite it ({exc})")
+    except TooLong as exc:
+        return Gated(draft, f"the request was too long for the model ({exc})")
     except TimeoutError:
         return Gated(draft, f"rewriting it took over {TIMEOUT:.0f} s")
     except httpx2.HTTPError as exc:

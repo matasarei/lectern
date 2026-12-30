@@ -15,12 +15,17 @@ M1b replaces step 2 with summaries.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import httpx2
+
+if TYPE_CHECKING:
+    from lectern.runtime.supervisor import Lease, ModelRuntime
 
 ANSWER_RESERVE = 1536
 PINNED_SHARE = 0.5  # of what's left after the prompt, tools and answer
@@ -101,6 +106,48 @@ class Counter:
         if message.get("tool_calls"):
             body += json.dumps(message["tool_calls"], ensure_ascii=False)
         return await self.count(body) + TOOL_OVERHEAD_TOKENS
+
+
+class TooLong(Exception):
+    """A request whose prompt fills the model's whole context: llama-server would refuse it,
+    and nothing of what the person gave may be cut to make it fit."""
+
+    def __init__(self, prompt: int, ctx: int) -> None:
+        super().__init__(f"it is about {prompt:,} tokens, and the model's context holds {ctx:,}")
+        self.prompt, self.ctx = prompt, ctx
+
+
+@contextlib.asynccontextmanager
+async def hold_request(
+    runtime: ModelRuntime,
+    lease: Lease,
+    messages: list[dict],
+    max_tokens: int,
+    *,
+    counter: Counter | None = None,
+    picture_tokens: int = 0,
+) -> AsyncIterator[None]:
+    """Hold one request's share of the leased model's context while it runs, as each chat call
+    does (`hold_context`): the requests on one server share its context, and when those running
+    outgrow it every one of them fails. Its share is its prompt, as the model's tokenizer counts
+    it (each picture in it as `picture_tokens`), and the most it may answer, no more than the
+    context leaves: llama-server stops a reply there. A prompt that fills the context raises
+    TooLong before anything is sent."""
+    counter = counter or Counter(runner_tokenizer(lease.client))
+    prompt = 0
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, list):  # text and pictures
+            text = "".join(p.get("text", "") for p in content if p.get("type") == "text")
+            pictures = sum(p.get("type") == "image_url" for p in content)
+            prompt += await counter.message({"content": text}) + pictures * picture_tokens
+        else:
+            prompt += await counter.message(message)
+    ctx = lease.plan.ctx
+    if prompt >= ctx:
+        raise TooLong(prompt, ctx)
+    async with runtime.hold_context(lease, prompt + min(max_tokens, ctx - prompt)):
+        yield
 
 
 def answer_reserve(ctx: int) -> int:

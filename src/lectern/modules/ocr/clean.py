@@ -11,10 +11,12 @@ ran away at its end is cleaned without the loop.
 
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Literal
@@ -22,7 +24,12 @@ from typing import Literal
 import httpx2
 from pydantic import BaseModel, Field, ValidationError
 
+from lectern.agent.context import TooLong
 from lectern.modules.ocr.text import cut_trailing_loop
+
+# What holds a request's share of the model's context: called with its messages and the most
+# its reply may take.
+Hold = Callable[[list[dict], int], contextlib.AbstractAsyncContextManager[None]]
 
 # The room a cleanup reply gets, in tokens. The reply is the page's text again plus its
 # structure, so it grows with the page: measured on the 4B, clean Ukrainian contract pages
@@ -200,9 +207,13 @@ async def clean_page(
     after: str = "",
     confirmed: list[tuple[str, str]] = (),
     reading_cut_off: bool = False,
+    hold: Hold = lambda messages, max_tokens: contextlib.nullcontext(),
 ) -> CleanedPage:
     """`confirmed` is the person's decisions so far, (raw, value), newest first.
-    `reading_cut_off`: the OCR model ran out of room before it finished the page."""
+    `reading_cut_off`: the OCR model ran out of room before it finished the page. `hold`:
+    each request's share of the model's context while it runs (`agent.context.hold_request`),
+    since the chat's own model may be answering chats meanwhile; it raises TooLong for a page
+    that doesn't fit."""
     # A reading that ran away at its end ("Red" 3,451 times) is cleaned without the loop: the
     # reply to all of it never fits in its room, and the page's real lines went with it.
     # Only a reading that was cut off: equal lines at the end of one the model finished (a
@@ -217,7 +228,14 @@ async def clean_page(
     problem = ""
     room = reply_room(raw)
     for attempt in range(2):
-        reply = await _ask(client, messages, room)
+        try:
+            async with hold(messages, room):
+                reply = await _ask(client, messages, room)
+        except TooLong as exc:
+            raise CleanFailed(
+                f"The page is too long for the chat model to clean: {exc}. Its reading is kept "
+                "as it is."
+            ) from None
         try:
             page = _tidy_fixes(_unescaped(CleanedPage.model_validate_json(reply.text), raw))
             listed = page.fixes  # the model's own; the checks below add theirs
