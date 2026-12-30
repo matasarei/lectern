@@ -106,9 +106,9 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/export_docx/joined.py` | 90 | The part of a block over a page break that a page written as running text has | `part_on`, `lines_of` |
 | `src/lectern/modules/export_odt/__init__.py` | 122 | ODT exporter module (`export-odt`, odfdo) | `OdtExporter`, `OdtModule` |
 | `src/lectern/runtime/supervisor.py` | 767 | Model lease supervisor, LRU eviction, memory budget, image reservations, shared-context room | `ModelRuntime`, `Lease`, `Reservation`, `Priority` |
-| `src/lectern/runtime/planner.py` | 161 | Estimates model + KV-cache memory and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `FitPlan`, `DoesNotFit` |
+| `src/lectern/runtime/planner.py` | 214 | Estimates model + KV-cache memory (sliding-window layers sized apart) and selects context/quantisation plan | `plan`, `read_shape`, `kv_bytes`, `swa_cells`, `FitPlan`, `DoesNotFit` |
 | `src/lectern/runtime/wiring.py` | 389 | Connects catalog, hardware budget, and runners into `ModelRuntime` | `budget_for`, `role_model`, `code_key`, `choices`, `cleanup_model`, `build_runtime` |
-| `src/lectern/runtime/gguf_header.py` | 91 | Fast GGUF header metadata reader (skips tokenizer arrays) | `read_metadata` |
+| `src/lectern/runtime/gguf_header.py` | 95 | Fast GGUF header metadata reader (skips tokenizer arrays; per-layer arrays whole on request) | `read_metadata` |
 | `src/lectern/runners/base.py` | 62 | Runner protocol and spec types | `Runner`, `RunnerHandle`, `RunnerSpec`, `MeasuredMemory` |
 | `src/lectern/runners/llamacpp.py` | 292 | Spawns and monitors `llama-server` processes on `127.0.0.1` | `LlamaCppRunner`, `LlamaCppHandle`, `InstallingLlamaCppRunner` |
 | `src/lectern/runners/binaries.py` | 306 | Pinned `llama.cpp` release assets, variant selection, SHA-256 installer | `LlamaCppInstaller`, `select_variant`, `LLAMA_CPP_BUILD` |
