@@ -274,7 +274,7 @@ def test_amounts_dates_and_infinitives_in_the_question_are_computed(store):
         ("Add 1200 and 1500", "That is 2600.", "That is 2700.", False),
         ("Born 17 September 1988. What will my age be on 3 March 2027?", "You will be 39.",
          "You will be 38.", False),
-        ("Можеш порахувати слова: раз два три чотири?", "Там 5 слів.", "Там 4 слова.", False),
+        ("Можеш порахувати слова: раз два три чотири?", "Там 5 слів.", "Там 4 слова.", True),
         ("Можешь посчитать произведение 17 и 23?", "Это 381.", "Это 391.", True),
     ]:  # fmt: skip
         manager, project, handle = _manager(store, [
@@ -287,6 +287,28 @@ def test_amounts_dates_and_infinitives_in_the_question_are_computed(store):
         assert _shown(seen) == answer and guess not in str(seen), question
         way_out = "calculate" in _schema(handle.requests[1])["properties"]
         assert way_out is not explicit, question
+
+
+def test_a_count_in_a_text_the_person_gave_has_no_way_out(store):
+    """Both models took the way out for calc's word count, a text after a colon with no number
+    in the question, and showed a wrong count: a given text is something to work from."""
+    for question, guess, answer in [
+        ('How many letters are in "Mississippi"?', "There are 10 letters.", "11 letters."),
+        ("Скільки слів у реченні: кіт сидів на теплій печі", "Там 4 слова.", "Там 6 слів."),
+        ("Посчитай пункты в списке:\nхлеб\nмолоко\nсыр\nчай", "Там 3 пункта.",
+         "Там 4 пункта."),
+        ("Count the words in this paragraph.\n\nRain fell all night on the quiet town.",
+         "It has 7 words.", "It has 8 words."),
+    ]:  # fmt: skip
+        manager, project, handle = _manager(store, [
+            text_reply(guess), arguments(question), text_reply(answer),
+        ])  # fmt: skip
+
+        status, seen = _run(manager, project, question)
+
+        assert status == "done" and RAN == ["code.write"], question
+        assert "calculate" not in _schema(handle.requests[1])["properties"], question
+        assert _shown(seen) == answer and guess not in str(seen), question
 
 
 def test_a_range_or_an_asking_word_alone_leaves_the_model_a_way_out(store):

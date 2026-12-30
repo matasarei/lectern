@@ -116,7 +116,9 @@ What counts as worked out, in one rule (`numbers.worked_out`, `numbers.asks_to_w
    today's date. A weekday nobody named counts too; so does an amount after its currency's code
    (EUR1050).
 2. There is no way out when the question has both an asking word or arithmetic ("47 * 43",
-   "120 - 75", "15%") and a number to work from: the calculation always runs, with code.write's
+   "120 - 75", "15%") and something given to work from: a number, or a text given in the
+   message itself, by its shape (a quoted passage, text after a colon that follows the request,
+   or lines after the first: "How many words are in this sentence: …"): the calculation always runs, with code.write's
    three fixes. A hyphen or slash between numbers without spaces is a range or a code ("3-5
    ideas", "ISO 9001-2015", "24/7"), not a minus.
 3. In every other case the schema-held request (`CALC_OR_NOTHING`) lets the model say there is
@@ -146,9 +148,9 @@ Known limits of the rule:
 
 - A general-knowledge question in asking words with a number in it ("How many moons did
   Jupiter have in 2020?") gets a calculation with no way out.
-- An asking word not in the lists, or a request with no number in it ("How many words are in
-  this sentence: …"), gets the way out, and the model decides. On the calc set's word count
-  both models said there was nothing to calculate, and their wrong counts were shown.
+- An asking word not in the lists, or a count over a text that isn't set apart in the
+  message (no quotes, no colon after the request, no further lines), gets the way out: the
+  model decides, at the cost of a short call.
 - A number glued to a word the reply wrote (8GB, 4B, 1st) counts like any other.
 - "I couldn't calculate this…" and the added line are in English, as Lectern's other chat
   messages are.

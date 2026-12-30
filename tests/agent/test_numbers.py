@@ -245,3 +245,32 @@ def test_infinitives_and_dates_make_a_request_explicit(asked):
 )
 def test_an_asking_word_or_a_range_alone_leaves_a_way_out(asked):
     assert not asks_to_work_out(asked)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        'How many letters are in "Mississippi"?',  # quoted
+        "How many words are in this sentence: the cat sat on the mat",  # after a colon
+        "Count the words:\n\nThe quick brown fox jumps over the lazy dog.",  # pasted below
+        "Скільки слів у реченні «Мама мила раму»?",
+        "Скільки пунктів у списку: хліб, молоко, сир",
+        "Сколько пунктов в списке:\nхлеб\nмолоко\nсыр",
+        "Посчитай буквы в слове «молоко».",
+    ],
+)
+def test_a_text_given_to_count_in_is_something_to_work_from(asked):
+    assert asks_to_work_out(asked)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "How many moons does Jupiter have?",
+        "Quick question: how many moons does Jupiter have?",  # the colon comes before the ask
+        "Скільки треба варити яйце?",
+        "Сколько живут кошки?",
+    ],
+)
+def test_an_asking_word_with_nothing_given_keeps_the_way_out(asked):
+    assert not asks_to_work_out(asked)

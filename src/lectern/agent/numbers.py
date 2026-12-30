@@ -104,12 +104,31 @@ def worked_out(draft: str, given: set[float], asked: str, said: str = "") -> lis
 
 
 def asks_to_work_out(asked: str) -> bool:
-    """Whether the question itself asks for a number worked out from its own: a word asking
-    for one or arithmetic, and a number to work from (a year or a date too). Such a question
-    gets its calculation with no way out (lectern.agent.loop); "How long should I boil an
-    egg?" and "Give me 3-5 ideas" don't."""
+    """Whether the question itself asks for a number worked out from what it gives: a word
+    asking for one or arithmetic, and something to work from, a number (a year or a date too)
+    or a text given in the message (`_gives_text`). Such a question gets its calculation with no
+    way out (lectern.agent.loop); "How long should I boil an egg?" and "Give me 3-5 ideas"
+    don't."""
+    asks = _ASKS_TO_WORK_OUT.search(asked) or _ARITHMETIC.search(asked)
+    return bool(asks and (_question_numbers(asked) or _gives_text(asked, asks.start())))
+
+
+# A passage given in quotes or as code: "…", “…”, «…», „…“, '…', ```…```.
+_QUOTED = re.compile(
+    r"\"[^\"\n]{2,}\"|“[^”]{2,}”|«[^»]{2,}»|„[^“”]{2,}[“”]|```.+?```|(?<!\w)'[^'\n]{2,}'(?!\w)",
+    re.DOTALL,
+)
+
+
+def _gives_text(asked: str, start: int) -> bool:
+    """Whether the message gives a text to work from, by its shape rather than its words: a
+    quoted passage, text after a colon that follows the request (`start`), or lines after the
+    first."""
+    after = asked[start:]
     return bool(
-        (_ASKS_TO_WORK_OUT.search(asked) or _ARITHMETIC.search(asked)) and _question_numbers(asked)
+        _QUOTED.search(asked)
+        or re.search(r":\s*\S+\s+\S+", after)
+        or len([line for line in asked.splitlines() if line.strip()]) > 1
     )
 
 
