@@ -231,6 +231,33 @@ def test_it_gives_up_after_three_fixes_and_saves_nothing(make_ctx):
     assert not (ctx.project.root / "scripts").exists()
 
 
+BROKEN = "The script sandbox doesn't work on this computer: the container may not read it."
+
+
+def test_a_sandbox_that_cant_run_any_script_is_said_before_the_coder_is_asked(make_ctx):
+    ctx, handle = ctx_for(make_ctx, [GOOD], sandbox=FakeSandbox(broken=BROKEN))
+
+    with pytest.raises(ToolError) as caught:
+        write(ctx)
+
+    assert str(caught.value) == f"{BROKEN} Say the result is not computed."
+    assert handle.requests == [] and ctx.sandbox.runs == []
+    assert not (ctx.project.root / "scripts").exists()
+
+
+def test_a_sandbox_failure_in_a_test_run_is_not_sent_back_as_a_fix(make_ctx):
+    def behave(code, inputs, out):  # noqa: ANN001
+        raise SandboxError(BROKEN)
+
+    ctx, handle = ctx_for(make_ctx, [GOOD, GOOD], sandbox=FakeSandbox(behave=behave))
+
+    with pytest.raises(ToolError, match="doesn't work on this computer.*not computed"):
+        write(ctx)
+
+    assert len(handle.requests) == 1  # written once, never "fixed"
+    assert not any(e.get("label", "").startswith("Fixing") for e in ctx.events)
+
+
 def test_the_coding_model_downloaded_is_the_one_chosen_for_the_role(make_ctx):
     downloads = FakeDownloads(downloaded=False)
     ctx, _ = ctx_for(make_ctx, [GOOD], downloads=downloads, answers=[True])

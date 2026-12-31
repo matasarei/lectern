@@ -137,8 +137,35 @@ def test_the_image_is_built_after_a_card(make_ctx):
     assert ctx.asked == [
         "Build the script sandbox? It downloads about 250 MB once (Python and a few libraries)."
     ]
-    assert box.builds == 1 and len(box.runs) == 1
+    assert box.builds == 1 and box.checks == 1 and len(box.runs) == 1
     assert any(e.get("line", "").startswith("Step 1/3") for e in ctx.events)
+
+
+def test_the_sandbox_is_checked_once_before_the_first_script(make_ctx):
+    box = FakeSandbox()
+    ctx = make_ctx(box)
+    add(ctx, "a.py", "print(1)", folder="scripts")
+    add(ctx, "b.py", "print(2)", folder="scripts")
+
+    run(ctx, name="a", inputs=[])
+    run(ctx, name="b", inputs=[])
+
+    assert box.checks == 1 and len(box.runs) == 2
+    assert {"type": "progress", "label": "Checking the script sandbox"} in ctx.events
+    assert list((ctx.project.root / files.DATA_DIR / "jobs").iterdir()) == []  # nothing left
+
+
+def test_a_sandbox_that_cant_run_a_script_says_why_before_any_runs(make_ctx):
+    why = "The script sandbox doesn't work on this computer: the container may not read it."
+    box = FakeSandbox(broken=why)
+    ctx = make_ctx(box)
+    add(ctx, "a.py", "print(1)", folder="scripts")
+
+    with pytest.raises(ToolError) as caught:
+        run(ctx, name="a", inputs=[])
+
+    assert str(caught.value) == f"{why} Say the result is not computed."
+    assert box.runs == [] and not box.checked
 
 
 def test_no_image_and_dont_allow_means_not_computed(make_ctx):

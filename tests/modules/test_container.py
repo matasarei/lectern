@@ -86,36 +86,236 @@ def job(tmp_path: Path) -> tuple[Path, dict[str, Path], Path]:
     return script, {"rent.csv": data}, tmp_path / "job"
 
 
-def test_a_run_is_locked_down_and_mounts_only_what_it_was_given(tmp_path):
+PODMAN = SandboxRuntime(runtime="podman", version="5", engine_running=True, found=("podman",))
+
+
+@pytest.mark.parametrize("runtime", [RUNNING, PODMAN], ids=["docker", "podman"])
+def test_a_run_is_locked_down_and_mounts_only_copies_of_what_it_was_given(tmp_path, runtime):
     engine = FakeEngine(lambda: FakeProcess(stdout=b"42\n"))
     script, inputs, job_dir = job(tmp_path)
 
-    result = asyncio.run(sandbox_with(engine).run(script, inputs, job_dir))
+    result = asyncio.run(sandbox_with(engine, runtime).run(script, inputs, job_dir))
 
     argv = engine.calls[0]
-    assert argv[:3] == ("/usr/bin/docker", "run", "--rm")
+    assert argv[:3] == (f"/usr/bin/{runtime.runtime}", "run", "--rm")
     assert argv[3] == "--name" and argv[4].startswith("lectern-job-")
     assert list(argv[5 : 5 + len(LOCKDOWN)]) == LOCKDOWN
     assert {"--network", "none"} <= set(argv) and "--read-only" in argv
+    assert not any("label=" in a for a in argv)  # SELinux stays on for the container
     mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "--mount"]
     assert mounts == [
-        f"type=bind,source={script},target=/job/main.py,readonly",
-        f'type=bind,"source={inputs["rent.csv"]}",target=/in/rent.csv,readonly',
+        f"type=bind,source={job_dir / 'job' / 'main.py'},target=/job/main.py,readonly",
+        f"type=bind,source={job_dir / 'in' / 'rent.csv'},target=/in/rent.csv,readonly",
         f"type=bind,source={job_dir / 'out'},target=/out",
     ]
+    assert (job_dir / "job" / "main.py").read_text() == script.read_text()
+    assert (job_dir / "in" / "rent.csv").read_text() == inputs["rent.csv"].read_text()
     assert argv[-3:] == (container.IMAGE, "python", "/job/main.py")
     assert (result.ok, result.stdout, result.exit_code) == (True, "42\n", 0)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes; Windows has ACLs")
-def test_the_job_folder_is_the_accounts_own_and_its_out_folder_the_containers(tmp_path):
+def test_the_job_folder_is_the_accounts_own_and_its_copies_the_containers(tmp_path):
     engine = FakeEngine(lambda: FakeProcess(stdout=b"42\n"))
     script, inputs, job_dir = job(tmp_path)
+    script.chmod(0o600)  # the person's own files, as a umask of 077 leaves them
+    inputs["rent.csv"].chmod(0o600)
 
     asyncio.run(sandbox_with(engine).run(script, inputs, job_dir))
 
-    assert oct((job_dir / "out").stat().st_mode & 0o777) == "0o777"
-    assert oct(job_dir.stat().st_mode & 0o777) == "0o700"  # other accounts can't get to it
+    def mode(path: Path) -> str:
+        return oct(path.stat().st_mode & 0o777)
+
+    assert mode(job_dir / "out") == "0o777"
+    assert mode(job_dir / "job" / "main.py") == mode(job_dir / "in" / "rent.csv") == "0o644"
+    assert mode(job_dir) == "0o700"  # other accounts can't get to it
+    assert mode(script) == mode(inputs["rent.csv"]) == "0o600"  # the originals are as they were
+
+
+class Labels:
+    """Stands in for the file system's SELinux labels: every path has one, or (None) the
+    file system has none, as on macOS, Windows and Linux without SELinux."""
+
+    def __init__(self, label: bytes | None):
+        self.label = label
+        self.set: dict[Path, bytes] = {}
+
+    def get(self, path, name):  # noqa: ANN001, ANN201
+        assert name == "security.selinux"
+        if self.label is None:
+            raise OSError(61, "No data available")
+        return self.set.get(Path(path), self.label)
+
+    def put(self, path, name, value):  # noqa: ANN001, ANN201
+        self.set[Path(path)] = value
+
+
+def with_labels(monkeypatch, label: bytes | None) -> Labels:  # noqa: ANN001
+    labels = Labels(label)
+    monkeypatch.setattr(container.os, "getxattr", labels.get, raising=False)
+    monkeypatch.setattr(container.os, "setxattr", labels.put, raising=False)
+    return labels
+
+
+@pytest.mark.parametrize("runtime", [RUNNING, PODMAN], ids=["docker", "podman"])
+def test_with_selinux_only_the_job_folder_is_labelled_for_containers(
+    tmp_path, monkeypatch, runtime
+):
+    labels = with_labels(monkeypatch, b"unconfined_u:object_r:user_home_t:s0\0")
+    engine = FakeEngine(lambda: FakeProcess(stdout=b"42\n"))
+    script, inputs, job_dir = job(tmp_path)
+
+    asyncio.run(sandbox_with(engine, runtime).run(script, inputs, job_dir))
+
+    staged = {job_dir, *job_dir.rglob("*")}
+    assert set(labels.set) == staged  # the person's script and input are never relabelled
+    assert set(labels.set.values()) == {b"unconfined_u:object_r:container_file_t:s0"}
+    assert engine.calls[0][5 : 5 + len(LOCKDOWN)] == tuple(LOCKDOWN)  # the same command
+
+
+def test_a_label_level_with_categories_is_kept(tmp_path, monkeypatch):
+    labels = with_labels(monkeypatch, b"system_u:object_r:user_home_t:s0:c1,c2")
+    script, inputs, job_dir = job(tmp_path)
+    asyncio.run(sandbox_with(FakeEngine(lambda: FakeProcess())).run(script, inputs, job_dir))
+    assert set(labels.set.values()) == {b"system_u:object_r:container_file_t:s0:c1,c2"}
+
+
+def test_without_selinux_nothing_is_labelled(tmp_path, monkeypatch):
+    labels = with_labels(monkeypatch, None)
+    script, inputs, job_dir = job(tmp_path)
+    result = asyncio.run(
+        sandbox_with(FakeEngine(lambda: FakeProcess(stdout=b"42\n"))).run(script, inputs, job_dir)
+    )
+    assert labels.set == {} and result.ok
+
+
+def test_a_label_that_cant_be_set_doesnt_stop_the_run(tmp_path, monkeypatch):
+    labels = with_labels(monkeypatch, b"unconfined_u:object_r:user_home_t:s0")
+
+    def refused(path, name, value):  # noqa: ANN001, ANN202
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(container.os, "setxattr", refused, raising=False)
+    script, inputs, job_dir = job(tmp_path)
+    result = asyncio.run(
+        sandbox_with(FakeEngine(lambda: FakeProcess(stdout=b"42\n"))).run(script, inputs, job_dir)
+    )
+    assert result.ok and labels.set == {}
+
+
+CANT_READ = b"python: can't open file '/job/main.py': [Errno 13] Permission denied\n"
+
+
+@pytest.mark.parametrize(
+    ("stderr", "code", "reason"),
+    [
+        (CANT_READ, 2, "may not read the script it was given"),
+        (b"Error: crun: mount: Permission denied: OCI permission denied\n", 125, "couldn't start"),
+    ],
+    ids=["script-unreadable", "engine-failed"],
+)
+def test_a_sandbox_that_cant_run_the_script_is_an_error_not_a_scripts_mistake(
+    tmp_path, monkeypatch, stderr, code, reason
+):
+    monkeypatch.setattr(container, "SELINUX_ENFORCE", tmp_path / "no-selinux")
+    engine = FakeEngine(lambda: FakeProcess(stderr=stderr, code=code))
+    script, inputs, job_dir = job(tmp_path)
+
+    with pytest.raises(SandboxError) as caught:
+        asyncio.run(sandbox_with(engine).run(script, inputs, job_dir))
+
+    message = str(caught.value)
+    assert message.startswith("The script sandbox doesn't work on this computer:")
+    assert reason in message and "not a mistake in the script" in message
+    assert stderr.decode().strip() in message  # the engine's own words, for whoever fixes it
+    assert "SELinux" not in message
+
+
+def test_with_selinux_enforcing_the_message_says_so(tmp_path, monkeypatch):
+    enforce = tmp_path / "enforce"
+    enforce.write_text("1", encoding="utf-8")
+    monkeypatch.setattr(container, "SELINUX_ENFORCE", enforce)
+    engine = FakeEngine(lambda: FakeProcess(stderr=CANT_READ, code=2))
+    script, inputs, job_dir = job(tmp_path)
+    with pytest.raises(SandboxError, match="SELinux is enforcing on this computer"):
+        asyncio.run(sandbox_with(engine).run(script, inputs, job_dir))
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        b"Traceback (most recent call last):\nPermissionError: [Errno 13] Permission denied\n",
+        b"python: can't open file '/in/data.csv': [Errno 2] No such file or directory\n",
+    ],
+)
+def test_a_scripts_own_error_is_a_result_for_the_coder(tmp_path, stderr):
+    engine = FakeEngine(lambda: FakeProcess(stderr=stderr, code=2))
+    script, inputs, job_dir = job(tmp_path)
+    result = asyncio.run(sandbox_with(engine).run(script, inputs, job_dir))
+    assert (result.ok, result.exit_code, result.stderr) == (False, 2, stderr.decode())
+
+
+def writes_check(job_dir: Path, text: str | None = container.CHECK_TEXT, **process):  # noqa: ANN003
+    """A run, as the check's script would make it: it wrote `text` to /out (None: nothing)."""
+
+    def make() -> FakeProcess:
+        if text is not None:
+            (job_dir / "run" / "out" / "check.txt").write_text(text, encoding="utf-8")
+        return FakeProcess(**process)
+
+    return make
+
+
+def test_the_check_runs_a_script_that_reads_an_input_and_writes_to_out(tmp_path):
+    job_dir = tmp_path / "check"
+    engine = FakeEngine(writes_check(job_dir))
+    box = sandbox_with(engine)
+
+    asyncio.run(box.check(job_dir))
+
+    assert box.checked
+    mounts = [engine.calls[0][i + 1] for i, a in enumerate(engine.calls[0]) if a == "--mount"]
+    assert [m.split("target=")[1] for m in mounts] == [
+        "/job/main.py,readonly",
+        "/in/check.txt,readonly",
+        "/out",
+    ]
+    assert (job_dir / "run" / "job" / "main.py").read_text() == container.CHECK_SCRIPT
+
+
+@pytest.mark.parametrize(
+    ("run", "reason"),
+    [
+        (
+            {
+                "stderr": b"PermissionError: [Errno 13] Permission denied: '/in/check.txt'\n",
+                "code": 1,
+            },
+            "a test script failed: PermissionError: [Errno 13] Permission denied: '/in/check.txt'",
+        ),
+        ({"text": None}, "what it wrote to /out is lost"),
+        ({"text": "something else"}, "what it wrote to /out is lost"),
+    ],
+    ids=["input-unreadable", "nothing-in-out", "wrong-content"],
+)
+def test_a_failed_check_says_why(tmp_path, monkeypatch, run, reason):
+    monkeypatch.setattr(container, "SELINUX_ENFORCE", tmp_path / "no-selinux")
+    job_dir = tmp_path / "check"
+    text = run.pop("text", None)
+    box = sandbox_with(FakeEngine(writes_check(job_dir, text, **run)))
+
+    with pytest.raises(SandboxError) as caught:
+        asyncio.run(box.check(job_dir))
+
+    assert reason in str(caught.value) and not box.checked
+
+
+def test_a_build_asks_for_a_new_check(tmp_path):
+    job_dir = tmp_path / "check"
+    box = sandbox_with(FakeEngine(writes_check(job_dir)))
+    asyncio.run(box.check(job_dir))
+    asyncio.run(box.build())
+    assert not box.checked
 
 
 def test_a_run_that_takes_too_long_is_killed(tmp_path):
@@ -281,3 +481,11 @@ def test_a_real_run_is_killed_after_its_time_limit(tmp_path):
     box = Sandbox(image=REAL_IMAGE)
     result = asyncio.run(box.run(script, {}, tmp_path / "job", timeout=3))
     assert result.timed_out and "start" in result.stdout
+
+
+@pytest.mark.sandbox
+@pytest.mark.skipif(not REAL_IMAGE, reason="set LECTERN_TEST_SANDBOX_IMAGE to a Python image")
+def test_a_real_check_runs_a_script_that_reads_an_input_and_writes_to_out(tmp_path):
+    box = Sandbox(image=REAL_IMAGE)
+    asyncio.run(box.check(tmp_path / "check"))
+    assert box.checked

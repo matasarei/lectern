@@ -141,21 +141,33 @@ def sandbox_of(ctx: ToolContext) -> Sandbox:
 
 
 async def ensure_image(ctx: ToolContext) -> Sandbox:
-    """The sandbox, with its image built: asks with a card the first time."""
+    """The sandbox, with its image built: asks with a card the first time. Right after a
+    build, and before the first script since Lectern started, a test script shows that the
+    sandbox can run one: when it can't, the reason comes at once, not as a script's mistake
+    that the coder is asked to fix."""
     box = sandbox_of(ctx)
+    job_dir = ctx.project.root / files.DATA_DIR / "jobs" / f"check-{uuid.uuid4().hex[:12]}"
     try:
-        if await box.image_present():
-            return box
-        if not await ctx.confirm(BUILD_QUESTION):
-            raise ToolError(DECLINED_BUILD)
-        ctx.emit({"type": "progress", "label": "Building the script sandbox", "line": ""})
-        await box.build(
-            lambda line: ctx.emit(
-                {"type": "progress", "label": "Building the script sandbox", "line": line[-200:]}
+        if not await box.image_present():
+            if not await ctx.confirm(BUILD_QUESTION):
+                raise ToolError(DECLINED_BUILD)
+            ctx.emit({"type": "progress", "label": "Building the script sandbox", "line": ""})
+            await box.build(
+                lambda line: ctx.emit(
+                    {
+                        "type": "progress",
+                        "label": "Building the script sandbox",
+                        "line": line[-200:],
+                    }
+                )
             )
-        )
+        if not box.checked:
+            ctx.emit({"type": "progress", "label": "Checking the script sandbox"})
+            await box.check(job_dir)
     except SandboxError as exc:
         raise ToolError(f"{exc} Say the result is not computed.") from None
+    finally:
+        shutil.rmtree(job_dir, ignore_errors=True)
     return box
 
 

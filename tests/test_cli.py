@@ -34,6 +34,47 @@ def test_browser_is_not_opened_if_the_server_never_starts(monkeypatch):
     assert opened == []
 
 
+# --- lectern doctor: the sandbox check ------------------------------------------------------
+
+
+class Box:
+    """Stands in for the sandbox: its image built or not, and what its check finds."""
+
+    def __init__(self, *, image: bool = True, error: str | None = None):
+        self.image, self.error, self.folders = image, error, []
+
+    async def image_present(self) -> bool:
+        from lectern.modules.sandbox.container import SandboxError
+
+        if self.error == "no engine":
+            raise SandboxError("Neither Podman nor Docker is running.")
+        return self.image
+
+    async def check(self, job_dir) -> None:  # noqa: ANN001
+        from lectern.modules.sandbox.container import SandboxError
+
+        self.folders.append(job_dir)
+        assert job_dir.is_dir()
+        if self.error:
+            raise SandboxError(self.error)
+
+
+@pytest.mark.parametrize(
+    ("box", "says"),
+    [
+        (Box(), "ok"),
+        (Box(error="The script sandbox doesn't work on this computer: x"), "doesn't work on"),
+        (Box(image=False), "not run: the sandbox isn't built yet"),
+        (Box(error="no engine"), "Neither Podman nor Docker is running."),
+    ],
+    ids=["works", "broken", "not-built", "no-engine"],
+)
+def test_doctor_runs_the_sandbox_check_and_says_what_it_found(tmp_path, box, says):
+    assert says in cli.sandbox_check(tmp_path, box)
+    assert all(folder.parent == tmp_path for folder in box.folders)
+    assert list(tmp_path.iterdir()) == []  # its folder is removed
+
+
 # --- lectern dev ocr-check -----------------------------------------------------------------
 
 

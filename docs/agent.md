@@ -190,11 +190,35 @@ Podman tried first (`modules/sandbox/container.py`):
 <engine> run --rm --name <run> --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --user 65534:65534 --pids-limit 128 \
   --memory 1g --cpus 2 --tmpfs /tmp \
-  --mount type=bind,source=<script>,target=/job/main.py,readonly \
-  --mount type=bind,source=<input>,target=/in/<name>,readonly … \
+  --mount type=bind,source=<job>/job/main.py,target=/job/main.py,readonly \
+  --mount type=bind,source=<job>/in/<name>,target=/in/<name>,readonly … \
   --mount type=bind,source=<job>/out,target=/out \
   lectern-sandbox:3 python /job/main.py
 ```
+
+- **What is mounted** are copies of the script and its inputs, in a job folder of the run's own
+  (`<project>/.lectern/jobs/<id>`, the account's alone, removed after): never the person's own
+  files. The copies are readable by all and `out` writable by all, so the container's user
+  65534 can use them whatever the originals' rights.
+- **SELinux** (Fedora, RHEL): a container may only use files labelled for containers, and files
+  in the home folder are `user_home_t`, so with rootless Podman every script failed with
+  `python: can't open file '/job/main.py': [Errno 13] Permission denied` (logged as an AVC
+  denial of `container_t` reading `user_home_t`). Where files have an SELinux label, Lectern
+  sets the job folder's and its copies' type to `container_file_t`, the rest of the label kept,
+  as Podman's `:z` does. Lectern does it itself because Docker's `--mount` can't relabel, so
+  the command is the same for both engines; the container stays confined by SELinux (no
+  `label=disable`), and the person's files keep their labels, owner and rights. Without SELinux
+  (macOS, Windows, Ubuntu's AppArmor, which doesn't restrict bind mounts) there is no label and
+  nothing is done.
+- **The check:** right after the image is built, and before the first script after Lectern
+  starts, a test script reads an input and writes to `/out`. When it fails, `code.write` and
+  `code.run` say at once that the sandbox doesn't work on this computer and why (with a word
+  on SELinux when it is enforcing), before any coder is asked. A run that the engine itself
+  couldn't start (exit 125) or whose script the container couldn't read is the same error, not
+  a mistake in the script: the coder isn't asked to fix it. `lectern doctor` runs the same
+  check when an engine runs and the image is built (`sandbox.check`: `ok`, or why not). The
+  installer doesn't: it builds no image (that waits for the person's yes at the first
+  calculation), so there is nothing to run the check in.
 
 - **The image** is built on the machine the first time, after asking (about 250 MB), from
   `modules/sandbox/image/Dockerfile`: Python 3.12 slim at a pinned digest, with numpy, pandas,

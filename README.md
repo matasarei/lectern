@@ -209,8 +209,10 @@ and prints how to go back to it.
 journal to people you'd give the link to.
 **It runs as you,** so it can read what you can. The scripts the chat writes are the part
 that's isolated: they run in Podman or Docker, with only their project folder mounted.
-Without either, that feature switches itself off; on Fedora, rootless Podman works for your
-user as it is (`sudo dnf install podman`).
+Without either, that feature switches itself off. On Fedora, rootless Podman works for your
+user with SELinux enforcing (`sudo dnf install podman`): Lectern labels its own copies of what
+a script gets for containers, never your files. `~/.lectern/bin/lectern doctor` shows whether
+a script can run (`sandbox.check`).
 
 ### Accounts: a login for each person
 
