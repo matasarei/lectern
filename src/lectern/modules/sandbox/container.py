@@ -4,9 +4,9 @@ A run has no network, a read-only root filesystem, no capabilities, an unprivile
 limits on processes, memory and CPU, and a time limit. It sees only its script, the input
 files it was given (read-only, in /in) and an empty /out. Nothing else from the machine.
 
-What it is given are copies, in a job folder only that run uses: on a machine with SELinux
-the copies are labelled for containers (the person's own files keep their labels), and the
-container's user can read them whatever the originals' rights.
+Where the files carry an SELinux label (Fedora, RHEL), a container may not read them, so the
+run gets copies instead, in a job folder only it uses, labelled for containers; the person's
+own files keep their labels. Everywhere else it gets the files themselves, read-only.
 """
 
 from __future__ import annotations
@@ -46,19 +46,22 @@ LOCKDOWN = [
 ]  # fmt: skip
 
 
-# The SELinux type of what a container may read and write; Podman's ":z" gives it too.
 SELINUX_ATTR = "security.selinux"
-CONTAINER_FILE_TYPE = "container_file_t"
+CONTAINER_FILE_TYPE = "container_file_t"  # the SELinux type a container may read and write
+SHARED_LEVEL = "s0"  # no categories: any container may read it (Podman's ":z" gives s0 too)
 SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
-ENGINE_FAILED = 125  # Podman's and Docker's exit code when the run itself failed, not the script
-CANT_OPEN_SCRIPT = "python: can't open file '/job/main.py'"
+ENGINE_FAILED = 125  # Podman's and Docker's exit code when the run itself failed
 
-# The check: a script that reads an input and writes to /out, as every calculation does.
-CHECK_SCRIPT = (
-    "from pathlib import Path\n"
-    "Path('/out/check.txt').write_text(Path('/in/check.txt').read_text())\n"
-)
+# The check runs this instead of the script, with the same mounts: the script and every input
+# can be read, and /out written.
 CHECK_TEXT = "Lectern sandbox check\n"
+CHECK_CODE = (
+    "from pathlib import Path\n"
+    "for path in [Path('/job/main.py'), *Path('/in').rglob('*')]:\n"
+    "    if path.is_file():\n"
+    "        path.read_bytes()\n"
+    f"Path('/out/check.txt').write_text({CHECK_TEXT!r})\n"
+)
 
 
 class SandboxError(Exception):
@@ -167,31 +170,47 @@ class Sandbox:
                 await removal.wait()
 
     async def check(self, job_dir: Path) -> None:
-        """Run a tiny script that reads an input and writes to /out. Raises SandboxError,
+        """Run a test script that reads an input and writes to /out. Raises SandboxError,
         saying why, when that fails: a sandbox that can't run any script says so before the
         first calculation, not as a mistake in it. `job_dir` as in run()."""
-        job_dir.mkdir(parents=True, exist_ok=True)
-        script = job_dir / "check.py"
-        script.write_text(CHECK_SCRIPT, encoding="utf-8")
-        data = job_dir / "check.txt"
-        data.write_text(CHECK_TEXT, encoding="utf-8")
-        result = await self.run(script, {"check.txt": data}, job_dir / "run")
-        if not result.ok:
-            raise SandboxError(_broken(f"a test script failed: {_last_line(result.stderr)}"))
-        written = [path for path in result.outputs if path.name == "check.txt"]
-        if not written or written[0].read_text(encoding="utf-8") != CHECK_TEXT:
-            raise SandboxError(_broken("a test script ran, but what it wrote to /out is lost."))
+        try:
+            job_dir.mkdir(parents=True, exist_ok=True)
+            script = job_dir / "main.py"
+            script.write_text("", encoding="utf-8")
+            data = job_dir / "check.txt"
+            data.write_text(CHECK_TEXT, encoding="utf-8")
+        except OSError as exc:
+            raise SandboxError(_cant_prepare(exc)) from None
+        if why := await self._fault(script, {"check.txt": data}, job_dir / "run"):
+            raise SandboxError(_broken(why))
         self.checked = True
 
+    async def _fault(self, script: Path, inputs: dict[str, Path], job_dir: Path) -> str | None:
+        """Why the sandbox can't give a script these files and an /out it may write to; None
+        when it can."""
+        result = await self._run(script, inputs, job_dir, command=("python", "-c", CHECK_CODE))
+        if not result.ok:
+            return f"a test of its files failed ({_reason(result.stderr)})."
+        written = job_dir / "out" / "check.txt"
+        if not written.is_file() or written.read_text(encoding="utf-8") != CHECK_TEXT:
+            return "a test script ran, but what it wrote to /out is lost."
+        return None
+
     def run_argv(
-        self, engine: str, name: str, script: Path, inputs: dict[str, Path], out_dir: Path
+        self,
+        engine: str,
+        name: str,
+        script: Path,
+        inputs: dict[str, Path],
+        out_dir: Path,
+        command: tuple[str, ...] = ("python", "/job/main.py"),
     ) -> list[str]:
         argv = [engine, "run", "--rm", "--name", name, *LOCKDOWN]
         argv += ["--mount", _bind(script, "/job/main.py", readonly=True)]
         for input_name, path in inputs.items():
             argv += ["--mount", _bind(path, f"/in/{input_name}", readonly=True)]
         argv += ["--mount", _bind(out_dir, "/out", readonly=False)]
-        argv += [self.image, "python", "/job/main.py"]
+        argv += [self.image, *command]
         return argv
 
     async def run(
@@ -203,36 +222,63 @@ class Sandbox:
         timeout: float = RUN_TIMEOUT,
     ) -> RunResult:
         """Run `script` with `inputs` (name in /in → file) and collect what it writes to
-        /out. `job_dir` is a fresh folder this run may use; the caller removes it."""
+        /out. `job_dir` is a fresh folder this run may use; the caller removes it. A run that
+        failed in a way the sandbox may be to blame for (the engine's exit 125, a "Permission
+        denied") is checked on the same mounts: when the check fails too, SandboxError says
+        why; when it passes, the failure is the script's own."""
+        result = await self._run(script, inputs, job_dir, timeout=timeout)
+        suspect = result.exit_code == ENGINE_FAILED or "Permission denied" in result.stderr
+        if result.ok or result.timed_out or not suspect:
+            return result
+        if why := await self._fault(script, inputs, job_dir / "check"):
+            raise SandboxError(_broken(why))
+        return result
+
+    async def _run(
+        self,
+        script: Path,
+        inputs: dict[str, Path],
+        job_dir: Path,
+        *,
+        timeout: float = RUN_TIMEOUT,
+        command: tuple[str, ...] = ("python", "/job/main.py"),
+    ) -> RunResult:
         engine = await self.engine()
-        script, inputs, out_dir = _stage(job_dir, script, inputs)
+        try:
+            # In a thread: copying a big input mustn't hold up every chat. Stopped meanwhile,
+            # the tool returns at once; what the thread still copies is a leftover.
+            script, inputs, out_dir = await asyncio.to_thread(_mounts, job_dir, script, inputs)
+        except OSError as exc:
+            raise SandboxError(_cant_prepare(exc)) from None
         name = f"lectern-job-{uuid.uuid4().hex[:12]}"
-        argv = self.run_argv(engine, name, script, inputs, out_dir)
+        argv = self.run_argv(engine, name, script, inputs, out_dir, command)
         loop = asyncio.get_running_loop()
         started = loop.time()
-        process = await self._exec(
-            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-        streams = asyncio.gather(_read(process.stdout), _read(process.stderr))
-        timed_out = False
         try:
-            (stdout, cut_out), (stderr, cut_err) = await asyncio.wait_for(
-                asyncio.shield(streams), timeout
+            process = await self._exec(
+                *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            await process.wait()
-        except TimeoutError:
-            timed_out = True
-            killer = await self._exec(
-                engine, "kill", name,
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-            )  # fmt: skip
-            await killer.wait()
-            with contextlib.suppress(ProcessLookupError):
-                process.kill()
-            (stdout, cut_out), (stderr, cut_err) = await streams
-            await process.wait()
-        if not timed_out and (why := _engine_failure(process.returncode, stderr)):
-            raise SandboxError(_broken(why))
+            streams = asyncio.gather(_read(process.stdout), _read(process.stderr))
+            timed_out = False
+            try:
+                (stdout, cut_out), (stderr, cut_err) = await asyncio.wait_for(
+                    asyncio.shield(streams), timeout
+                )
+                await process.wait()
+            except TimeoutError:
+                timed_out = True
+                killer = await self._exec(
+                    engine, "kill", name,
+                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                )  # fmt: skip
+                await killer.wait()
+                with contextlib.suppress(ProcessLookupError):
+                    process.kill()
+                (stdout, cut_out), (stderr, cut_err) = await streams
+                await process.wait()
+        finally:
+            for copies in (job_dir / "job", job_dir / "in"):  # done with: only /out is kept
+                shutil.rmtree(copies, ignore_errors=True)
         outputs, dropped = _collect(out_dir)
         return RunResult(
             exit_code=None if timed_out else process.returncode,
@@ -246,62 +292,70 @@ class Sandbox:
         )
 
 
-def _stage(
+def _mounts(
     job_dir: Path, script: Path, inputs: dict[str, Path]
 ) -> tuple[Path, dict[str, Path], Path]:
-    """Copies of the script and the inputs in `job_dir`, which only this run uses, and its
-    empty out folder. The container is given these, never the person's own files."""
-    folders = job_dir / "job", job_dir / "in", job_dir / "out"
-    for folder in folders:
-        folder.mkdir(parents=True, exist_ok=True)
-    copy = folders[0] / "main.py"
-    shutil.copyfile(script, copy)
-    copies = {name: folders[1] / name for name in inputs}
-    for name, path in inputs.items():
-        shutil.copyfile(path, copies[name])
-    # The container's user (65534) reads the copies and writes to /out, so they are open to
-    # all; the job folder is ours alone, so no other account on this machine can reach them.
-    # (The engine resolves the mounts itself; the container never walks the job folder.)
-    for path in (copy, *copies.values()):
-        path.chmod(0o644)
-    folders[0].chmod(0o755)
-    folders[1].chmod(0o755)
-    folders[2].chmod(0o777)
+    """What the run mounts, and its empty out folder. The job folder is the account's alone
+    (made so before anything goes in it), so no other account on this machine can reach what
+    is in it; out is open to all, since the container's user (65534) writes there. (The
+    engine resolves the mounts itself; the container never walks the job folder.)"""
+    job_dir.mkdir(parents=True, exist_ok=True)
     job_dir.chmod(0o700)
+    out_dir = job_dir / "out"
+    out_dir.mkdir(exist_ok=True)
+    out_dir.chmod(0o777)
+    if _selinux_label(script) is None:
+        return script, inputs, out_dir
+    # With SELinux a container may not read the person's files (user_home_t in the home
+    # folder): it gets copies, each in a folder of its own, so two inputs whose names differ
+    # only in case stay two files on any disk.
+    copy = _copy(script, job_dir / "job")
+    copies = {
+        name: _copy(path, job_dir / "in" / str(number))
+        for number, (name, path) in enumerate(inputs.items())
+    }
     _label_for_containers(job_dir)
-    return copy, copies, folders[2]
+    return copy, copies, out_dir
+
+
+def _copy(source: Path, folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    folder.chmod(0o755)
+    copy = folder / source.name
+    shutil.copyfile(source, copy)
+    copy.chmod(0o644)  # readable by the container's user, whatever the original's rights
+    return copy
+
+
+def _selinux_label(path: Path) -> str | None:
+    """The file's SELinux label; None without one (macOS, Windows, Linux without SELinux)."""
+    getxattr = getattr(os, "getxattr", None)
+    if getxattr is None:
+        return None
+    try:
+        return getxattr(path, SELINUX_ATTR).rstrip(b"\0").decode()
+    except OSError:
+        return None
 
 
 def _label_for_containers(job_dir: Path) -> None:
-    """With SELinux, the job folder and all in it get the type containers may use, the rest
-    of each label kept, as Podman's ":z" would do; otherwise SELinux refuses the container
-    the files (in the home folder they are user_home_t). Done here rather than by the engine
-    because Docker's --mount can't relabel. Without SELinux (macOS, Windows, most Linux)
-    there is no label, and nothing is done. A label that can't be set is left: the run then
-    fails, and says why."""
-    if not hasattr(os, "setxattr"):
-        return
+    """The job folder and all in it get the type container_file_t and the level s0, without
+    categories, so any container may read them; the user and role stay. Done here because
+    Docker's --mount can't relabel. A label that can't be set is left: the check then fails,
+    and says why."""
     for path in [job_dir, *job_dir.rglob("*")]:
-        try:
-            label = os.getxattr(path, SELINUX_ATTR).rstrip(b"\0").decode()
-        except OSError:
-            return  # no SELinux here, or a file system without labels
-        parts = label.split(":", 3)  # user:role:type:level, the level may hold colons
-        if len(parts) != 4:
-            return
-        parts[2] = CONTAINER_FILE_TYPE
-        with contextlib.suppress(OSError):
-            os.setxattr(path, SELINUX_ATTR, ":".join(parts).encode())
+        parts = (_selinux_label(path) or "").split(":", 3)  # user:role:type:level
+        if len(parts) == 4:
+            label = ":".join([*parts[:2], CONTAINER_FILE_TYPE, SHARED_LEVEL])
+            with contextlib.suppress(OSError):
+                os.setxattr(path, SELINUX_ATTR, label.encode())
 
 
-def _engine_failure(exit_code: int | None, stderr: str) -> str | None:
-    """Why the run failed for a reason of the sandbox's own, not the script's; None when it
-    didn't (or the script failed by itself)."""
-    if exit_code == ENGINE_FAILED:
-        return f"Podman or Docker couldn't start it: {_last_line(stderr)}"
-    if stderr.lstrip().startswith(CANT_OPEN_SCRIPT):
-        return f"the container may not read the script it was given ({_last_line(stderr)})."
-    return None
+def _cant_prepare(exc: OSError) -> str:
+    return (
+        f"The script sandbox couldn't prepare the files for the run: {exc.strerror or exc}. "
+        "No script ran; it is not a mistake in the script."
+    )
 
 
 def _broken(why: str) -> str:
@@ -315,8 +369,10 @@ def _broken(why: str) -> str:
     )
 
 
-def _last_line(text: str) -> str:
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+def _reason(stderr: str) -> str:
+    """The last line of the error output that says something: Docker ends an error with
+    "Run 'docker run --help' for more information", Podman with "See 'podman run --help'"."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip() and "--help'" not in line]
     return lines[-1][:300] if lines else "no error output"
 
 

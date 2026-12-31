@@ -75,6 +75,13 @@ def test_doctor_runs_the_sandbox_check_and_says_what_it_found(tmp_path, box, say
     assert list(tmp_path.iterdir()) == []  # its folder is removed
 
 
+def test_doctor_still_reports_when_the_check_has_nowhere_to_run(tmp_path):
+    home = tmp_path / "home"
+    home.write_text("a file, not a folder")
+    said = cli.sandbox_check(home, Box())
+    assert said.startswith(f"not run: no folder for it in {home} (") and said.endswith(")")
+
+
 # --- lectern dev ocr-check -----------------------------------------------------------------
 
 

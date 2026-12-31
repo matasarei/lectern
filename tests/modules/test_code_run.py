@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 
 import pytest
 
 from lectern.agent.tools import ToolError
 from lectern.modules import ToolEnv
-from lectern.modules.sandbox import SandboxModule
+from lectern.modules.sandbox import SandboxModule, tools
 from lectern.modules.sandbox.container import RunResult
 from lectern.modules.sandbox.tools import CODE_RUN
 from lectern.projects import files
@@ -255,3 +256,38 @@ def test_a_stored_run_that_printed_nothing_says_so_too(make_ctx):
         "Ran scripts/sum.py (exit 0, 0.2 s) — the stored result of an identical earlier run: "
         "it printed nothing, so nothing was computed.\n"
     )
+
+
+NOW = 2_000_000_000.0  # a fixed clock
+
+
+def folder(path, age: float):  # noqa: ANN001, ANN201
+    (path / "in").mkdir(parents=True)
+    (path / "in" / "copy.csv").write_text("a full copy")
+    os.utime(path, (NOW - age, NOW - age))
+    return path
+
+
+def test_leftover_job_folders_go_but_none_a_run_uses(tmp_path, monkeypatch):
+    jobs = tmp_path / "jobs"
+    crashed = folder(jobs / "crashed", tools.LEFTOVER_AGE + 1)
+    folder(jobs / "recent", tools.LEFTOVER_AGE - 1)  # perhaps another Lectern's run
+    running = folder(jobs / "running", tools.LEFTOVER_AGE * 10)  # a long code.write here
+    monkeypatch.setattr(tools, "_IN_USE", {running})
+
+    tools.clear_leftovers(jobs, NOW)
+
+    assert sorted(p.name for p in jobs.iterdir()) == ["recent", "running"]
+    assert not crashed.exists()
+
+
+def test_a_script_run_clears_what_a_killed_lectern_left(make_ctx):
+    ctx = make_ctx(FakeSandbox())
+    add(ctx, "a.py", "print(1)", folder="scripts")
+    jobs = ctx.project.root / files.DATA_DIR / "jobs"
+    left = folder(jobs / "left", 0)
+    os.utime(left, (0, 0))  # long ago, by any clock
+
+    run(ctx, name="a", inputs=[])
+
+    assert list(jobs.iterdir()) == []

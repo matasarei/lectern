@@ -190,35 +190,50 @@ Podman tried first (`modules/sandbox/container.py`):
 <engine> run --rm --name <run> --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --user 65534:65534 --pids-limit 128 \
   --memory 1g --cpus 2 --tmpfs /tmp \
-  --mount type=bind,source=<job>/job/main.py,target=/job/main.py,readonly \
-  --mount type=bind,source=<job>/in/<name>,target=/in/<name>,readonly … \
+  --mount type=bind,source=<script>,target=/job/main.py,readonly \
+  --mount type=bind,source=<input>,target=/in/<name>,readonly … \
   --mount type=bind,source=<job>/out,target=/out \
   lectern-sandbox:3 python /job/main.py
 ```
 
-- **What is mounted** are copies of the script and its inputs, in a job folder of the run's own
-  (`<project>/.lectern/jobs/<id>`, the account's alone, removed after): never the person's own
-  files. The copies are readable by all and `out` writable by all, so the container's user
-  65534 can use them whatever the originals' rights.
-- **SELinux** (Fedora, RHEL): a container may only use files labelled for containers, and files
-  in the home folder are `user_home_t`, so with rootless Podman every script failed with
-  `python: can't open file '/job/main.py': [Errno 13] Permission denied` (logged as an AVC
-  denial of `container_t` reading `user_home_t`). Where files have an SELinux label, Lectern
-  sets the job folder's and its copies' type to `container_file_t`, the rest of the label kept,
-  as Podman's `:z` does. Lectern does it itself because Docker's `--mount` can't relabel, so
-  the command is the same for both engines; the container stays confined by SELinux (no
-  `label=disable`), and the person's files keep their labels, owner and rights. Without SELinux
-  (macOS, Windows, Ubuntu's AppArmor, which doesn't restrict bind mounts) there is no label and
-  nothing is done.
+- **The job folder** (`<project>/.lectern/jobs/<id>`) is the account's alone (0700, set before
+  anything goes in it) and holds the run's `out`, open to all so the container's user 65534
+  can write there. It is removed after the tool call; folders that a Lectern that crashed or
+  was killed left behind are removed at the next tool call, unless this Lectern is using them
+  or anything touched them in the last hour.
+- **SELinux** (Fedora, RHEL): a container may only read files labelled for containers, and
+  files in the home folder are `user_home_t`, so with rootless Podman every script failed with
+  `python: can't open file '/job/main.py': [Errno 13] Permission denied` (an AVC denial of
+  `container_t` reading `user_home_t`). So where the script carries an SELinux label, the run
+  mounts copies instead (`<job>/job/main.py`, and each input in a folder of its own,
+  `<job>/in/<n>/<file>`, so names that differ only in case stay two files). The copies are
+  readable by all (0644), whatever the originals' rights, and are removed as soon as the
+  container has exited. Lectern labels the job folder and the copies with the type
+  `container_file_t` and the level `s0`, without categories, so any container may read them;
+  the user and role of each label stay. (Podman's `:z` gives that type and level too, with
+  `system_u` as the user.) Lectern sets the labels itself because Docker's `--mount` can't
+  relabel, so the command is the same for both engines. The container stays confined by
+  SELinux (no `label=disable`), and the person's files keep their labels, owner and rights.
+  Because the level has no categories, a container that broke out of its own confinement could
+  read another job folder that exists at that moment.
+- **Without SELinux labels** (macOS, Windows, Linux without SELinux) the run mounts the person's
+  files themselves, read-only, as it always has: nothing changes there. AppArmor (Ubuntu) puts
+  no labels on files, so it takes this path too; it was not tried.
 - **The check:** right after the image is built, and before the first script after Lectern
   starts, a test script reads an input and writes to `/out`. When it fails, `code.write` and
   `code.run` say at once that the sandbox doesn't work on this computer and why (with a word
-  on SELinux when it is enforcing), before any coder is asked. A run that the engine itself
-  couldn't start (exit 125) or whose script the container couldn't read is the same error, not
-  a mistake in the script: the coder isn't asked to fix it. `lectern doctor` runs the same
-  check when an engine runs and the image is built (`sandbox.check`: `ok`, or why not). The
-  installer doesn't: it builds no image (that waits for the person's yes at the first
-  calculation), so there is nothing to run the check in.
+  on SELinux when it is enforcing), before any coder is asked. A run that failed in a way the
+  sandbox may be to blame for (the engine's exit 125, or "Permission denied" in its errors) is
+  checked again on that run's own mounts: a test reads the script and every input and writes
+  to `/out`. When that fails too, the run is the sandbox's error, said plainly, and the coder
+  isn't asked to fix it; when it passes, the failure is the script's own and goes to the coder
+  as before. Docker's "Run 'docker run --help'" line is left out of the reason. A full disk or
+  a folder that can't be made is said the same way. `lectern doctor` runs the check when an
+  engine runs and the image is built (`sandbox.check`: `ok`, or why not), and still prints its
+  report when it can't. The installer doesn't run it: it builds no image (that waits for the
+  person's yes at the first calculation), so there is nothing to run the check in.
+- **Copying** happens in a thread, so a big input doesn't hold up other chats, and Stop ends
+  the call at once; a copy still running then is a leftover, removed as above.
 
 - **The image** is built on the machine the first time, after asking (about 250 MB), from
   `modules/sandbox/image/Dockerfile`: Python 3.12 slim at a pinned digest, with numpy, pandas,

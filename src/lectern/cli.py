@@ -553,9 +553,10 @@ def sandbox_check(home: Path, box) -> str:  # noqa: ANN001 — a container.Sandb
                 await box.check(Path(folder))
         except SandboxError as exc:
             return str(exc)
+        except OSError as exc:  # its folder can't be made: the report is still printed
+            return f"not run: no folder for it in {home} ({exc.strerror or exc})"
         return "ok"
 
-    home.mkdir(parents=True, exist_ok=True)
     return asyncio.run(check())
 
 
