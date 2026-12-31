@@ -140,6 +140,13 @@ def _shown(seen: list[dict]) -> str:
     return "".join(e["text"] for e in seen if e["type"] == "delta")
 
 
+def _texts(seen: list[dict]) -> str:
+    """The words in the events (what is said, what a tool answered, what it was asked), not
+    their ids: a call id is random (`call_<hex>`, or a time), so a short number can turn up in
+    one by chance."""
+    return "\n".join(str(e[key]) for e in seen for key in ("text", "arguments") if key in e)
+
+
 SUM = "What is the sum of 1284.50, 377.25, 99.99 and 2410.30?"
 
 
@@ -541,7 +548,7 @@ def test_a_count_asked_in_words_is_computed(store):
 
     assert status == "done" and RAN == ["code.write"]
     assert _shown(seen) == "You write the digit one **140** times."
-    assert "120" not in str(seen) and "120" not in str(transcript(store, project))
+    assert "120" not in _texts(seen) and "120" not in str(transcript(store, project))
 
 
 def test_when_the_calculation_fails_the_reply_gives_no_guessed_number(store):

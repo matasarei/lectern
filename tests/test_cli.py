@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import socket
+import subprocess
 import sys
 
 import pytest
@@ -190,6 +192,32 @@ def test_serve_prints_the_public_link_too(paths, monkeypatch):
     result = _run("serve", "--no-browser", "--public-url", "http://lectern.lan")
     assert "Lectern is running at http://127.0.0.1:8765/#token=" in result.output
     assert "and at http://lectern.lan/#token=" in result.output
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the Mac app's case; a write to a pipe with no reader fails differently on Windows",
+)
+def test_serve_keeps_running_when_what_started_it_is_gone(tmp_path):
+    """The Mac app's pipe to Lectern ends with the app: force-quit while Lectern starts, the
+    next app takes over a Lectern whose first line has nowhere to go (EPIPE)."""
+    started = tmp_path / "started"
+    code = (
+        "import pathlib, sys\n"
+        "from lectern import cli\n"
+        f"cli.LecternServer.run = lambda self: pathlib.Path({str(started)!r}).write_text('up')\n"
+        "cli.app(['serve', '--no-browser'])\n"
+    )
+    reader, writer = os.pipe()
+    os.close(reader)  # the app that read it is gone
+    env = {**os.environ, "LECTERN_HOME": str(tmp_path / "home")}
+    try:
+        ran = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", code], env=env, stdout=writer, stderr=writer, timeout=120
+        )
+    finally:
+        os.close(writer)
+    assert started.exists() and ran.returncode == 0
 
 
 def _serve_host(monkeypatch, *args: str) -> tuple[object, list[str]]:

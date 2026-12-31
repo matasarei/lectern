@@ -106,7 +106,7 @@ def serve(
         port, token, lectern_app.state.public_urls, every_address=host == EVERY_ADDRESS,
         people_sign_in=people_sign_in,
     ):  # fmt: skip
-        typer.echo(line)
+        _say(line)
     if browser:
         open_when_listening(url, port)
     LecternServer(
@@ -114,6 +114,22 @@ def serve(
         stop_on_stdin_close=stop_on_stdin_close,
         stop_event=stop_event,
     ).run()
+
+
+def _say(line: str) -> None:
+    """Print a line of what `serve` says. The Mac app reads it through a pipe, and the one
+    that takes over a Lectern left running after a force-quit has no such pipe: its first
+    line is a broken pipe, which would end Lectern. It goes on with its output discarded (the
+    app's log says so when it takes over)."""
+    try:
+        typer.echo(line)
+    except BrokenPipeError:
+        # Standard output and error both pointed at the pipe: later lines and the flush at
+        # exit would fail the same way.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.dup2(devnull, sys.stderr.fileno())
+        os.close(devnull)
 
 
 def where_it_runs(
