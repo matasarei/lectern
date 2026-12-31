@@ -168,21 +168,23 @@ def _carries_rules(request: dict) -> bool:
 
 
 @pytest.mark.parametrize("child", [True, False])
-def test_the_exact_result_check_carries_the_rules_for_a_child_only(store, child):
-    from lectern.agent.prompts import EXACT_CHECK
+def test_the_calculation_lectern_starts_carries_the_rules_for_a_child_only(store, child):
+    from lectern.agent.prompts import CALC_ARGUMENTS
 
-    from .test_exact_check import CODE, SUM
+    from .test_exact_check import CODE, SUM, arguments
 
     user = _account(store, child)
-    handle = FakeHandle([text_reply("That's ", "4172.03."), text_reply("NO_CALC")])
+    handle = FakeHandle([
+        text_reply("That's ", "4172.03."), arguments("Add them."), text_reply("4172.04"),
+    ])  # fmt: skip
     manager = TurnManager(make_runtime(handle), store, Registry([*CORE_TOOLS, *CODE]))
     project = store.create(user, "Sums")
 
     assert asyncio.run(_turn(manager, project, user, SUM)) == "done"
 
-    check = handle.requests[1]
-    assert check["messages"][-1] == {"role": "user", "content": EXACT_CHECK}
-    assert [_carries_rules(r) for r in handle.requests] == [child, child]
+    ask = handle.requests[1]
+    assert ask["messages"][-1] == {"role": "user", "content": CALC_ARGUMENTS}
+    assert [_carries_rules(r) for r in handle.requests] == [child, child, child]
 
 
 @pytest.mark.parametrize("child", [True, False])

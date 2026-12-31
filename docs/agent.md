@@ -32,7 +32,7 @@ on.
 | `chat.pin`, `chat.unpin` | core | Pin a standing instruction or a confirmed fact, or remove one | pin: when the words aren't the person's |
 | `task.after` | core | Run a tool when an OCR session finishes | always |
 | `export.formats`, `export.run` | export modules | List the installed formats; export a Document, a PDF with text, a DOCX, an ODT or a text file as a new file; a scan's DOCX is an exact copy of its pages, or running text with `layout=flow` | export: when the format would lose something |
-| `code.write`, `code.run` | sandbox | Have the chat's model write and test a script; run it | no (building the image asks, and downloading a coding model an admin chose) |
+| `code.write`, `code.run` | sandbox | Compute an exact result: a script is written from a brief, run, and its output returned, in one step; run a saved script again | no (building the image asks, and downloading a coding model an admin chose) |
 | `ocr.start`, `ocr.note` | OCR | Start an OCR session, optionally exporting when it's done; set a page note | start: yes |
 | `image.generate` | image | Make a picture from a description, and from pictures in the project, and save it to `images/` ([below](#making-pictures)) | always, on a card the person can edit, with the Image toggle too |
 | `web.search`, `wiki.lookup`, `web.fetch` | web | Search the web, look a subject up on Wikipedia, save a page into the project | yes, each time |
@@ -57,7 +57,8 @@ gets the error back to fix; a second one to the same tool ends the turn. A call 
 failed with the same arguments isn't run again, unless a call that worked since changed what
 it failed on: once `code.write` has saved a script, a `code.run` of that script which failed
 earlier in the turn (it found no script, or an input was missing) runs again
-(`AgentTool.retries`). Anything a tool or a step of the turn raises
+(`AgentTool.retries`), by the name the model gave or the one it was saved under
+(`calc-3718.40` is saved as `calc-3718-40`). Anything a tool or a step of the turn raises
 that nothing expected ends the turn too, with "Something went wrong (…). It's in the log." in
 the chat and the traceback in the log (`agent/loop.py`, `run_turn`); the chat can be written
 to again at once.
@@ -91,15 +92,75 @@ is left out and the web tools take those questions.
 ### Exact answers
 
 Arithmetic beyond one step, sums, dates and durations, percentages, statistics, counts and
-unit conversions must come from a script: the model writes a brief for `code.write`, runs the
-script with `code.run`, and answers from its output. With no sandbox running, the prompt says
-instead to show the formula, say the result is not computed, and that starting Podman or
-Docker makes it possible.
+unit conversions must come from a script. For the model that is one step: it calls
+`code.write` with a brief, and gets back the script's output, or why it couldn't be computed
+([below](#writing-the-scripts)). With no sandbox running, the prompt says instead to show the
+formula, say the result is not computed, and that starting Podman or Docker makes it possible.
 
-A reply written without a tool is held back, not streamed, while the sandbox is offered. If
-it contains a number, the model is asked once whether it stated an exact result; if it then
-calls a tool, the held draft is dropped and the turn goes on from there. Measurements:
-[`acceptance/m1b.md`](acceptance/m1b.md).
+A prompt never guarantees a tool call, so Lectern doesn't leave it to the model. A reply written
+without a tool is held back, not streamed, while the sandbox is offered and the turn answers
+the person's message (directly, or after tools that only read the project). If it states a
+number that looks worked out and nobody gave (`numbers.worked_out`), the draft is dropped,
+never shown or stored, and Lectern starts the calculation itself: the chat's model writes only
+`code.write`'s arguments (a name, the brief with the person's words copied, the files it reads),
+its answer held to their JSON schema (`CALC_ARGUMENTS`; llama-server doesn't enforce
+`tool_choice`, but it does hold a reply to a schema). The call and its result go into the
+transcript as the model's own would, and the model answers from the output. Once a turn.
+
+What counts as worked out, in one rule (`numbers.worked_out`, `numbers.asks_to_work_out`):
+
+1. The check opens whenever the held reply has a number nobody gave, or a weekday nobody
+   named: no message of the person's, no tool result but a failed calculation's, no pin,
+   summary or attached file, nor today's date where the reply writes it as a date ("30
+   December", "30.12.2026", or the year alone; a bare 30 or 12 is a number like any other). A
+   list's markers, quoted code and names (MP3, Qwen3.5) don't count; a year, a date or an
+   amount after its currency's code (EUR1050) does.
+2. There is no way out when the question has both an asking word or arithmetic ("47 * 43",
+   "120 - 75", "15%"; the plain nouns too: "number of", "length", "кількість", "количество")
+   and something given to work from: a number, or a text given in the
+   message itself, by its shape (a quoted passage of two characters or more, «а» being passed
+   over for the next pair; text after a colon that follows the request; or lines after the
+   first: "How many words are in this sentence: …"): the calculation always runs, with code.write's
+   three fixes. A hyphen or slash between numbers without spaces is a range or a code ("3-5
+   ideas", "ISO 9001-2015", "24/7"), not a minus.
+3. In every other case the schema-held request (`CALC_OR_NOTHING`) lets the model say there is
+   nothing to calculate (`"calculate": false`), and the held reply is shown as it was. So "Who
+   won the 2018 World Cup?" or "How tall is Everest?" may cost one short model call, but no
+   script; a reply with no new number ("Hi!", a summary of what the file said) costs none. If the model says there is something, the script
+   gets one fix (`QUICK_FIXES`), and if that fails the turn ends with the message below: no
+   second start, no guess. If it can't write the arguments at all, or no model call is left for
+   them, the reply stands with a line added: "(Lectern couldn't check these numbers with a
+   calculation.)"
+
+A missed or extra asking word thus costs a short call, not a guess; the lists aren't meant to
+grow. On the 9B, before the way out, "What is ISO 9001?" and "Which of my 3 startup ideas is
+easiest?" had scripts written though its own arguments said there was nothing to compute
+(+8 s, +113 s).
+
+When a calculation fails (`code.write` or `code.run` gave an error, its script exited with an
+error, timed out or printed nothing, or the person stopped it: `ToolResult.failed`; or, for a
+question asking for a number, the arguments couldn't be written or no model call is left),
+the reply after it is held too. If it still states a number that looks worked out (the failed
+run's output doesn't count as given), the chat says instead "I couldn't calculate this, so I'm
+not giving a number that wasn't computed." (in English, as the chat's other messages from
+Lectern are). A reply that only shows the formula stands. Measurements:
+[`acceptance/lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md); the check
+it replaced, which asked the model once: [`acceptance/m1b.md`](acceptance/m1b.md).
+
+Known limits of the rule:
+
+- A general-knowledge question in asking words with something given in it ("How many moons
+  did Jupiter have in 2020?", a quoted title, a second line after the question) gets a
+  calculation with no way out; if that script fails, the right answer the model wrote is lost
+  for "I couldn't calculate this…".
+- A count over a text that isn't set apart in the message (no quotes, no colon after the
+  request, no further lines: "How many cities in this list? Kyiv Lviv Odesa"), and a total over
+  a file, get the way out, and the model decides. The 4B once said there was nothing to
+  calculate for such a list and showed "6 міст" above its own list of seven, ending
+  "(Загалом 7 міст.)".
+- A number glued to a word the reply wrote (8GB, 4B, 1st) counts like any other.
+- "I couldn't calculate this…" and the added line are in English, as Lectern's other chat
+  messages are.
 
 The same goes for what a tool writes into the person's files. `artifact.write`, `pdf.edit` and
 `pdf.fill` declare what a call writes (`AgentTool.writes`). Before such a call runs, while the
@@ -108,7 +169,7 @@ result, no pin, no summary and no file attached to the chat gave, nor the text i
 (`pdf.edit`'s `find`); a numbered list's markers don't count. If there are any, the model is
 asked once a turn whether one is an exact result, quoting the call's arguments. If it then
 calls a tool, the draft call is dropped, never run or stored, and the model computes first; a
-total that came out of `code_run` is given, so its next call goes through. Otherwise the call
+total that came out of the script's output is given, so its next call goes through. Otherwise the call
 runs as it was.
 
 The dropped call is held for the rest of the turn, never stored. Until the model calls that
@@ -167,10 +228,15 @@ The script must compile and pass a test run on the real inputs: exit 0 within th
 and print something or write a file to `/out`. Where the expected output puts a label before a
 value ("Сума: <amount>"), the output must have that label too; the value itself isn't checked,
 since the coder can't know it. It gets up to three fixes, each with the error or the output,
-on the same lease. It's saved as `scripts/<name>.py` with a manifest
-`scripts/<name>.json`: entry point, image, the inputs and their SHA-256, expected output, the
-brief, the model and the test run. `code.run` on the same script and inputs returns the stored
-result of the earlier successful run. A run that printed nothing and wrote no file says so on
+on the same lease; each fix sees the request and only the attempt before it, since three
+attempts of up to 1,500 tokens with their errors outgrew the 4B's 8,192 context. It's saved
+as `scripts/<name>.py` with a manifest `scripts/<name>.json`: entry point, image, the inputs
+and their SHA-256, expected output, the brief, the model and the test run. That test run is
+the result: `code.write` returns its output, as `code.run` gives it (the first page of a long
+one, with the cursor for the rest), so writing and running are one step for the model.
+`code.run` runs a saved script again, on other inputs or for the next page; on the same script
+and inputs it returns the stored result of the earlier successful run. Chats from before keep
+their `code.write` and `code.run` calls as they were, and load as before. A run that printed nothing and wrote no file says so on
 its first line, the one the chat shows of the call: nothing was computed, and the model is to
 say so rather than give a result of its own. The script and its progress show in the chat.
 
@@ -448,5 +514,6 @@ asking what a word means doesn't. Results:
 [`m4.md`](acceptance/m4.md), [`pdf-edit.md`](acceptance/pdf-edit.md), and the roomy
 machines' chat model against a newer one, [`qwen36-chat.md`](acceptance/qwen36-chat.md),
 the chat models writing their own scripts against the coding models,
-[`chat-as-coder.md`](acceptance/chat-as-coder.md), and Gemma 4 12B against the 9B,
-[`gemma4-12b-chat.md`](acceptance/gemma4-12b-chat.md).
+[`chat-as-coder.md`](acceptance/chat-as-coder.md), Gemma 4 12B against the 9B,
+[`gemma4-12b-chat.md`](acceptance/gemma4-12b-chat.md), and Lectern starting the calculations
+itself, [`lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md).

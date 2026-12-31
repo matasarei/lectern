@@ -56,7 +56,7 @@ def pdf_tools() -> list[AgentTool]:
             "keeping its fonts, sizes and layout. Read the PDF first (document_read) and copy "
             "`find` from its text: the words there now, not the new ones. Each edit replaces "
             "`find` with `replace`. A number the person didn't give, such as a new total, "
-            'comes from code_run first. Writes a new file "<name> (edited).pdf"; the '
+            'comes from code_write first. Writes a new file "<name> (edited).pdf"; the '
             "original stays. Only text within a line: not new paragraphs, colours or fonts, "
             "and not a scan (OCR reads those).",
             params=EditParams,

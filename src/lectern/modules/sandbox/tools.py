@@ -1,4 +1,5 @@
-"""The Sandbox module's agent tools: code.run (and code.write, which builds on it).
+"""The Sandbox module's agent tools: code.write, which writes a script, runs it and returns its
+output in one step, and code.run, which runs a saved script again.
 
 Scripts live in the project's `scripts/` folder. Their inputs are project files, mounted
 read-only; what a script writes to /out becomes project files in `scripts/out/`, From = the
@@ -65,11 +66,16 @@ def script_stem(name: str) -> str:
 
 
 def find_script(ctx: ToolContext, name: str) -> ArtifactRow:
-    """A script in scripts/, by its name with or without the folder and the .py."""
-    wanted = f"{SCRIPTS}/{script_stem(name)}.py".casefold()
-    for row in _live(ctx):
-        if row.path.casefold() == wanted:
-            return row
+    """A script in scripts/, by its name with or without the folder and the .py, or by the
+    name code.write made of it: "calc-3718.40" was saved as calc-3718-40.py."""
+    stems = [script_stem(name), clean_script_name(name)]
+    if stems[1] == FALLBACK_NAME:  # nothing left of the name ("Звіт"): not just any script.py
+        stems.pop()
+    for stem in dict.fromkeys(stems):
+        wanted = f"{SCRIPTS}/{stem}.py".casefold()
+        for row in _live(ctx):
+            if row.path.casefold() == wanted:
+                return row
     known = ", ".join(r.path for r in _live(ctx) if r.path.startswith(f"{SCRIPTS}/")) or "none"
     raise ToolError(f"No script {name!r} in {SCRIPTS}/. Scripts: {known}.")
 
@@ -253,7 +259,8 @@ def describe_run(
     refs = [{"kind": "artifact", "id": script.id, "name": script.path, "ref": None}] + [
         {"kind": "artifact", "id": o.id, "name": o.path, "ref": None} for o in outputs
     ]
-    return ToolResult(text, refs=refs, cursor=next_cursor)
+    failed = run.timed_out or run.exit_code != 0 or not ((run.stdout or "").strip() or outputs)
+    return ToolResult(text, refs=refs, cursor=next_cursor, failed=bool(failed))
 
 
 # --- code.run --------------------------------------------------------------------------------
@@ -301,8 +308,9 @@ def _manifest_inputs(ctx: ToolContext, script: ArtifactRow) -> list[str]:
 CODE_RUN = AgentTool(
     name="code.run",
     description=(
-        "Run a script from scripts/ in the sandbox (no network) and get its output. Use it "
-        "for exact results. Files it writes to /out are saved to scripts/out/."
+        "Run a script already saved in scripts/ again, in the sandbox (no network), and get its "
+        "output: on other inputs, or the next page of a long output. Files it writes to /out "
+        "are saved to scripts/out/."
     ),
     params=RunParams,
     run=_code_run,
@@ -318,6 +326,8 @@ PRINTED_NOTHING = (
     "print it, labelled."
 )
 CODER_MAX_TOKENS = 1500
+# code.write's result is the script's output, as code.run would give it.
+WRITE_RESULT_TOKENS = 800
 CODER_TEMPERATURE = 0.2
 PREVIEW_LINES = 5
 # Of the person's own message given to the coder: a message may be 100,000 characters (a
@@ -349,12 +359,14 @@ CODER_SYSTEM = """You write one Python 3.12 script for a sandbox. Rules:
 - Only the standard library and numpy, pandas, python-dateutil and openpyxl are installed.
 - Print the result to standard output, clearly labelled. Write files only to /out.
 - Compute everything; never hard-code a result you were asked to compute.
+- Dates, weekdays and durations: use datetime (and dateutil), never a calendar formula of your
+  own.
 - The person's own message comes first. Where it and the task differ on a number, a date or a
   condition, the person's message is right; work out everything else in the script (days
   between dates, weekdays, totals), whatever the task says they are.
-- A tax included in a price is already part of it: 20% VAT included in 120.00 is
-  120.00 * 0.2 / 1.2 = 20.00. A tax on or added to a net price is price * rate: 20% VAT on
-  100.00 is 20.00.
+- A tax included in a price is already part of it: 10% tax included in 330.00 is
+  330.00 * 0.1 / 1.1 = 30.00. A tax on or added to a net price is price * rate: 10% tax on
+  300.00 is 30.00.
 - Reply with the whole script in one ```python block, and nothing else."""
 
 
@@ -383,8 +395,8 @@ class WriteParams(BaseModel):
         max_length=4000,
         description=(
             "What the script must compute, with the person's numbers, dates and file names "
-            'copied as they wrote them, in words when they wrote words ("from one to two '
-            'hundred"). Work nothing out here: the script does.'
+            'copied as they wrote them, in words when they wrote words ("a dozen"). Work '
+            "nothing out here: the script does."
         ),
     )
     inputs: list[str] = Field(
@@ -446,12 +458,14 @@ async def _write_and_test(
             }
         )
         problem = ""
-        for attempt in range(MAX_FIXES + 1):
+        fixes = MAX_FIXES if ctx.fixes is None else ctx.fixes
+        for attempt in range(fixes + 1):
             if problem:
+                # Only the latest failed attempt stays: three of 1,500 tokens each, with their
+                # errors, outgrew the 4B's 8,192 context.
+                del messages[2:-1]
                 messages.append({"role": "user", "content": problem})
-                ctx.emit(
-                    {"type": "progress", "label": f"Fixing the script ({attempt}/{MAX_FIXES})"}
-                )
+                ctx.emit({"type": "progress", "label": f"Fixing the script ({attempt}/{fixes})"})
             reply = await _ask_coder(ctx.runtime, lease, counter, messages)
             messages.append({"role": "assistant", "content": reply})
             code = extract_code(reply)
@@ -476,7 +490,7 @@ async def _write_and_test(
                 problem = output_problem(result, params.expected_output)
                 # A missing label is only a shape check: on the last try it doesn't outrank
                 # a script that printed its result.
-                if not problem or (attempt == MAX_FIXES and problem != PRINTED_NOTHING):
+                if not problem or (attempt == fixes and problem != PRINTED_NOTHING):
                     return await run_in_threadpool(
                         _save_script, ctx, params, inputs, code, result, lease.model_id
                     )
@@ -487,7 +501,7 @@ async def _write_and_test(
                 + f". Error output:\n{result.stderr[-ERROR_TAIL:]}\nFix the script."
             )
     raise ToolError(
-        f"Couldn't write a working script after {MAX_FIXES} fixes. Last problem: {problem[:600]} "
+        f"Couldn't write a working script after {fixes} fixes. Last problem: {problem[:600]} "
         "Show the formula and say the result is not computed."
     )
 
@@ -696,15 +710,20 @@ def _save_script(
             text=json.dumps(manifest, indent=2, ensure_ascii=False),
             origin=files.Origin("artifact", id=script.id), folder=SCRIPTS,
         )  # fmt: skip
-    _store_run(ctx, script, inputs, result, test_run=True)
+    run = _store_run(ctx, script, inputs, result, test_run=True)
     lines = code.count("\n")
-    # The output isn't given here, only that the test passed: the answer must come from
-    # code.run, the one place results are read from (and which returns this test run at once).
-    return ToolResult(
-        f"Wrote {script.path} ({lines} lines) with {model_id}; its test run passed. "
-        f'Now call code.run(name="{Path(script.path).stem}") and answer from its output.',
-        refs=[{"kind": "artifact", "id": script.id, "name": script.path, "ref": None}],
+    stem = Path(script.path).stem
+    # Writing and running are one step: the model gets the output here, as code.run gives it,
+    # and needs no second call to read it (docs/agent.md, "Exact answers").
+    ran = describe_run(ctx, script, run, cursor=None, max_tokens=WRITE_RESULT_TOKENS, cached=False)
+    text = (
+        f"Wrote {script.path} ({lines} lines) with {model_id}, and ran it. Answer from its "
+        f"output.\n{ran.text}"
     )
+    if ran.cursor is not None:  # code.write takes no cursor: page's own line would mislead
+        text = text.replace(f'call again with cursor="{ran.cursor}"', "the rest below")
+        text += f'\nFor the rest of the output: code_run with name="{stem}", cursor="{ran.cursor}".'
+    return ToolResult(text, refs=ran.refs, failed=ran.failed)
 
 
 def _input_path(session, item: Input) -> str:  # noqa: ANN001
@@ -754,19 +773,27 @@ def _runs_the_script(result: ToolResult, tool: str, arguments: str) -> bool:
     so a second "penalty" is saved as "penalty (2)"."""
     if tool != CODE_RUN.name:
         return False
-    saved = {script_stem(ref["name"]).casefold() for ref in result.refs}
-    return script_stem(json.loads(arguments)["name"]).casefold() in saved
+    asked = json.loads(arguments)["name"]
+    if script_stem(asked).casefold() in {
+        script_stem(ref["name"]).casefold() for ref in result.refs
+    }:
+        return True
+    cleaned = clean_script_name(asked)  # nothing left of it ("Звіт"): matches no other script
+    return cleaned != FALLBACK_NAME and cleaned in {
+        clean_script_name(r["name"]) for r in result.refs
+    }
 
 
 CODE_WRITE = AgentTool(
     name="code.write",
     description=(
-        "Have the coding model write a Python script for an exact result (arithmetic, dates, "
-        "sums, percentages, tables). Give a brief with every number it needs. The script is "
-        "saved to scripts/ and test-run; then call code.run to get the result."
+        "Compute an exact result (arithmetic, dates, sums, percentages, counts, tables): a "
+        "Python script is written from your brief, saved to scripts/, run in the sandbox, and "
+        "its output comes back, or why it couldn't be computed. Give the brief every number, "
+        "date and file it needs."
     ),
     params=WriteParams,
     run=_code_write,
-    max_tokens=600,
+    max_tokens=WRITE_RESULT_TOKENS + 200,  # the output, and the line before it
     retries=_runs_the_script,
 )
