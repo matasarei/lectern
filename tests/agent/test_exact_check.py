@@ -141,9 +141,10 @@ def _shown(seen: list[dict]) -> str:
 
 
 def _texts(seen: list[dict]) -> str:
-    """The words in the events (what is said and what a tool answered), not their ids: a call id
-    is random (`call_<hex>`, or a time), so a short number can turn up in one by chance."""
-    return "\n".join(str(e["text"]) for e in seen if "text" in e)
+    """The words in the events (what is said, what a tool answered, what it was asked), not
+    their ids: a call id is random (`call_<hex>`, or a time), so a short number can turn up in
+    one by chance."""
+    return "\n".join(str(e[key]) for e in seen for key in ("text", "arguments") if key in e)
 
 
 SUM = "What is the sum of 1284.50, 377.25, 99.99 and 2410.30?"
