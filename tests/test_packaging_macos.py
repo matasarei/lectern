@@ -175,8 +175,10 @@ needs_a_desktop = pytest.mark.skipif(
 )
 
 # What `lectern serve` does that the app depends on: prints the access link, keeps running,
-# and ends on SIGINT. It leaves a file behind to say that's how it was stopped.
+# and ends on SIGINT. It leaves a file behind to say that's how it was stopped. Like Python,
+# it isn't ended by a closed output: the app that read it may be gone (taken over).
 STAND_IN = """#!/bin/sh
+trap '' PIPE
 echo "Lectern is running at http://127.0.0.1:1/#token=SECRET"
 echo "an ordinary line"
 trap 'echo interrupted > "$0.stopped"; exit 0' INT
@@ -399,6 +401,9 @@ def test_the_app_takes_over_a_lectern_left_running_and_says_its_log_is_paused(
             _until(
                 lambda: "app/venv/bin/lectern" in _ps(lectern, "args="), "the start script ended"
             )
+            # Its first output went to the app that is gone, and it is still Lectern.
+            time.sleep(0.5)
+            assert _alive(lectern), "Lectern ended at its first output"
         app.send_signal(signal.SIGTERM)
         assert app.wait(timeout=20) == 0
     if caught == "running":  # (caught earlier, the stand-in may not have set its trap yet)
