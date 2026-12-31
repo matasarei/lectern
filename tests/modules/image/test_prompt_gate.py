@@ -13,7 +13,7 @@ from lectern.modules.image import prompt_gate
 from lectern.modules.image.generate import Reference
 from lectern.modules.image.prompt_gate import Shown, clean, rewrite
 
-from ...agent.fake_model import FakeHandle, make_runtime
+from ...agent.fake_model import FakeHandle, counted, make_runtime, spy_on_holds
 
 GUIDE = "Subject first, 30 to 80 words."
 
@@ -28,8 +28,10 @@ def _picture(width: int = 1600, height: int = 1200) -> Reference:
     return Reference(out.getvalue(), width, height)
 
 
-def _gate(handle: FakeHandle, draft: str = "a cat on a roof", **kwargs):  # noqa: ANN003, ANN202
+def _gate(handle: FakeHandle, draft: str = "a cat on a roof", held=None, **kwargs):  # noqa: ANN001, ANN003, ANN202
     runtime = make_runtime(handle, per_role=True)
+    if held is not None:
+        spy_on_holds(runtime, held)
     gated = asyncio.run(rewrite(runtime, draft, guide=GUIDE, **kwargs))
     roles = [r["role"] for r in runtime.state()["residents"]]
     return gated, roles
@@ -129,6 +131,40 @@ def test_a_rewrite_that_takes_too_long_keeps_the_draft(monkeypatch):
     gated, _ = _gate(handle, "a lighthouse")
     assert gated.prompt == "a lighthouse"
     assert "took over" in gated.kept_because
+
+
+def test_the_rewrite_holds_its_prompt_and_answer_of_the_models_context():
+    """The chat's own model may be answering chats at the same time: they share its context."""
+    held: list[int] = []
+    handle = FakeHandle([reply("A grey tabby cat on a red tile roof.")])
+
+    _gate(handle, held=held)
+
+    assert held == [counted(handle.requests[0]["messages"]) + prompt_gate.MAX_TOKENS]
+
+
+def test_each_picture_it_sees_holds_its_tokens_too():
+    held: list[int] = []
+    handle = FakeHandle([reply("The cat from image 1, painted like image 2.")])
+    shown = [Shown("photos/cat.jpg", _picture()), Shown("art/style.png", _picture(300, 300))]
+
+    _gate(handle, "my cat as this painting", held=held, references=shown)
+
+    text = counted(handle.requests[0]["messages"])
+    assert prompt_gate.PICTURE_TOKENS == 24 * 24 + 2  # a 768-pixel side in 32-pixel squares
+    assert held == [text + 2 * prompt_gate.PICTURE_TOKENS + prompt_gate.MAX_TOKENS]
+
+
+def test_a_request_too_long_for_the_models_context_keeps_the_draft_and_says_why():
+    held: list[int] = []
+    handle = FakeHandle([])
+
+    gated, _ = _gate(handle, "a lighthouse", held=held, asked="слово " * 6000)
+
+    assert gated.prompt == "a lighthouse"
+    assert gated.kept_because.startswith("the request was too long for the model (it is about ")
+    assert gated.kept_because.endswith(" tokens, and the model's context holds 8,192)")
+    assert handle.requests == [] and held == []
 
 
 def test_no_runtime_keeps_the_draft():

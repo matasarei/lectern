@@ -29,7 +29,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/api/runtime.py` | 88 | Runtime state, event stream/WS, unload, runtime settings | `get_runtime`, `runtime_events`, `unload`, `get_settings`, `put_settings` |
 | `src/lectern/api/firstrun.py` | 164 | First-run wizard state and llama-server download | `get_first_run`, `advance_first_run`, `download_engine` |
 | `src/lectern/api/export.py` | 90 | Document and file export endpoints | `exporters`, `export` |
-| `src/lectern/api/chat.py` | 136 | Direct single-turn `/api/chat` streaming endpoint (used by `lectern chat`) | `chat`, `ChatRequest` |
+| `src/lectern/api/chat.py` | 149 | Direct single-turn `/api/chat` streaming endpoint (used by `lectern chat`) | `chat`, `ChatRequest` |
 | `src/lectern/api/system.py` | 56 | Hardware/tier report and sandbox engine probe | `system_report`, `get_system`, `check_sandbox` |
 | `src/lectern/api/view.py` | 184 | One-time ticketed `/view/{ticket}` sandboxed HTML viewer | `ViewTickets`, `view`, `view_page`, `view_nothing` |
 | `src/lectern/api/sse.py` | 120 | Server-Sent Events stream helpers with periodic login re-check | `hub_stream`, `event_response`, `follow`, `pump` |
@@ -47,7 +47,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/agent/core_tools.py` | 665 | Core chat tools (`project.*`, `document.*`, `artifact.*`, `session.*`, `tab.*`, `chat.*`) | `core_registry`, `asked_for_file`, `asked_to_delete`, `said_by_person` |
 | `src/lectern/agent/export_tools.py` | 234 | `export.formats` and `export.run` tools | `export_tools`, `write_export` |
 | `src/lectern/agent/followups.py` | 315 | Queued post-OCR tool calls (`task.after`) | `FollowUp`, `add`, `mark_held`, `pending`, `task_after_tool` |
-| `src/lectern/agent/context.py` | 294 | Context window assembly (pins, files, summary, turns) and token budgeting | `build`, `split_turns`, `answer_reserve`, `ContextTooSmall`, `runner_tokenizer` |
+| `src/lectern/agent/context.py` | 341 | Context window assembly (pins, files, summary, turns), token budgeting, and one request's share of a model's context | `build`, `split_turns`, `answer_reserve`, `ContextTooSmall`, `runner_tokenizer`, `hold_request`, `TooLong` |
 | `src/lectern/agent/compaction.py` | 123 | Summarises older turns when context exceeds 75% | `fold_point`, `write_summary`, `summary_request` |
 | `src/lectern/agent/prompts.py` | 156 | System prompt builder for chat turns; the model-facing checks; a child's account's rules | `system_prompt`, `CALC_ARGUMENTS`, `CALC_OR_NOTHING`, `CHILD_RULES`, `child_rules` |
 | `src/lectern/agent/numbers.py` | 200 | Extracts numbers from text/tool arguments; tells a number worked out in a reply from one given, for the exact-calculation guard | `numbers_in`, `written_numbers`, `worked_out`, `asks_to_work_out` |
@@ -60,8 +60,8 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/documents/standard.py` | 51 | The fonts and paper sizes that reading a page and writing it go by | `FACES`, `FONT_NAMES`, `SHEETS`, `sheet_of_size`, `sheet_of_shape` |
 | `src/lectern/documents/from_text.py` | 123 | Converts Markdown, plain text, PDF text layer, or DOCX into a `Document` | `parse_markdown`, `parse_text`, `parse_pages` |
 | `src/lectern/modules/__init__.py` | 146 | Entry-point loader (`lectern.modules`) and per-turn tool registry assembly | `Module`, `ToolEnv`, `load_modules`, `tool_registry`, `EnvProbe` |
-| `src/lectern/modules/ocr/jobs.py` | 709 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
-| `src/lectern/modules/ocr/clean.py` | 835 | LLM page cleanup, JSON schema validation, hallucination/drop guards | `clean_page`, `page_message`, `keep_this_page`, `restore_missing_lines`, `upright_tables` |
+| `src/lectern/modules/ocr/jobs.py` | 720 | Background OCR worker queue (rasterise → recognise → clean → assemble) | `OcrJobs`, `page_dict` |
+| `src/lectern/modules/ocr/clean.py` | 853 | LLM page cleanup, JSON schema validation, hallucination/drop guards | `clean_page`, `page_message`, `keep_this_page`, `restore_missing_lines`, `upright_tables` |
 | `src/lectern/modules/ocr/assemble.py` | 480 | Multi-page assembly (drops running headers/footers, merges split blocks/tables) | `assemble`, `PageInput` |
 | `src/lectern/modules/ocr/store.py` | 556 | OCR session DB/disk persistence and `document.json`/`document.md` publishing | `create_session`, `save_reading`, `save_cleaned`, `publish_document` |
 | `src/lectern/modules/ocr/api.py` | 457 | `/api/projects/{id}/ocr/*` routes | `new_ocr`, `get_ocr`, `answer_doubt`, `answer_others`, `rerun_page`, `clean_page_again` |
@@ -86,7 +86,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/pdf_edit/tools.py` | 186 | `pdf.edit` and `pdf.fill` chat tools | `pdf_tools`, `EditParams`, `FillParams` |
 | `src/lectern/modules/image/generate.py` | 469 | Runs `sd-cli` per image (reference pictures with `-r`), tracks step progress, strips PNG metadata | `generate`, `Reference`, `size_settings`, `memory_flags`, `need_bytes` |
 | `src/lectern/modules/image/references.py` | 117 | Finds reference pictures among the person's files, checks them by content, rewrites them as scaled PNGs | `find`, `load`, `Found` |
-| `src/lectern/modules/image/prompt_gate.py` | 237 | Rewrites the chat's prompt by the image model's guide before the card (vision model with references) | `rewrite`, `clean`, `Shown`, `Gated` |
+| `src/lectern/modules/image/prompt_gate.py` | 248 | Rewrites the chat's prompt by the image model's guide before the card (vision model with references) | `rewrite`, `clean`, `Shown`, `Gated` |
 | `src/lectern/modules/image/tools.py` | 437 | `image.generate` chat tool: `prepare` (references, the gate), card with prompt, pictures and shape | `GenerateParams`, `Prepared`, `shape_size`, `wait_text` |
 | `src/lectern/modules/web/fetch.py` | 205 | SSRF-guarded public HTTP/HTTPS fetcher with DNS-pinned IP connection | `fetch`, `check_url`, `is_public`, `FetchRefused` |
 | `src/lectern/modules/web/sources.py` | 190 | DuckDuckGo and Yahoo search engines with 30s rate-limit cooldown | `DuckDuckGo`, `Yahoo`, `ScrapedEngine` |

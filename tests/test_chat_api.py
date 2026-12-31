@@ -15,6 +15,8 @@ from lectern.runners.base import MeasuredMemory, RunnerError
 from lectern.runtime.planner import ModelShape
 from lectern.runtime.supervisor import ModelChoice, ModelRuntime, NotAvailable
 
+from .agent.fake_model import counted, spy_on_holds
+
 BASE = "http://127.0.0.1:8765"
 GIB = 1024**3
 SHAPE = ModelShape(layers=8, kv_layers=8, kv_heads=1, key_length=64, value_length=64)
@@ -43,7 +45,10 @@ class FakeHandle:
 
     def client(self) -> httpx2.AsyncClient:
         def handler(request):
-            self.requests.append(json.loads(request.content))
+            body = json.loads(request.content)
+            if request.url.path == "/tokenize":  # as tests/agent/fake_model.py counts
+                return httpx2.Response(200, json={"tokens": [0] * (len(body["content"]) // 4 + 1)})
+            self.requests.append(body)
             return httpx2.Response(self.status, content=self.body)
 
         return httpx2.AsyncClient(base_url=self.base_url, transport=httpx2.MockTransport(handler))
@@ -66,7 +71,7 @@ class FakeRunner:
         return self.handle
 
 
-def _app(paths, handle=None, *, available=True):
+def _app(paths, handle=None, *, available=True, held=None):
     handle = handle or FakeHandle()
 
     def resolve(role):
@@ -81,6 +86,8 @@ def _app(paths, handle=None, *, available=True):
         resolve=resolve,
         runner_for=lambda c: FakeRunner(handle),
     )
+    if held is not None:
+        spy_on_holds(runtime, held)
     app = create_app(paths, runtime=runtime)
     headers = {"X-Lectern-Token": app.state.token, "Origin": BASE}
     return TestClient(app, base_url=BASE), headers, handle
@@ -134,6 +141,69 @@ def test_runner_error_is_passed_on(paths):
     )
 
     assert events[-1]["type"] == "error" and "out of memory" in events[-1]["detail"]
+
+
+def test_an_error_after_the_reply_began_is_said_not_dropped(paths):
+    """llama-server answers 200 and then sends an error chunk when a request fails on the way
+    (a slot out of the shared context): said as the project chat says it, with no "done"."""
+    failed = _sse(
+        {"choices": [{"delta": {"content": "Hel"}}]},
+        {"error": {"code": 500, "message": "Context size has been exceeded.", "type": "server"}},
+    )
+    client, headers, _ = _app(paths, FakeHandle(body=failed))
+
+    events = _events(
+        client.post(
+            "/api/chat", json={"messages": [{"role": "user", "content": "x"}]}, headers=headers
+        )
+    )
+
+    assert [e["type"] for e in events] == ["model", "delta", "error"]
+    assert events[-1]["detail"] == "Model error: Context size has been exceeded."
+
+
+def test_the_request_holds_its_prompt_and_answer_of_the_models_context(paths):
+    """As each project chat call does: the chats on one model share its context."""
+    held: list[int] = []
+    client, headers, handle = _app(paths, held=held)
+    messages = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}]
+
+    events = _events(
+        client.post("/api/chat", json={"messages": messages, "max_tokens": 300}, headers=headers)
+    )
+
+    assert events[-1]["type"] == "done"
+    assert held == [counted(messages) + 300]
+
+
+def test_a_prompt_too_long_for_the_context_is_refused_with_why_and_not_sent(paths):
+    held: list[int] = []
+    client, headers, handle = _app(paths, held=held)
+    long = "слово " * 6000  # 36,000 characters: about 9,000 tokens, over the 8,192 planned
+
+    events = _events(
+        client.post(
+            "/api/chat", json={"messages": [{"role": "user", "content": long}]}, headers=headers
+        )
+    )
+
+    assert [e["type"] for e in events] == ["model", "error"]
+    assert events[-1]["detail"] == (
+        "The messages are too long for the model: it is about 9,005 tokens, and the model's "
+        "context holds 8,192."
+    )
+    assert handle.requests == [] and held == []
+
+
+def test_an_answer_longer_than_the_context_leaves_holds_only_what_it_leaves(paths):
+    """llama-server stops a reply where the context ends: the room held is up to there."""
+    held: list[int] = []
+    client, headers, _ = _app(paths, held=held)
+    text = "x" * 4000  # 1,001 tokens, and 4 for the template's markers
+    body = {"messages": [{"role": "user", "content": text}], "max_tokens": 8192}
+
+    assert _events(client.post("/api/chat", json=body, headers=headers))[-1]["type"] == "done"
+    assert held == [8192]
 
 
 @pytest.mark.parametrize(

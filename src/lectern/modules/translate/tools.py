@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from lectern.agent import model_download
+from lectern.agent.context import TooLong, hold_request
 from lectern.agent.core_tools import _artifact_by_name, _file_ref
 from lectern.agent.tools import AgentTool, ToolContext, ToolError, ToolResult
 from lectern.catalog.catalog import CatalogEntry
@@ -183,7 +184,16 @@ async def translate_parts(
             if len(parts) > 1:
                 event.update(done=number - 1, total=len(parts))
             ctx.emit(event)
-            done.append(await _ask(lease.client, _messages(entry, source, target, part)))
+            messages = _messages(entry, source, target, part)
+            try:
+                # The chat's own model may be answering chats meanwhile: they share its context.
+                async with hold_request(ctx.runtime, lease, messages, MAX_TOKENS):
+                    done.append(await _ask(lease.client, messages))
+            except TooLong as exc:
+                raise ToolError(
+                    f"Part {number} of the text is too long for {lease.model_id} to translate: "
+                    f"{exc}."
+                ) from None
     return "\n\n".join(done)
 
 

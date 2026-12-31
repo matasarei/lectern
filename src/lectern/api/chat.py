@@ -20,6 +20,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from lectern.agent.context import TooLong, hold_request
+from lectern.agent.loop import _stream_error
 from lectern.agent.prompts import child_rules
 from lectern.api.projects import CurrentUser
 from lectern.api.sse import encode
@@ -78,9 +80,11 @@ async def chat(req: ChatRequest, request: Request, user: CurrentUser) -> Streami
         try:
             async with runtime.lease("main", Priority.CHAT) as lease:
                 yield encode({"type": "model", "model_id": lease.model_id, "ctx": lease.plan.ctx})
-                async with lease.client.stream(
-                    "POST", "/v1/chat/completions", json=_body(req, user)
-                ) as response:
+                body = _body(req, user)
+                async with (
+                    hold_request(runtime, lease, body["messages"], req.max_tokens),
+                    lease.client.stream("POST", "/v1/chat/completions", json=body) as response,
+                ):
                     if response.status_code != 200:
                         detail = (await response.aread()).decode(errors="replace")[:500]
                         yield encode({"type": "error", "detail": f"Model error: {detail}"})
@@ -98,6 +102,10 @@ async def chat(req: ChatRequest, request: Request, user: CurrentUser) -> Streami
                                 }
                             )
                             return
+                        if chunk.get("error"):  # failed after the 200, as the project chat says
+                            detail = _stream_error(chunk["error"])
+                            yield encode({"type": "error", "detail": f"Model error: {detail}"})
+                            return
                         timings = chunk.get("timings") or {}
                         if timings.get("predicted_per_second"):
                             server_tps = float(timings["predicted_per_second"])
@@ -112,6 +120,11 @@ async def chat(req: ChatRequest, request: Request, user: CurrentUser) -> Streami
                                 yield encode({"type": "delta", "text": text})
         except NotAvailable as exc:
             yield encode({"type": "error", "detail": str(exc)})
+            return
+        except TooLong as exc:
+            yield encode(
+                {"type": "error", "detail": f"The messages are too long for the model: {exc}."}
+            )
             return
         except (RunnerError, DownloadError) as exc:
             # The model couldn't start, or its llama.cpp build couldn't be installed.

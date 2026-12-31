@@ -22,7 +22,7 @@ from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from lectern.agent import model_download
-from lectern.agent.context import Counter, runner_tokenizer
+from lectern.agent.context import Counter, TooLong, hold_request, runner_tokenizer
 from lectern.agent.tools import AgentTool, ToolContext, ToolError, ToolResult, page
 from lectern.modules.sandbox.container import IMAGE, RunResult, Sandbox, SandboxError
 from lectern.projects import files
@@ -544,18 +544,23 @@ async def _ask_coder(
     call does: on the chat's own server other chats' calls, and their scripts, draw on the
     same context, and when the requests running outgrow it every one of them fails. Thinking
     off: a Qwen3.5 thinks first by default, and spends the reply's tokens on it."""
-    prompt = sum([await counter.message(m) for m in messages])
-    async with runtime.hold_context(lease, prompt + CODER_MAX_TOKENS):
-        response = await lease.client.post(
-            "/v1/chat/completions",
-            json={
-                "messages": messages,
-                "max_tokens": CODER_MAX_TOKENS,
-                "temperature": CODER_TEMPERATURE,
-                "stream": False,
-                "chat_template_kwargs": {"enable_thinking": False},
-            },
-        )
+    try:
+        async with hold_request(runtime, lease, messages, CODER_MAX_TOKENS, counter=counter):
+            response = await lease.client.post(
+                "/v1/chat/completions",
+                json={
+                    "messages": messages,
+                    "max_tokens": CODER_MAX_TOKENS,
+                    "temperature": CODER_TEMPERATURE,
+                    "stream": False,
+                    "chat_template_kwargs": {"enable_thinking": False},
+                },
+            )
+    except TooLong as exc:
+        raise ToolError(
+            f"Writing the script failed: the request is too long for {lease.model_id} ({exc}). "
+            "Shorten the brief, or show the formula and say the result is not computed."
+        ) from None
     if response.status_code != 200:
         raise ToolError(f"Writing the script failed: {response.text[:300]}")
     return response.json()["choices"][0]["message"].get("content") or ""

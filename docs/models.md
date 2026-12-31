@@ -483,16 +483,21 @@ The requests on one model also share its context. llama-server answers up to fou
 and they draw on one KV cache of the planned context: when the requests running outgrow it,
 llama-server fails every one of them ("Context size has been exceeded"; on b11236 with 16k,
 three chats of about 5,400 tokens each did, #222). A finished request takes no room, since
-llama-server clears its idle slots when a new request starts. So each of a chat's model calls
-holds its prompt and the most it may answer (`hold_context` in `runtime/supervisor.py`, from
-`agent/loop.py`) while it runs. A call that doesn't fit beside the ones running waits, in
-arrival order, and the chat says "Waiting for its turn" (a `queue` event); one alone always
-goes. A call stopped while it waits gives up its place, and one that ends, fails or is stopped
-frees its room. Only the chat's own calls and
-`code.write`'s requests (`_ask_coder` in `modules/sandbox/tools.py`, on the chat's server where
-the chat's model writes the scripts) hold room so far: the plain `/api/chat` stream, OCR
-cleanup, translation and the image prompt check don't, and one of them beside large chats on
-the same model can still overflow. The runtime's state shows each
+llama-server clears its idle slots when a new request starts. So each request on a model
+holds its prompt and the most it may answer (`hold_context` in `runtime/supervisor.py`) while
+it runs: the chat's own calls (`agent/loop.py`), and through `hold_request`
+(`agent/context.py`) the plain `/api/chat` stream, OCR cleanup, translation, the image prompt
+check and `code.write`'s requests. `hold_request` counts the prompt with the model's own
+tokenizer, a reference picture the prompt check shows the vision model as 578 tokens (the
+most a 768-pixel picture takes in Qwen3-VL's 32-pixel squares), and holds no more answer
+than the context leaves, since llama-server stops a reply there. A prompt that fills the whole
+context is never sent, and nothing of it is cut to fit: the plain stream ends with an error
+event that says so, a page's cleanup fails with why and keeps its reading, translation and
+`code.write` fail with why, and the prompt check keeps the chat's draft and says why. A call
+that doesn't fit beside the ones running waits, in arrival order, and the chat says "Waiting
+for its turn" (a `queue` event); one alone always goes. A call stopped while it waits gives
+up its place, and one that ends, fails or is stopped frees its room. The OCR models' readings
+don't hold room yet. The runtime's state shows each
 model's `context`: the tokens held and the calls waiting. Checked on b11236 with Qwen3.5 4B on an M4 Max
 (`tests/agent/test_shared_context_real.py`): four chats at once on 16k, calls of 4,500 tokens,
 two waited and all four replied, where without the wait all four ended with that error; two

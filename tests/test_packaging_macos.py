@@ -939,9 +939,19 @@ def test_uninstall_stops_a_lectern_left_running_without_the_app_and_nothing_else
     home = _home(tmp_path)
     marker, ready = tmp_path / "stopped", tmp_path / "ready"
     lectern = home / "app/venv/bin/lectern"
+    # In Python, setting its own handler as the real one does (uvicorn): a shell's trap can't
+    # take SIGINT when the tests were started with it ignored (`pytest &` from a script), and
+    # the uninstall then waited, sent SIGTERM and the test failed.
     lectern.write_text(
-        f"#!/bin/sh\ntrap 'echo interrupted > \"{marker}\"; exit 0' INT\n"
-        f': > "{ready}"\nwhile :; do sleep 0.1; done\n'
+        f"#!{sys.executable}\n"
+        "import pathlib, signal, sys, time\n"
+        "def stop(*_):\n"
+        f"    pathlib.Path({str(marker)!r}).write_text('interrupted')\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGINT, stop)\n"
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        "while True:\n"
+        "    time.sleep(0.1)\n"
     )
     lectern.chmod(0o755)
     left = subprocess.Popen([str(lectern), "serve"])  # noqa: S603
