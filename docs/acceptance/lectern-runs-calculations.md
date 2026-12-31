@@ -15,11 +15,13 @@ shorter path from writing to running but taking the choice away from the model:
 
 How it works: [`../agent.md`](../agent.md#exact-answers).
 
-**Results**, by the rule set before the runs (`RULE.md` in the job's results folder), from
-9a59ce0 and earlier; the code changed after them without a model run (see [After the last
-runs](#after-the-last-runs)). Each row names the commit it ran on:
-ordinary and the new nouns set on 9a59ce0 (2026-12-30, 19:37 to 19:39); calc and counts on
-2424717, tools, implicit and final-new on c550b02, not rerun since.
+**Results**, by the rule set before the runs (`RULE.md` in the job's results folder). The
+table's rows ran on 9a59ce0 and earlier, as each row says; the code changed after them
+without a model run (see [After the last runs](#after-the-last-runs)), and calc and tools
+were then run once more on the final code, ca3f698 (see [The runs on the final
+code](#the-runs-on-the-final-code-ca3f698)). Each row names the commit it ran on: ordinary and
+the new nouns set on 9a59ce0 (2026-12-30, 19:37 to 19:39); calc and counts on 2424717, tools,
+implicit and final-new on c550b02.
 
 | | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
 |---|---|---|---|
@@ -104,6 +106,29 @@ Each set once per model on 2026-12-30 from 18:46 to 18:59.
   `uk-iso` 1.7 → 3.5 s, `uk-translate` 0.8 → 2.1 s, `pet-names` 1.0 → 1.2 s), median −0.1 s.
   The 9B's `worldcup` now has a number in its question, 2018, so it can cost the short
   arguments call; no script ran for any of the ten.
+
+## The runs on the final code (ca3f698)
+
+2026-12-31, the last commit of the pull request before its squash merge (4a73f20), by the same
+rule. Each of calc and tools once per model, the 4B first; nothing was started twice and
+nothing tuned.
+
+| | Goal | Qwen3.5-4B (minimum, 8k) | Qwen3.5-9B (comfortable, 32k) |
+|---|---|---|---|
+| calc (30), ca3f698 | 4B >= 29, 9B >= 27 | **30** | **30** |
+| tools (34), ca3f698 | 4B >= 29, 9B >= 30 | **30** (c550b02: 31) | **34** (c550b02: 33) |
+
+Both goals are met. Lectern started the calculation in 8 of calc's 30 on the 4B and 6 on the
+9B. The 4B's four tools failures, each shown no guessed number:
+
+- `search-penalty` and `area`: a search loop. The model searched again and again, and Lectern
+  stopped after 8 model calls without an answer. The same two failed on c550b02.
+- `calc-penalty`: the model's own script took `relativedelta(...).days` (20, the days part
+  after a month) for the days from 10 April to 30 May (it is 50, so 62.50 and not the "25.00"
+  shown), and invented the year 2024. Wrong script, computed, not guessed.
+- `general-language`: answered with no tool, but never named Cyril, which the check wants.
+
+`due-day`, which failed on c550b02, passes now. The 9B passed all 34.
 
 ## Earlier runs
 
@@ -316,8 +341,8 @@ from running an unrelated `script.py`.
 
 ## After the last runs
 
-A review of 6970dc0 found five things the runs didn't cover, fixed with no model run (the rule
-itself is unchanged):
+A review of 6970dc0 found five things the runs didn't cover, fixed with no model run of their
+own (the rule itself is unchanged; calc and tools were run on the final code after them, above):
 
 - Today's day, month and year were given numbers, so on the 5th, or in May, a guessed "5
   words" went out unchecked. Today's date now counts as given only where the reply writes it
