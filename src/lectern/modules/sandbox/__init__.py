@@ -1,5 +1,6 @@
-"""The Sandbox module: scripts written by the coding model, run in a locked-down container
-(Podman or Docker). Its tools are offered only while a container engine is running."""
+"""The Sandbox module: scripts written by the chat's model (or a coding model an admin chose),
+run in a locked-down container (Podman or Docker). Its tools are offered only while a container
+engine is running."""
 
 from __future__ import annotations
 

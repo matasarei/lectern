@@ -1,5 +1,5 @@
 # The 20 calculation prompts (M1, docs/acceptance/m1b.md), and ten added since: every one must be answered
-# through code.run, and the answer must contain the expected numbers (or words). Expected
+# through code.write or code.run, and the answer must contain the expected numbers (or words). Expected
 # values were computed with Python when this file was written, not by hand; see the comment
 # on each.
 #

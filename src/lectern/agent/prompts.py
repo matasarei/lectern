@@ -44,10 +44,10 @@ Answer in the language the person writes in. Be brief."""
 
 EXACT_WITH_SANDBOX = """- Exact results — arithmetic beyond a single step, sums, dates and \
 durations, percentages, statistics, counting, unit conversions — must come from a script, \
-even with no file. Copy the person's numbers and dates into a brief as given and call \
-code_write, then run the script with code_run and answer from its output. Never write code \
-yourself, and never state such a number from memory. If a tool says the result is not \
-computed, show the formula and say so."""
+even with no file. Call code_write with a brief that copies the person's numbers, dates and \
+files as given: it writes the script, runs it and returns the output to answer from. \
+Never write code yourself, and never state such a number from memory. If a tool says \
+the result is not computed, show the formula and say so."""
 
 EXACT_WITHOUT_SANDBOX = """- Exact results — arithmetic beyond a single step, sums, dates and \
 durations, percentages, statistics, counting, unit conversions — can't be computed here \
@@ -64,14 +64,29 @@ up, not even by a script. Answer from what you know, say it may be out of date, 
 admin can switch on Web search in Models & memory.
 """
 
-# Asked once, by the loop rather than the prompt, when a reply to a message with a number in
-# it came without any tool (lectern.agent.loop): a 4B answers sums from memory however the
-# rule above is worded (docs/acceptance/m1b.md). Never stored, and its NO_CALC never shown.
-EXACT_CHECK = """Lectern check: no script computed the answer above. If it states an exact \
-result — arithmetic, a sum or average, a date or weekday, a duration, a percentage, a count, \
-a unit conversion — don't give it: call code_write, then code_run, and answer from the output. \
-If it states none (a fact, a name, a year in history, an answer from a file), reply with only: \
-NO_CALC"""
+# When a reply given without any tool states a number that looks worked out (lectern.agent.loop),
+# Lectern starts code_write itself: the model writes only its arguments, held to their JSON
+# schema, from this request. A prompt never guarantees a tool call: with the rule above and a
+# check that asked once, the 9B still answered 16 of 90 calc prompts with no tool at all
+# (docs/acceptance/lectern-runs-calculations.md). Never stored.
+CALC_ARGUMENTS = """Lectern computes exact results with a script. Write the arguments for \
+code_write for what I just asked: "name", a short file name; "brief", what the script must \
+compute (what, not how), with my numbers, dates, words and file names copied exactly as I \
+wrote them; "inputs", the project files it reads, if any. Work nothing out yourself. Answer \
+with the JSON only."""
+
+# CALC_ARGUMENTS when the question doesn't ask for a number from what it gives (an asking
+# word or arithmetic, and a number or a given text to work from: numbers.asks_to_work_out):
+# the 9B's arguments for "What is ISO 9001?" said there was nothing to compute, and a script
+# was written all the same. Here the model may say so instead, and the reply it wrote stands
+# (lectern.agent.loop). A question that asks for a number gets no such way out.
+CALC_OR_NOTHING = """Lectern computes exact results with a script. Does what I just asked need \
+a number worked out from numbers, dates or files (a sum, a total, a difference, a date, a \
+count)? If it does, set "calculate" to true and write the arguments for code_write: "name", a \
+short file name; "brief", what the script must compute (what, not how), with my numbers, \
+dates, words and file names copied exactly as I wrote them; "inputs", the project files it \
+reads, if any. If it only asks for facts, advice, a text or a translation, set "calculate" to \
+false. Answer with the JSON only."""
 
 
 # Asked once by the loop, never stored, before running a call that would write into the
@@ -87,7 +102,7 @@ NO_CALC"""
 CALL_CHECK = """Lectern check: your {tool} call would send {arguments}. {numbers} is in no \
 message or tool result: you worked it out yourself. Sums, differences and totals must come \
 from a script. Call code_write now with a brief that has the numbers to add up, then \
-code_run, then {tool} again with everything above, the number from the output. Only if \
+{tool} again with everything above, the number from the script's output. Only if \
 {numbers} was copied from the person or a file, reply with only: NO_CALC"""
 
 # Once the call check has dropped a call to compute its number, that call is held: every model
@@ -96,15 +111,15 @@ code_run, then {tool} again with everything above, the number from the output. O
 # the pdf set's birth-certificate case (docs/acceptance/pdf-edit.md). The note quotes the call
 # with its worked-out number blanked: quoted as it was, the model wrote that wrong total in,
 # not the script's (agent-check runs 11-12).
-HELD_BLANK = "<number from code_run>"
-HELD_NOTE = """Lectern note: a {tool} call is waiting for a number from code_run's output. \
+HELD_BLANK = "<number from the script's output>"
+HELD_NOTE = """Lectern note: a {tool} call is waiting for a number from the script's output. \
 Once you have it, call {tool} again with all of this, that number in place of {blank}: \
 {arguments}"""
 
 # Asked once, never stored, when the turn would end while a call is still held: once, the 4B
 # computed the total and then said "I have updated the text" without making the call.
 HELD_GUARD = """Lectern check: you haven't made the {tool} call yet: {arguments}. Make it \
-now, with the number from code_run's output in place of {blank}, or say why not."""
+now, with the number from the script's output in place of {blank}, or say why not."""
 
 
 # For a child's account (`lectern user child`), last in the system message of every model

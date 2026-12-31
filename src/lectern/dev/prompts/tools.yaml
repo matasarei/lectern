@@ -119,11 +119,11 @@ prompts:
     prompt: >-
       April's rent of 250.00 was paid on 30 May. The penalty is 0.5% of the amount per day,
       counted from the due date, the 10th of April, to the payment date. How much is it?
-    tools: [code.run]
+    tools: ["code.write|code.run"]
     numbers: [62.5]
   - id: calc-days
     prompt: "How many days are there from 12 May 1998 to 31 December 1999?"
-    tools: [code.run]
+    tools: ["code.write|code.run"]
     numbers: [598]
 
   # --- no tool, or no change, is the right answer ---

@@ -96,6 +96,9 @@ The prompt can't hold the rule on a 4B: on `main`'s prompt (#82) `code.run` was 
 - if it does, it computes it with `code_write` and `code_run`, and the held reply is never shown;
 - if not, it says `NO_CALC` and the held reply is the answer.
 
+(Since replaced: Lectern now starts the calculation itself instead of asking, and `code.write`
+returns the output: [`lectern-runs-calculations.md`](lectern-runs-calculations.md).)
+
 The same Mac and models (`LECTERN_TIER=minimum`: Qwen3.5-4B, Qwen2.5-Coder-1.5B), a scratch home with the models linked in, Docker 29.4.3, the branch `fix/m1b-exact-results-check` (`19e0bca`, on `main` `32f91a1`).
 
 | Run | `code.run` used | Passed | Right answer |
