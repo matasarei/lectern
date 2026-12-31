@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import os
 import re
 import shutil
 import time
@@ -145,7 +146,7 @@ _IN_USE: set[Path] = set()  # the job folders of this Lectern's tool calls going
 def job_folder(ctx: ToolContext) -> Iterator[Path]:
     """A fresh folder under the project's .lectern/jobs for one tool call's runs, removed
     after. Folders a Lectern that crashed or was killed left there go first: those no tool
-    call of this Lectern uses and nothing touched for LEFTOVER_AGE."""
+    call of this Lectern uses, in which nothing changed for LEFTOVER_AGE."""
     jobs = ctx.project.root / files.DATA_DIR / "jobs"
     job_dir = jobs / uuid.uuid4().hex[:12]
     _IN_USE.add(job_dir)
@@ -161,8 +162,16 @@ def clear_leftovers(jobs: Path, now: float) -> None:
     with contextlib.suppress(OSError):
         for entry in jobs.iterdir():
             with contextlib.suppress(OSError):
-                if entry not in _IN_USE and now - entry.stat().st_mtime > LEFTOVER_AGE:
+                if entry not in _IN_USE and now - _newest(entry) > LEFTOVER_AGE:
                     shutil.rmtree(entry, ignore_errors=True)
+
+
+def _newest(folder: Path) -> float:
+    """The latest change in the folder or anything in it; links are not followed."""
+    times = [folder.lstat().st_mtime]
+    for root, folders, names in os.walk(folder):  # os.walk doesn't follow links
+        times += [os.lstat(os.path.join(root, name)).st_mtime for name in folders + names]
+    return max(times)
 
 
 def sandbox_of(ctx: ToolContext) -> Sandbox:

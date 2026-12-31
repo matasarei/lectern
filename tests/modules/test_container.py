@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import os
+import pathlib
 import shutil
 import sys
 import threading
@@ -462,6 +463,44 @@ def test_a_check_with_nowhere_to_write_says_so(tmp_path):
     box = sandbox_with(Scripted())
     with pytest.raises(SandboxError, match="couldn't prepare the files for the run"):
         asyncio.run(box.check(tmp_path / "file" / "check"))  # a folder can't be made in a file
+
+
+def test_the_check_reads_one_byte_of_each_file_not_the_whole(tmp_path, monkeypatch):
+    # Its code, run here on folders standing in for /job, /in and /out: a 2.6 GB input must
+    # not be read whole in a container of 1 GB.
+    (tmp_path / "in" / "big.csv").parent.mkdir()
+    (tmp_path / "in" / "big.csv").write_bytes(b"x" * 4096)
+    (tmp_path / "main.py").write_text("print(1)")
+    (tmp_path / "out").mkdir()
+    code = (
+        container.CHECK_CODE.replace("'/job/main.py'", repr(str(tmp_path / "main.py")))
+        .replace("'/in'", repr(str(tmp_path / "in")))
+        .replace("'/out/check.txt'", repr(str(tmp_path / "out" / "check.txt")))
+    )
+    reads: list[tuple[str, tuple]] = []
+    opened = pathlib.Path.open
+
+    def watched(path, mode="r", *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        file = opened(path, mode, *args, **kwargs)
+        if "r" in mode:
+            read = file.read
+            file.read = lambda *size: reads.append((path.name, size)) or read(*size)
+        return file
+
+    monkeypatch.setattr(pathlib.Path, "open", watched)
+    exec(compile(code, "check", "exec"), {})  # noqa: S102 — Lectern's own constant
+
+    assert sorted(reads) == [("big.csv", (1,)), ("main.py", (1,))]
+    assert (tmp_path / "out" / "check.txt").read_text(encoding="utf-8") == container.CHECK_TEXT
+
+
+def test_a_copy_never_makes_a_removed_job_folder_again(tmp_path):
+    source = tmp_path / "data.csv"
+    source.write_text("private")
+    removed = tmp_path / "job"  # cleared while a copy was still to be made
+    with pytest.raises(FileNotFoundError):
+        container._copy(source, removed / "in" / "0")
+    assert not removed.exists()
 
 
 def test_a_build_asks_for_a_new_check(tmp_path):

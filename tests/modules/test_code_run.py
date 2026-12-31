@@ -281,12 +281,44 @@ def test_leftover_job_folders_go_but_none_a_run_uses(tmp_path, monkeypatch):
     assert not crashed.exists()
 
 
+def test_a_folder_written_in_just_now_is_kept_however_old_its_top(tmp_path):
+    jobs = tmp_path / "jobs"
+    other = folder(jobs / "other-lecterns", tools.LEFTOVER_AGE * 10)
+    (other / "try-0" / "out").mkdir(parents=True)
+    (other / "try-0" / "out" / "result.csv").write_text("written just now")
+    for path in (other / "try-0", other / "try-0" / "out", other):  # only the file is new
+        os.utime(path, (NOW - tools.LEFTOVER_AGE * 10,) * 2)
+    os.utime(other / "try-0" / "out" / "result.csv", (NOW, NOW))
+
+    tools.clear_leftovers(jobs, NOW)
+
+    assert other.exists()
+
+
+@pytest.mark.usefixtures("symlinks")
+def test_a_link_inside_counts_by_its_own_time_not_its_targets(tmp_path):
+    jobs = tmp_path / "jobs"
+    crashed = folder(jobs / "crashed", tools.LEFTOVER_AGE * 10)
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("changed just now")
+    os.utime(target, (NOW, NOW))
+    old = (NOW - tools.LEFTOVER_AGE * 10,) * 2
+    (crashed / "link").symlink_to(target)
+    os.utime(crashed / "link", old, follow_symlinks=False)
+    os.utime(crashed, old)
+
+    tools.clear_leftovers(jobs, NOW)
+
+    assert not crashed.exists() and target.exists()
+
+
 def test_a_script_run_clears_what_a_killed_lectern_left(make_ctx):
     ctx = make_ctx(FakeSandbox())
     add(ctx, "a.py", "print(1)", folder="scripts")
     jobs = ctx.project.root / files.DATA_DIR / "jobs"
     left = folder(jobs / "left", 0)
-    os.utime(left, (0, 0))  # long ago, by any clock
+    for path in (left / "in" / "copy.csv", left / "in", left):  # all long ago, by any clock
+        os.utime(path, (0, 0))
 
     run(ctx, name="a", inputs=[])
 

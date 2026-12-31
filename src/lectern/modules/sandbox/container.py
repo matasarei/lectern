@@ -53,13 +53,15 @@ SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
 ENGINE_FAILED = 125  # Podman's and Docker's exit code when the run itself failed
 
 # The check runs this instead of the script, with the same mounts: the script and every input
-# can be read, and /out written.
+# can be opened and read (one byte: an input may be bigger than the container's memory), and
+# /out written.
 CHECK_TEXT = "Lectern sandbox check\n"
 CHECK_CODE = (
     "from pathlib import Path\n"
     "for path in [Path('/job/main.py'), *Path('/in').rglob('*')]:\n"
     "    if path.is_file():\n"
-    "        path.read_bytes()\n"
+    "        with path.open('rb') as file:\n"
+    "            file.read(1)\n"
     f"Path('/out/check.txt').write_text({CHECK_TEXT!r})\n"
 )
 
@@ -306,6 +308,7 @@ def _mounts(
     out_dir.chmod(0o777)
     if _selinux_label(script) is None:
         return script, inputs, out_dir
+    (job_dir / "in").mkdir(exist_ok=True)
     # With SELinux a container may not read the person's files (user_home_t in the home
     # folder): it gets copies, each in a folder of its own, so two inputs whose names differ
     # only in case stay two files on any disk.
@@ -319,7 +322,7 @@ def _mounts(
 
 
 def _copy(source: Path, folder: Path) -> Path:
-    folder.mkdir(parents=True)
+    folder.mkdir()  # never its parents: a job folder removed meanwhile isn't made again, open
     folder.chmod(0o755)
     copy = folder / source.name
     shutil.copyfile(source, copy)
