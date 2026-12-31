@@ -307,7 +307,7 @@ def test_shutting_down_ends_a_model_runner_lectern_left_behind(tmp_path, install
     lectern = folder / "app/venv/bin/lectern"
     # A Lectern that starts a runner and, told to stop, goes without stopping it.
     with_runner = f'{runner_command} &\necho $! > "$0.runner"\ntrap '
-    lectern.write_text(STAND_IN.replace("trap ", with_runner))
+    lectern.write_text(STAND_IN.replace("trap 'echo", with_runner + "'echo"))
     runner_file = lectern.with_name("lectern.runner")
     log = tmp_path / "home/Library/Logs/Lectern/lectern.log"
     with contextlib.ExitStack() as stack:
