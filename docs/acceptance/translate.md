@@ -204,3 +204,29 @@ Not checked in the browser: a restricted model's licence acceptance and changing
 in the page's tests), download progress (the models were on disk), and a member's view
 (in the page's tests and the API's).
 
+
+## Part 3: Lectern starts a plain translation request itself
+
+A prompt alone doesn't make every model call `translate` (Qwen3.6 35B translated by itself).
+For a message that opens with the ask and names a language, Lectern now calls the tool: the
+model writes only its arguments (`asks_to_translate`, [The chat](../agent.md#translating)).
+
+**Pass rule, written before the runs:** the 13 prompts of `--set translate` on the 4B
+(`LECTERN_TIER=minimum`): every plain request calls `translate` with the right target, no
+question about a word or language calls it, and new must score at least what the code before it
+scored. The 9B was not run (it isn't on this computer); bigger models are expected to act alike,
+which isn't proven.
+
+**Result** (MacBook Pro M4 Max, Qwen3.5-4B, llama.cpp b11236, 2027-01-02, scratch home, one run each):
+
+| Code | Passed | Missed |
+|---|---|---|
+| before (origin/main 9fe6501) | 11 of 13 | `uk-to-pl`, `fr-to-en`: answered in text, no call |
+| Lectern starts it | 12 of 13 | `fr-to-en`: "What does this say in English? «…»" doesn't open with the ask, so the model decides as before |
+
+The three word and language questions called nothing, and took no extra call (no arguments
+request: the test is words only). A first run of the new code scored 11 of 13, and showed two
+ways the 4B writes arguments wrongly: the German letter's own words put into `text`, and "Translate
+notes.md into Ukrainian" copied as the text instead of `file`. Both are now refused, and the turn
+goes on with the model as before (`_is_given` in `agent/loop.py`); the run above is after that.
+Decision for the 4B: keep. Raw outputs and settings: `~/Projects/lectern-test-runs/w109-translation/`.

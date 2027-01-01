@@ -75,6 +75,17 @@ compute (what, not how), with my numbers, dates, words and file names copied exa
 wrote them; "inputs", the project files it reads, if any. Work nothing out yourself. Answer \
 with the JSON only."""
 
+# For a message that plainly asks for a translation, Lectern starts `translate` itself
+# (lectern.agent.translation): the model writes only its arguments, held to their schema.
+# Qwen3.6 35B translated by itself instead of calling the tool (docs/acceptance/qwen36-chat.md).
+# Never stored.
+TRANSLATE_ARGUMENTS = """Lectern translates with a tool. Write the arguments for translate for \
+what I just asked. "target": the language I want, the one I named. "source": the language the \
+text or file is written in. Both as ISO 639-1 codes. "text": the text I want translated, copied \
+character for character from my message, in the language it is written in: never translated \
+and never reworded. If I named a project file instead of giving a text, give "file", its name, \
+and no "text". Translate nothing yourself. Answer with the JSON only."""
+
 # CALC_ARGUMENTS when the question doesn't ask for a number from what it gives (an asking
 # word or arithmetic, and a number or a given text to work from: numbers.asks_to_work_out):
 # the 9B's arguments for "What is ISO 9001?" said there was nothing to compute, and a script
