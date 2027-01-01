@@ -11,7 +11,6 @@ import asyncio
 import hashlib
 import json
 import re
-import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -163,7 +162,7 @@ async def run_script(
     except SandboxError as exc:
         raise ToolError(f"{exc} Say the result is not computed.") from None
     finally:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        await asyncio.shield(box.remove_job(job_dir))
     return run, result
 
 
@@ -396,7 +395,7 @@ async def _code_write(ctx: ToolContext, params: WriteParams) -> ToolResult:
             "is not computed."
         ) from None
     finally:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        await asyncio.shield(box.remove_job(job_dir))
 
 
 async def _write_and_test(
@@ -436,7 +435,13 @@ async def _write_and_test(
             attempt_dir = job_dir / f"try-{attempt}"
             attempt_dir.mkdir(parents=True)
             candidate = attempt_dir / "main.py"
-            candidate.write_text(code, encoding="utf-8")
+            try:
+                candidate.write_text(code, encoding="utf-8")
+            except OSError as exc:
+                raise ToolError(
+                    f"The script couldn't be saved ({exc.strerror or type(exc).__name__}): "
+                    "the disk may be full. Show the formula and say the result is not computed."
+                ) from None
             ctx.emit({"type": "progress", "label": "Test run in the sandbox"})
             try:
                 result = await box.run(candidate, {i.name: i.path for i in inputs}, attempt_dir)

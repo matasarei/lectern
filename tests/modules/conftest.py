@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from pathlib import Path
 
 import pytest
@@ -74,6 +75,9 @@ class FakeSandbox:
         result = self.behave(code, inputs, out)
         result.outputs = sorted(p for p in out.iterdir() if p.is_file())
         return result
+
+    async def remove_job(self, job_dir: Path) -> None:
+        shutil.rmtree(job_dir, ignore_errors=True)
 
 
 @pytest.fixture

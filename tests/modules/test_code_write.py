@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import os
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -677,3 +679,20 @@ def test_a_script_that_only_writes_a_file_isnt_held_to_printed_labels(make_ctx):
 
     assert write(ctx, expected_output="Penalty: <amount>").text.startswith("Wrote scripts/")
     assert len(handle.requests) == 1
+
+
+def test_a_full_disk_while_the_script_is_saved_is_a_plain_message(make_ctx, monkeypatch):  # noqa: ANN001
+    real = Path.write_text
+
+    def write_text(self, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        if self.name == "main.py":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", write_text)
+    sandbox = FakeSandbox()
+    ctx, _ = ctx_for(make_ctx, [GOOD], sandbox=sandbox)
+
+    with pytest.raises(ToolError, match="couldn't be saved.*No space left"):
+        write(ctx)
+    assert sandbox.runs == []
