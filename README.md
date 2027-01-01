@@ -208,9 +208,12 @@ and prints how to go back to it.
 **Logs:** `journalctl --user -u lectern`. They show the access link at start, so keep the
 journal to people you'd give the link to.
 **It runs as you,** so it can read what you can. The scripts the chat writes are the part
-that's isolated: they run in Podman or Docker, with only their project folder mounted.
-Without either, that feature switches itself off; on Fedora, rootless Podman works for your
-user as it is (`sudo dnf install podman`).
+that's isolated: they run in Podman or Docker, and see only the files they were given and a
+folder for their results.
+Without either, that feature switches itself off. On Fedora, rootless Podman works for your
+user with SELinux enforcing (`sudo dnf install podman`): a script gets copies of its files,
+labelled for containers; your files keep their labels. `~/.lectern/bin/lectern doctor` shows
+whether a script can run (`sandbox.check`).
 
 ### Accounts: a login for each person
 

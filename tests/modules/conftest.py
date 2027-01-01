@@ -8,7 +8,7 @@ import pytest
 from lectern.agent.tools import ToolContext
 from lectern.core.auth import LOCAL_USER
 from lectern.downloads.manager import DownloadState, EventHub
-from lectern.modules.sandbox.container import RunResult
+from lectern.modules.sandbox.container import RunResult, SandboxError
 from lectern.projects import files
 
 
@@ -49,9 +49,12 @@ class FakeSandbox:
     """Stands in for the container engine. `script(code, inputs)` decides what a run prints:
     by default it echoes the input names. Records every run."""
 
-    def __init__(self, *, image: bool = True, behave=None):  # noqa: ANN001
+    def __init__(self, *, image: bool = True, behave=None, broken: str | None = None):  # noqa: ANN001
         self.image = image
         self.builds = 0
+        self.checks = 0
+        self.checked = False
+        self.broken = broken  # the reason check() gives when the sandbox can't run a script
         self.runs: list[dict] = []
         self.behave = behave or (lambda code, inputs, out: RunResult(0, "ok\n", "", 0.1))
 
@@ -62,6 +65,13 @@ class FakeSandbox:
         on_line("Step 1/3 : FROM python:3.12-slim")
         self.builds += 1
         self.image = True
+        self.checked = False
+
+    async def check(self, job_dir: Path) -> None:
+        self.checks += 1
+        if self.broken:
+            raise SandboxError(self.broken)
+        self.checked = True
 
     async def run(self, script: Path, inputs: dict[str, Path], job_dir: Path, **_kw) -> RunResult:
         await asyncio.sleep(0)

@@ -507,9 +507,12 @@ def doctor(
     """Print what Lectern knows about this machine, as JSON."""
     from lectern.api.system import system_report
     from lectern.config import get_paths
+    from lectern.modules.sandbox.container import Sandbox
 
     paths = get_paths()
     report = system_report(paths)
+    if report["sandbox"]["engine_running"]:
+        report["sandbox"]["check"] = sandbox_check(paths.home, Sandbox())
     if runners:
         from lectern.hardware.probe import probe
         from lectern.runners.binaries import (
@@ -531,6 +534,30 @@ def doctor(
         except UnsupportedPlatform as exc:
             report["runners"] = {"error": str(exc)}
     typer.echo(json.dumps(report, indent=2))
+
+
+def sandbox_check(home: Path, box) -> str:  # noqa: ANN001 — a container.Sandbox
+    """What the test script that runs before the first calculation says here: "ok", why it
+    failed, or why it didn't run. In a folder of its own under `home`, removed after."""
+    import tempfile
+
+    from lectern.modules.sandbox.container import SandboxError
+
+    async def check() -> str:
+        try:
+            if not await box.image_present():
+                return "not run: the sandbox isn't built yet (it is, at the first calculation)"
+            with tempfile.TemporaryDirectory(
+                prefix="sandbox-check-", dir=home, ignore_cleanup_errors=True
+            ) as folder:
+                await box.check(Path(folder))
+        except SandboxError as exc:
+            return str(exc)
+        except OSError as exc:  # its folder can't be made: the report is still printed
+            return f"not run: no folder for it in {home} ({exc.strerror or exc})"
+        return "ok"
+
+    return asyncio.run(check())
 
 
 # --- talking to a running server ------------------------------------------------------------

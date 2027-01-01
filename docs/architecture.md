@@ -120,7 +120,7 @@ modules, and the modules are built into the app.
 | `lectern user add <name> [--admin]` | Add a person |
 | `lectern user password <name>` | Set a new password and sign them out everywhere |
 | `lectern user list`, `disable`, `enable` | List people; stop or allow someone signing in |
-| `lectern doctor [--runners]` | Print what Lectern knows about the machine as JSON; `--runners` adds the llama.cpp build |
+| `lectern doctor [--runners]` | Print what Lectern knows about the machine as JSON, with the sandbox check when the image is built; `--runners` adds the llama.cpp build |
 | `lectern chat "<prompt>"` | Send one message to a running server's chat model |
 | `lectern bench` | Measure chat speed and the first token after a load against the tier's targets |
 | `lectern dev agent-check`, `swap-test`, `ocr-check` | The development checks ([The chat](agent.md#checking-the-chat), [Models](models.md#checking-a-machine)) |

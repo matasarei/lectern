@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 
 import pytest
 
 from lectern.agent.tools import ToolError
 from lectern.modules import ToolEnv
-from lectern.modules.sandbox import SandboxModule
+from lectern.modules.sandbox import SandboxModule, tools
 from lectern.modules.sandbox.container import RunResult
 from lectern.modules.sandbox.tools import CODE_RUN
 from lectern.projects import files
@@ -137,8 +138,35 @@ def test_the_image_is_built_after_a_card(make_ctx):
     assert ctx.asked == [
         "Build the script sandbox? It downloads about 250 MB once (Python and a few libraries)."
     ]
-    assert box.builds == 1 and len(box.runs) == 1
+    assert box.builds == 1 and box.checks == 1 and len(box.runs) == 1
     assert any(e.get("line", "").startswith("Step 1/3") for e in ctx.events)
+
+
+def test_the_sandbox_is_checked_once_before_the_first_script(make_ctx):
+    box = FakeSandbox()
+    ctx = make_ctx(box)
+    add(ctx, "a.py", "print(1)", folder="scripts")
+    add(ctx, "b.py", "print(2)", folder="scripts")
+
+    run(ctx, name="a", inputs=[])
+    run(ctx, name="b", inputs=[])
+
+    assert box.checks == 1 and len(box.runs) == 2
+    assert {"type": "progress", "label": "Checking the script sandbox"} in ctx.events
+    assert list((ctx.project.root / files.DATA_DIR / "jobs").iterdir()) == []  # nothing left
+
+
+def test_a_sandbox_that_cant_run_a_script_says_why_before_any_runs(make_ctx):
+    why = "The script sandbox doesn't work on this computer: the container may not read it."
+    box = FakeSandbox(broken=why)
+    ctx = make_ctx(box)
+    add(ctx, "a.py", "print(1)", folder="scripts")
+
+    with pytest.raises(ToolError) as caught:
+        run(ctx, name="a", inputs=[])
+
+    assert str(caught.value) == f"{why} Say the result is not computed."
+    assert box.runs == [] and not box.checked
 
 
 def test_no_image_and_dont_allow_means_not_computed(make_ctx):
@@ -228,3 +256,74 @@ def test_a_stored_run_that_printed_nothing_says_so_too(make_ctx):
         "Ran scripts/sum.py (exit 0, 0.2 s) — the stored result of an identical earlier run: "
         "it printed nothing, so nothing was computed.\n"
     )
+
+
+NOW = 2_000_000_000.0  # a fixed clock
+
+
+def folder(path, age: float):  # noqa: ANN001, ANN201
+    (path / "in").mkdir(parents=True)
+    (path / "in" / "copy.csv").write_text("a full copy")
+    os.utime(path, (NOW - age, NOW - age))
+    return path
+
+
+def test_leftover_job_folders_go_but_none_a_run_uses(tmp_path, monkeypatch):
+    jobs = tmp_path / "jobs"
+    crashed = folder(jobs / "crashed", tools.LEFTOVER_AGE + 1)
+    folder(jobs / "recent", tools.LEFTOVER_AGE - 1)  # perhaps another Lectern's run
+    running = folder(jobs / "running", tools.LEFTOVER_AGE * 10)  # a long code.write here
+    monkeypatch.setattr(tools, "_IN_USE", {running})
+
+    tools.clear_leftovers(jobs, NOW)
+
+    assert sorted(p.name for p in jobs.iterdir()) == ["recent", "running"]
+    assert not crashed.exists()
+
+
+def test_a_folder_written_in_just_now_is_kept_however_old_its_top(tmp_path):
+    jobs = tmp_path / "jobs"
+    other = folder(jobs / "other-lecterns", tools.LEFTOVER_AGE * 10)
+    (other / "try-0" / "out").mkdir(parents=True)
+    (other / "try-0" / "out" / "result.csv").write_text("written just now")
+    for path in (other / "try-0", other / "try-0" / "out", other):  # only the file is new
+        os.utime(path, (NOW - tools.LEFTOVER_AGE * 10,) * 2)
+    os.utime(other / "try-0" / "out" / "result.csv", (NOW, NOW))
+
+    tools.clear_leftovers(jobs, NOW)
+
+    assert other.exists()
+
+
+@pytest.mark.skipif(
+    os.utime not in os.supports_follow_symlinks,
+    reason="os.utime can't set a link's own time on this platform (Windows)",
+)
+@pytest.mark.usefixtures("symlinks")
+def test_a_link_inside_counts_by_its_own_time_not_its_targets(tmp_path):
+    jobs = tmp_path / "jobs"
+    crashed = folder(jobs / "crashed", tools.LEFTOVER_AGE * 10)
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("changed just now")
+    os.utime(target, (NOW, NOW))
+    old = (NOW - tools.LEFTOVER_AGE * 10,) * 2
+    (crashed / "link").symlink_to(target)
+    os.utime(crashed / "link", old, follow_symlinks=False)
+    os.utime(crashed, old)
+
+    tools.clear_leftovers(jobs, NOW)
+
+    assert not crashed.exists() and target.exists()
+
+
+def test_a_script_run_clears_what_a_killed_lectern_left(make_ctx):
+    ctx = make_ctx(FakeSandbox())
+    add(ctx, "a.py", "print(1)", folder="scripts")
+    jobs = ctx.project.root / files.DATA_DIR / "jobs"
+    left = folder(jobs / "left", 0)
+    for path in (left / "in" / "copy.csv", left / "in", left):  # all long ago, by any clock
+        os.utime(path, (0, 0))
+
+    run(ctx, name="a", inputs=[])
+
+    assert list(jobs.iterdir()) == []

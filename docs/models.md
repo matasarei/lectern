@@ -510,7 +510,9 @@ waiting, and can unload everything. Runtime events stream to the UI over
 ## Checking a machine
 
 - `lectern doctor` prints what Lectern knows about the machine as JSON; `--runners` adds the
-  llama.cpp build it would use and whether it's installed.
+  llama.cpp build it would use and whether it's installed. With Podman or Docker running and
+  the sandbox image built, it also runs the sandbox's check script (`sandbox.check`,
+  [The script sandbox](agent.md#the-script-sandbox)).
 - `lectern bench` measures chat speed and the first token after a load against the tier's
   targets. Results for real machines are in [`acceptance/m0.md`](acceptance/m0.md) and
   [`acceptance/m0-windows-8gb-results.md`](acceptance/m0-windows-8gb-results.md).

@@ -196,6 +196,49 @@ Podman tried first (`modules/sandbox/container.py`):
   lectern-sandbox:3 python /job/main.py
 ```
 
+- **The job folder** (`<project>/.lectern/jobs/<id>`) is the account's alone (0700, set before
+  anything goes in it) and holds the run's `out`, open to all so the container's user 65534
+  can write there. It is removed after the tool call. Folders that a Lectern that crashed or
+  was killed left behind are removed by a later `code.write` or `code.run` in that project,
+  once nothing in them has changed for an hour (the newest time in the folder counts, links
+  not followed); never one this Lectern is using.
+- **SELinux** (Fedora, RHEL): a container may only read files labelled for containers, and
+  files in the home folder are `user_home_t`, so with rootless Podman every script failed with
+  `python: can't open file '/job/main.py': [Errno 13] Permission denied` (an AVC denial of
+  `container_t` reading `user_home_t`). So where the script carries an SELinux label, the run
+  mounts copies instead (`<job>/job/main.py`, and each input in a folder of its own,
+  `<job>/in/<n>/<file>`, so names that differ only in case stay two files). The copies are
+  readable by all (0644), whatever the originals' rights, and are removed as soon as the
+  container has exited. Lectern labels the job folder and the copies with the type
+  `container_file_t` and the level `s0`, without categories, so any container may read them;
+  the user and role of each label stay. (Podman's `:z` gives that type and level too, with
+  `system_u` as the user.) Lectern sets the labels itself because Docker's `--mount` can't
+  relabel, so the command is the same for both engines. The container stays confined by
+  SELinux (no `label=disable`), and the person's files keep their labels, owner and rights.
+  Because the level has no categories, a container that broke out of its own confinement could
+  read another job folder that exists at that moment.
+- **Without SELinux labels** (macOS, Windows, Linux without SELinux) the run mounts the person's
+  files themselves, read-only, as it always has: nothing changes there. AppArmor (Ubuntu) puts
+  no labels on files, so it takes this path too; it was not tried.
+- **The check:** right after the image is built, and before the first script after Lectern
+  starts, a test script reads an input and writes to `/out`. When it fails, `code.write` and
+  `code.run` say at once that the sandbox doesn't work on this computer and why (with a word
+  on SELinux when it is enforcing), before any coder is asked. A run that failed in a way the
+  sandbox may be to blame for (the engine's exit 125, or "Permission denied" in its errors) is
+  checked again on that run's own mounts: a test opens the script and every input, reads
+  one byte of each (an input may be bigger than the container's memory) and writes
+  to `/out`. When that fails too, the run is the sandbox's error, said plainly, and the coder
+  isn't asked to fix it; when it passes, the failure is the script's own and goes to the coder
+  as before. Docker's "Run 'docker run --help'" line is left out of the reason. A full disk or
+  a folder that can't be made while the run's files are prepared is said the same way; saving
+  a script on a full disk is another matter, unchanged. `lectern doctor` runs the check when an
+  engine runs and the image is built (`sandbox.check`: `ok`, or why not), and still prints its
+  report when it can't. The installer doesn't run it: it builds no image (that waits for the
+  person's yes at the first calculation), so there is nothing to run the check in.
+- **Copying** happens in a thread, so a big input doesn't hold up other chats, and Stop ends
+  the call at once; a copy still running then stays behind and goes with a script call in
+  that project at least an hour later, as above.
+
 - **The image** is built on the machine the first time, after asking (about 250 MB), from
   `modules/sandbox/image/Dockerfile`: Python 3.12 slim at a pinned digest, with numpy, pandas,
   python-dateutil and openpyxl at fixed versions.
