@@ -2,7 +2,7 @@
 # The base image (by digest, packaging/pins.sh) and the libraries are pinned, so a script
 # behaves the same on every machine and every rebuild. Changing either needs a new IMAGE tag
 # in container.py, or installs that already built the old image keep using it.
-FROM python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 RUN pip install --no-cache-dir \
         numpy==2.2.6 \

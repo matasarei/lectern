@@ -3,7 +3,7 @@
 #   docker build -f packaging/docker/Dockerfile -t lectern .
 # Run it with packaging/docker/compose.yaml (the GPU, the data volume, the host network).
 # Pinned by digest (packaging/pins.sh).
-FROM python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # uv, pinned (packaging/pins.sh) by tag and by digest (the index of its images), to install
 # the wheel.
