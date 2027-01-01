@@ -295,6 +295,10 @@ def test_a_folder_written_in_just_now_is_kept_however_old_its_top(tmp_path):
     assert other.exists()
 
 
+@pytest.mark.skipif(
+    os.utime not in os.supports_follow_symlinks,
+    reason="os.utime can't set a link's own time on this platform (Windows)",
+)
 @pytest.mark.usefixtures("symlinks")
 def test_a_link_inside_counts_by_its_own_time_not_its_targets(tmp_path):
     jobs = tmp_path / "jobs"
