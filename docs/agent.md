@@ -409,6 +409,21 @@ an admin gets a link to Languages, anyone else is told an admin can add it. Not 
 language's model is still downloading. The note is a ref on the tool's message, so it stays
 after a reload.
 
+**A plain request doesn't depend on the model calling it.** A message that opens with the ask
+("Translate into German: …", "Can you translate lease.md into English?", "Переклади на
+англійську: …") and names a language (`agent/translation.py`, `asks_to_translate`: words only,
+no model call) is translated by Lectern before the model answers: the model writes just
+`translate`'s arguments, held to their JSON schema like a calculation's
+(`TRANSLATE_ARGUMENTS`), and the tool runs as if it had called it (stored and shown the same).
+A prompt alone doesn't make every model call the tool: Qwen3.6 35B translated by itself. Not
+this: a question about a word ("What does Vorsprung mean?", "How do you say thanks in
+German?"), a request that names no language, or one that doesn't open with the ask; they go to
+the model as before, with no extra call. The text the model gives is checked: it must be a passage of the conversation, whitespace aside,
+and not the request itself (the 4B copied "Translate notes.md into Ukrainian" as the text, and
+put a letter's own words, already translated, into it). When the model can't write the arguments, or the tool
+fails (the text is already in that language), the turn goes on as usual and the model sees the
+tool's result.
+
 When to call it is in the tool's description, not the system prompt, which is at its budget:
 the 4B called it for 9 of 10 translation requests in each of two runs, and for none of the
 questions that weren't one ([`acceptance/translate.md`](acceptance/translate.md)). The source

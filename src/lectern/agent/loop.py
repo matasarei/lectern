@@ -51,6 +51,7 @@ from lectern.agent.prompts import (
     HELD_BLANK,
     HELD_GUARD,
     HELD_NOTE,
+    TRANSLATE_ARGUMENTS,
     child_rules,
     system_prompt,
 )
@@ -64,6 +65,7 @@ from lectern.agent.tools import (
     ToolError,
     ToolResult,
 )
+from lectern.agent.translation import asks_to_translate
 from lectern.core.auth import User
 from lectern.downloads.fetch import DownloadError
 from lectern.projects import search
@@ -682,6 +684,11 @@ async def run_turn(run: TurnRun) -> str:
             if forced.answer:
                 await _answer(run, forced.answer)
                 return await _finish(run, started, time.perf_counter(), tps, tokens)
+        if run.force is None:
+            translated = await _translation(run)
+            if translated:
+                await _answer(run, translated)
+                return await _finish(run, started, time.perf_counter(), tps, tokens)
         while calls_left:
             calls_left -= 1
             history = await run_in_threadpool(load_history, run)
@@ -869,6 +876,54 @@ async def _forced_call(
     )
     written = await _write_arguments(run, history, tool, ask, wanted) if wanted else {}
     return await _lecterns_call(run, tool, {**written, **given}, failures, failed, forced=True)
+
+
+async def _translation(run: TurnRun) -> str | None:
+    """A message that plainly asks for a translation (`asks_to_translate`) is translated by
+    Lectern: the model writes only the arguments of `translate`, held to their schema, as it
+    would for a calculation; a prompt alone doesn't make every model call the tool. The
+    translation, when it is text, is the answer as it stands. None: not such a message, or the
+    call didn't come about (no arguments, an error, a file's translation, which the model
+    tells the person of): the turn goes on as usual, with whatever was stored in it."""
+    tool = run.registry.get("translate")
+    if tool is None:
+        return None
+    history = await run_in_threadpool(load_history, run)
+    if not history.messages or history.messages[-1]["role"] != "user":
+        return None
+    if not asks_to_translate(_asked(history)):
+        return None
+    log.info("A message asks for a translation: Lectern calls translate (project %s, chat %s)",
+             run.project.id, run.session_id)  # fmt: skip
+    try:
+        arguments = await _write_arguments(
+            run, history, tool, TRANSLATE_ARGUMENTS, ["source", "target"], optional=("text", "file")
+        )
+    except TurnFailed:  # no arguments: the model answers as it would
+        return None
+    if not _is_given(history, arguments.get("text")):
+        return None  # the model wrote its own words into `text`: never translate those
+    result = await _lecterns_call(run, tool, arguments, {}, {})
+    return result.answer
+
+
+def _is_given(history: History, text: object) -> bool:
+    """`text` (None: a file is named instead) is a passage of the conversation, whitespace
+    aside: what the person gave, or an earlier reply or tool result they mean by "that", and
+    not the request itself (the 4B copied "Translate notes.md into Ukrainian" as the text)."""
+    if text is None:
+        return True
+    if not isinstance(text, str):
+        return False
+    if asks_to_translate(text):
+        return False  # the request itself, copied as the text: "Translate notes.md into Ukrainian"
+
+    def squeezed(value: str) -> str:
+        return " ".join(value.split()).casefold()
+
+    seen = [str(m.get("content") or "") for m in history.messages]
+    seen += [attached.text for attached in history.attachments]
+    return squeezed(text) in squeezed("\n".join(seen))
 
 
 async def _lecterns_call(
