@@ -27,10 +27,18 @@ from lectern.hardware import sandbox as engines
 IMAGE = "lectern-sandbox:3"  # bump when image/Dockerfile changes, so installs rebuild
 IMAGE_DIR = Path(__file__).parent / "image"
 RUN_TIMEOUT = 60.0
+REMOVE_TIMEOUT = 30.0
 BUILD_TIMEOUT = 15 * 60.0
 STREAM_CAP = 1024 * 1024  # bytes kept of stdout and of stderr
 OUT_FILES_MAX = 20
 OUT_BYTES_MAX = 50 * 1024 * 1024
+
+# Run in a container to empty /out of what a script left there, folders included.
+_EMPTY_OUT = (
+    "import pathlib, shutil\n"
+    "for p in pathlib.Path('/out').iterdir():\n"
+    "    shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()\n"
+)
 
 # The limits every run gets. Kept in one place so a test can check them as a whole.
 LOCKDOWN = [
@@ -269,15 +277,17 @@ class Sandbox:
                 await process.wait()
             except TimeoutError:
                 timed_out = True
-                killer = await self._exec(
-                    engine, "kill", name,
-                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-                )  # fmt: skip
-                await killer.wait()
-                with contextlib.suppress(ProcessLookupError):
-                    process.kill()
+                await self._stop(engine, name, process)
                 (stdout, cut_out), (stderr, cut_err) = await streams
                 await process.wait()
+            except BaseException:
+                # Stop, a closed page, any other cancel: the engine's client ending doesn't
+                # end the container, and the time limit was kept by this call. Shielded so a
+                # second cancel can't leave it running.
+                streams.cancel()
+                streams.add_done_callback(_read_end)
+                await asyncio.shield(self._stop(engine, name, process))
+                raise
         finally:
             for copies in (job_dir / "job", job_dir / "in"):  # done with: only /out is kept
                 shutil.rmtree(copies, ignore_errors=True)
@@ -292,6 +302,42 @@ class Sandbox:
             outputs=outputs,
             dropped=dropped,
         )
+
+    async def _stop(self, engine: str, name: str, process: asyncio.subprocess.Process) -> None:
+        """End the container by name, and the engine client that waits for it."""
+        with contextlib.suppress(OSError):
+            killer = await self._exec(
+                engine, "kill", name,
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            )  # fmt: skip
+            await killer.wait()
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+
+    async def remove_job(self, job_dir: Path) -> None:
+        """Remove a job folder after its run. A folder the script made in /out belongs to the
+        container's user (with rootless Podman, a sub-uid), so the account can't delete what
+        is in it: the same user, in a container with only that folder, empties it first."""
+        shutil.rmtree(job_dir, ignore_errors=True)
+        if not job_dir.exists():
+            return
+        outs = [p for p in [*job_dir.glob("out"), *job_dir.glob("*/out")] if p.is_dir()]
+        with contextlib.suppress(SandboxError, OSError, TimeoutError):
+            engine = await self.engine()
+            for out_dir in outs:
+                argv = [engine, "run", "--rm", *LOCKDOWN]
+                argv += ["--mount", _bind(out_dir, "/out", readonly=False)]
+                argv += [self.image, "python", "-c", _EMPTY_OUT]
+                process = await self._exec(
+                    *argv, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+                )
+                try:
+                    await asyncio.wait_for(process.wait(), REMOVE_TIMEOUT)
+                except TimeoutError:
+                    with contextlib.suppress(ProcessLookupError):
+                        process.kill()
+                    raise
+        shutil.rmtree(job_dir, ignore_errors=True)
 
 
 def _mounts(
@@ -394,6 +440,13 @@ def _bind(source: Path, target: str, *, readonly: bool) -> str:
     if readonly:
         parts.append("readonly")
     return ",".join(parts)
+
+
+def _read_end(streams: asyncio.Future) -> None:
+    """Reads how the cancelled output readers ended, which asyncio otherwise logs as an error
+    nobody retrieved."""
+    if not streams.cancelled():
+        streams.exception()
 
 
 async def _read(stream: asyncio.StreamReader | None) -> tuple[str, bool]:

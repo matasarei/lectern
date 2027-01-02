@@ -77,8 +77,8 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | `src/lectern/modules/ocr/doubts.py` | 191 | Flags low-logprob OCR words (`< -3.0`) as unsure, shaky ones (`< -0.8`) and picture symbols as questions | `unsure_words`, `mark_unsure`, `ocr_doubts`, `shaky_words`, `shaky_doubt`, `symbol_doubts`, `neighbour` |
 | `src/lectern/modules/ocr/review.py` | 150 | Matches and applies stored user decisions (`ocr_decisions`) to assembled blocks; an answer to a shaky or symbol question only while its page is unchanged (`answer_page`) | `Decision`, `page_fingerprint`, `answer_page`, `match_decisions`, `apply_decisions` |
 | `src/lectern/modules/ocr/text.py` | 75 | Detects and trims trailing repetition loops in OCR readings | `normalise`, `looped`, `cut_trailing_loop` |
-| `src/lectern/modules/sandbox/container.py` | 429 | Locked-down Podman/Docker execution (`lectern-sandbox:3`): the files themselves, or labelled copies where they carry an SELinux label; the check script, also run when a failed run may be the sandbox's | `Sandbox`, `Sandbox.check`, `RunResult`, `SandboxError`, `LOCKDOWN`, `_mounts`, `_label_for_containers` |
-| `src/lectern/modules/sandbox/tools.py` | 845 | `code.write` (the chat's model, or a chosen coder, + test loop; returns the output) and `code.run` tools | `job_folder`, `clear_leftovers`, `run_script`, `stored_run`, `coder_request`, `ensure_coder`, `clean_script_name` |
+| `src/lectern/modules/sandbox/container.py` | 482 | Locked-down Podman/Docker execution (`lectern-sandbox:3`): the files themselves, or labelled copies where they carry an SELinux label; the check script, also run when a failed run may be the sandbox's | `Sandbox`, `Sandbox.check`, `Sandbox.remove_job`, `RunResult`, `SandboxError`, `LOCKDOWN`, `_mounts`, `_label_for_containers` |
+| `src/lectern/modules/sandbox/tools.py` | 854 | `code.write` (the chat's model, or a chosen coder, + test loop; returns the output) and `code.run` tools | `job_folder`, `clear_leftovers`, `run_script`, `stored_run`, `coder_request`, `ensure_coder`, `clean_script_name` |
 | `src/lectern/modules/pdf_edit/engine.py` | 709 | In-place PDF text replacement preserving embedded/system fonts (pypdfium2) | `apply_edits`, `Edit`, `Change`, `Result`, `EditFailed` |
 | `src/lectern/modules/pdf_edit/forms.py` | 300 | Reads and fills PDF AcroForm text fields and checkboxes | `form_fields`, `fill_form`, `Field`, `Filled` |
 | `src/lectern/modules/pdf_edit/embed.py` | 214 | Embeds an installed font in the fonts PDFium draws filled values in but doesn't embed (pypdf) | `embed_fonts`, `Embedded`, `FALLBACK_SANS` |
@@ -145,7 +145,7 @@ database tables, and frontend components. Narrative documentation: [`docs/README
 | | `L170-359` | `user_init`, `user_add`, `user_password`, `user_list`, `user_disable`, `user_enable`, `user_child` |
 | | `L362-484` | `LecternServer` (graceful shutdown & Windows stop event), `server_config`, `open_when_listening` |
 | | `L487-920` | `doctor`, `sandbox_check`, `chat`, `bench`, `agent_check`, `swap_test`, `ocr_check` |
-| `src/lectern/modules/sandbox/tools.py` (845L) | `L50-313` | `script_stem`, `find_script`, `find_inputs`, `job_folder`, `clear_leftovers`, `ensure_image`, `run_script`, `stored_run`, `describe_run` |
+| `src/lectern/modules/sandbox/tools.py` (854L) | `L50-316` | `script_stem`, `find_script`, `find_inputs`, `job_folder`, `clear_leftovers`, `ensure_image`, `run_script`, `stored_run`, `describe_run` |
 | | `L317-368` | `RunParams`, `_code_run`, `code.run` tool definition |
 | | `L370-845` | `clean_script_name`, `WriteParams`, `_code_write`, `_write_and_test` (3-try coder loop), `_ask_coder` (holds context), `_sheet_previews`, `_runs_the_script` (its `retries`), `code.write` tool |
 | `src/lectern/modules/pdf_edit/engine.py` (709L) | `L47-106` | `EditFailed`, `Edit`, `Change`, `Result`, `apply_edits` |
@@ -285,8 +285,8 @@ Models receive tool names with `_` in place of `.` (e.g. `project_find`).
 | `export.formats` | core | no | `src/lectern/agent/export_tools.py:104` |
 | `export.run` | core | when format loses capabilities | `src/lectern/agent/export_tools.py:112` |
 | `task.after` | core | always | `src/lectern/agent/followups.py:306` |
-| `code.run` | `sandbox` | no | `src/lectern/modules/sandbox/tools.py:356` |
-| `code.write` | `sandbox` | only to build image / download a coder an admin chose | `src/lectern/modules/sandbox/tools.py:833` |
+| `code.run` | `sandbox` | no | `src/lectern/modules/sandbox/tools.py:359` |
+| `code.write` | `sandbox` | only to build image / download a coder an admin chose | `src/lectern/modules/sandbox/tools.py:842` |
 | `ocr.start` | `ocr` | always | `src/lectern/modules/ocr/tools.py:229` |
 | `ocr.note` | `ocr` | no | `src/lectern/modules/ocr/tools.py:287` |
 | `pdf.edit` | `pdf_edit` | when the page would look different | `src/lectern/modules/pdf_edit/tools.py:53` |

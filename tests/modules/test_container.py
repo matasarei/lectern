@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import gc
 import os
 import pathlib
 import shutil
@@ -522,6 +523,75 @@ def test_a_run_that_takes_too_long_is_killed(tmp_path):
     assert "Stopped after 0 s" in result.stderr
 
 
+def test_a_cancelled_run_kills_its_container(tmp_path):
+    engine = FakeEngine(lambda: FakeProcess(hang=True))
+    script, inputs, job_dir = job(tmp_path)
+
+    unhandled: list[str] = []
+
+    async def stopped() -> None:
+        asyncio.get_running_loop().set_exception_handler(
+            lambda _loop, context: unhandled.append(context["message"])
+        )
+        task = asyncio.ensure_future(sandbox_with(engine).run(script, inputs, job_dir))
+        while not engine.calls or engine.calls[-1][1] != "run":
+            await asyncio.sleep(0)
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        del task
+        await asyncio.sleep(0)
+        gc.collect()  # a future whose error nobody read says so when it is collected
+
+    asyncio.run(stopped())
+
+    assert engine.calls[1][1:] == ("kill", engine.calls[0][4])
+    assert engine.run_process.returncode == -9
+    assert unhandled == []  # the output readers' end is read, not left in Lectern's log
+
+
+def test_a_job_folder_the_account_cant_empty_is_emptied_in_a_container(tmp_path, monkeypatch):
+    script, inputs, job_dir = job(tmp_path)
+    (job_dir / "out").mkdir(parents=True)
+    (job_dir / "try-1" / "out").mkdir(parents=True)
+    real_rmtree = container.shutil.rmtree
+    emptied: list[str] = []
+
+    def rmtree(path, *args, **kwargs):  # noqa: ANN001, ANN202
+        # The account can't delete what the script's folders hold, until a container has.
+        if Path(path) == job_dir and len(emptied) < 2:
+            return None
+        return real_rmtree(path, *args, **kwargs)
+
+    class Engine(FakeEngine):
+        async def __call__(self, *argv, **kwargs):  # noqa: ANN002, ANN003
+            if argv[1] == "run":
+                self.calls.append(argv)
+                emptied.append(argv[-1])
+                return FakeProcess()
+            return await super().__call__(*argv, **kwargs)
+
+    monkeypatch.setattr(container.shutil, "rmtree", rmtree)
+    engine = Engine()
+
+    asyncio.run(sandbox_with(engine).remove_job(job_dir))
+
+    runs = [c for c in engine.calls if c[1] == "run"]
+    assert len(runs) == 2 and all("--user" in c and "--network" in c for c in runs)
+    assert not job_dir.exists()
+
+
+def test_a_job_folder_that_can_be_removed_starts_no_container(tmp_path):
+    script, inputs, job_dir = job(tmp_path)
+    (job_dir / "out").mkdir(parents=True)
+    engine = FakeEngine()
+
+    asyncio.run(sandbox_with(engine).remove_job(job_dir))
+
+    assert engine.calls == [] and not job_dir.exists()
+
+
 def test_output_beyond_the_cap_is_cut_and_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(container, "STREAM_CAP", 10)
     engine = FakeEngine(lambda: FakeProcess(stdout=b"x" * 25, stderr=b"err"))
@@ -690,3 +760,38 @@ def test_a_real_scripts_own_permission_error_is_its_result(tmp_path):
     script.write_text("raise PermissionError(13, 'Permission denied')\n")
     result = asyncio.run(Sandbox(image=REAL_IMAGE).run(script, {}, tmp_path / "job"))
     assert result.exit_code == 1 and "Permission denied" in result.stderr  # checked, and passed
+
+
+@pytest.mark.sandbox
+@pytest.mark.skipif(not REAL_IMAGE, reason="set LECTERN_TEST_SANDBOX_IMAGE to a Python image")
+def test_a_real_container_is_gone_soon_after_its_call_is_cancelled(tmp_path):
+    script = tmp_path / "main.py"
+    script.write_text("import time\nprint('start', flush=True)\ntime.sleep(120)\n")
+    box = Sandbox(image=REAL_IMAGE)
+
+    async def stopped() -> list[str]:
+        task = asyncio.ensure_future(box.run(script, {}, tmp_path / "job", timeout=60))
+        engine = await box.engine()
+        for _ in range(100):  # up to 10 s for the container to start
+            await asyncio.sleep(0.1)
+            if await _jobs(engine):
+                break
+        assert await _jobs(engine), "the container never started"
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        for _ in range(50):  # the container is gone within 5 s
+            await asyncio.sleep(0.1)
+            if not await _jobs(engine):
+                break
+        return await _jobs(engine)
+
+    assert asyncio.run(stopped()) == []
+
+
+async def _jobs(engine: str) -> list[str]:
+    listing = await asyncio.create_subprocess_exec(
+        engine, "ps", "-q", "--filter", "name=lectern-job-", stdout=asyncio.subprocess.PIPE
+    )
+    out, _ = await listing.communicate()
+    return out.decode().split()

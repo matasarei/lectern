@@ -244,7 +244,11 @@ Podman tried first (`modules/sandbox/container.py`):
   python-dateutil and openpyxl at fixed versions.
 - **Inputs** are project files named exactly, mounted read-only under `/in`.
 - **Limits:** 60 seconds, then the container is killed; 1 MiB each of stdout and stderr; at
-  most 20 files and 50 MB in `/out`.
+  most 20 files and 50 MB in `/out`. Stop, or a call cancelled in any other way, kills the
+  container too, within a few seconds.
+- **The job folder** (`.lectern/jobs/<id>`) is removed after the call. A folder the script made
+  in `/out` belongs to the container's user (a sub-uid with rootless Podman), so when the
+  account can't delete it, a container as that user, with only that folder, empties it first.
 - **Outputs:** stdout goes back to the model; files written to `/out` become project files in
   `scripts/out/`, with the script as their From. Every run is recorded.
 

@@ -17,7 +17,7 @@ import re
 import shutil
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -142,11 +142,12 @@ LEFTOVER_AGE = 3600.0  # seconds: a job folder nothing touched for this long has
 _IN_USE: set[Path] = set()  # the job folders of this Lectern's tool calls going on
 
 
-@contextlib.contextmanager
-def job_folder(ctx: ToolContext) -> Iterator[Path]:
+@contextlib.asynccontextmanager
+async def job_folder(ctx: ToolContext, box: Sandbox) -> AsyncIterator[Path]:
     """A fresh folder under the project's .lectern/jobs for one tool call's runs, removed
-    after. Folders a Lectern that crashed or was killed left there go first: those no tool
-    call of this Lectern uses, in which nothing changed for LEFTOVER_AGE."""
+    after, through the sandbox: what a script made in /out may be its container user's. Folders
+    a Lectern that crashed or was killed left there go first: those no tool call of this
+    Lectern uses, in which nothing changed for LEFTOVER_AGE."""
     jobs = ctx.project.root / files.DATA_DIR / "jobs"
     job_dir = jobs / uuid.uuid4().hex[:12]
     _IN_USE.add(job_dir)
@@ -154,8 +155,10 @@ def job_folder(ctx: ToolContext) -> Iterator[Path]:
         clear_leftovers(jobs, time.time())
         yield job_dir
     finally:
-        _IN_USE.discard(job_dir)
-        shutil.rmtree(job_dir, ignore_errors=True)
+        try:
+            await asyncio.shield(box.remove_job(job_dir))  # a Stop mustn't leave it half done
+        finally:
+            _IN_USE.discard(job_dir)
 
 
 def clear_leftovers(jobs: Path, now: float) -> None:
@@ -202,7 +205,7 @@ async def ensure_image(ctx: ToolContext) -> Sandbox:
             )
         if not box.checked:
             ctx.emit({"type": "progress", "label": "Checking the script sandbox"})
-            with job_folder(ctx) as job_dir:
+            async with job_folder(ctx, box) as job_dir:
                 await box.check(job_dir)
     except SandboxError as exc:
         raise ToolError(f"{exc} Say the result is not computed.") from None
@@ -215,7 +218,7 @@ async def run_script(
     """Run a stored script, keep the run, and turn its /out files into project files."""
     box = await ensure_image(ctx)
     try:
-        with job_folder(ctx) as job_dir:
+        async with job_folder(ctx, box) as job_dir:
             result = await box.run(
                 files.inside(ctx.project.root, script.path),
                 {i.name: i.path for i in inputs},
@@ -471,7 +474,7 @@ async def _code_write(ctx: ToolContext, params: WriteParams) -> ToolResult:
     box = await ensure_image(ctx)
     await ensure_coder(ctx)
     try:
-        with job_folder(ctx) as job_dir:
+        async with job_folder(ctx, box) as job_dir:
             return await _write_and_test(ctx, box, params, inputs, job_dir)
     except (NotAvailable, RunnerError) as exc:
         # The model that writes the scripts (the chat's, or a coder an admin chose) couldn't
@@ -526,7 +529,13 @@ async def _write_and_test(
             attempt_dir = job_dir / f"try-{attempt}"
             attempt_dir.mkdir(parents=True)
             candidate = attempt_dir / "main.py"
-            candidate.write_text(code, encoding="utf-8")
+            try:
+                candidate.write_text(code, encoding="utf-8")
+            except OSError as exc:
+                raise ToolError(
+                    f"The script couldn't be saved ({exc.strerror or type(exc).__name__}): "
+                    "the disk may be full. Show the formula and say the result is not computed."
+                ) from None
             ctx.emit({"type": "progress", "label": "Test run in the sandbox"})
             try:
                 result = await box.run(candidate, {i.name: i.path for i in inputs}, attempt_dir)
