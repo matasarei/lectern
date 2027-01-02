@@ -130,22 +130,24 @@ def clamp_size(size: ImageSize, width: int | None, height: int | None) -> tuple[
 
 
 def offloads(tier: Tier) -> bool:
-    """Weights wait in RAM and come to the GPU when each part runs, on the minimum and
-    recommended tiers: the pieces together are more than a 4 GB or 8 GB card holds beside the
-    picture."""
+    """Weights wait off the GPU (memory_flags says where) and come to it when each part runs, on
+    the minimum and recommended tiers: the pieces together are more than a 4 GB or 8 GB card
+    holds beside the picture."""
     return tier in (Tier.MINIMUM, Tier.RECOMMENDED)
 
 
 def memory_flags(tier: Tier) -> list[str]:
     """sd-cli's memory flags for a tier (docs/models.md#image-models): below the minimum it
     runs on the CPU; on a 4 GB card the weights wait in RAM and the VAE decodes in tiles; on
-    an 8 GB card the weights wait in RAM; above that everything stays on the GPU."""
+    an 8 GB card they are read from disk as each part runs; above that everything stays on the
+    GPU. Waiting in RAM, the 8-bit build's 7 GB left a 16 GB PC with 0.4 GB of RAM free
+    (docs/acceptance/image.md)."""
     if tier is Tier.BELOW_MINIMUM:
         return ["--backend", "cpu"]
     if tier is Tier.MINIMUM:
         return ["--offload-to-cpu", "--vae-tiling"]
     if tier is Tier.RECOMMENDED:
-        return ["--offload-to-cpu"]
+        return ["--params-backend", "disk"]
     return []
 
 

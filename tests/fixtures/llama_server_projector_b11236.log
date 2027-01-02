@@ -1,0 +1,14 @@
+0.00.834.465 I srv    load_model: [mtmd] estimated worst-case memory usage of mmproj is 954.78 MiB (took 44.09 ms)
+0.01.010.344 I common_params_fit_impl: projected to use 790 MiB of device memory vs. 7106 MiB of free device memory
+0.01.010.350 I common_params_fit_impl: will leave 6315 >= 1459 MiB of free device memory, no changes needed
+0.01.382.580 I load_tensors:   CPU_Mapped model buffer size =   202.00 MiB
+0.01.382.582 I load_tensors:        CUDA0 model buffer size =   688.14 MiB
+0.01.727.191 I llama_context:  CUDA_Host  output buffer size =     1.58 MiB
+0.01.727.547 I llama_kv_cache:      CUDA0 KV buffer size =    72.00 MiB
+0.01.739.064 I sched_reserve:      CUDA0 compute buffer size =    30.02 MiB
+0.01.739.134 I sched_reserve:  CUDA_Host compute buffer size =     8.02 MiB
+0.01.809.992 I clip_ctx: CLIP using CUDA0 backend
+0.01.810.255 I load_hparams: model size:         840.90 MiB
+0.01.810.257 I load_hparams: metadata size:      0.16 MiB
+0.06.264.741 I reserve_compute_meta:      CUDA0 compute buffer size =   106.80 MiB
+0.06.264.751 I reserve_compute_meta:        CPU compute buffer size =     7.08 MiB

@@ -224,6 +224,7 @@ async def _prepare(ctx: ToolContext, params: GenerateParams) -> GenerateParams:
         references=shown,
         can_take_references=takes > 0,
         asked=asked,
+        user=ctx.user,
     )
     prepared.kept_because = gated.kept_because
     ctx.prepared = prepared

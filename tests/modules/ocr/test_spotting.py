@@ -202,6 +202,42 @@ def test_a_value_the_tables_reading_missed_does_not_take_a_value_like_it():
     assert [c.lines for p in layout.parts for c in p.cells] == [[0], [2], [], []]
 
 
+@pytest.mark.parametrize(
+    ("read", "cell"),
+    [("1880.00", "1,880.00"), ("1,880.00", "1880.00"), ("1880,00", "1.880,00"),
+     ("1880,00", "1 880,00"), ("1880", "1,880")],
+)  # fmt: skip
+def test_an_amount_read_without_its_thousands_mark_is_its_cells(read, cell):
+    # #227: the cell "1,880.00" was also a paragraph "1880.00" under the table.
+    lines = [_line("Deposit", 110, 110, 200, 130), _line(read, 700, 110, 800, 130)]
+    cells = {0: parse_table(f"<fcel>Deposit<fcel>{cell}<nl>")}
+    layout = arrange((1000, 1400), lines, [REGION], cells)
+    assert [p.kind for p in layout.parts] == ["table"]
+    assert [c.lines for c in layout.parts[0].cells] == [[0], [1]]
+
+
+@pytest.mark.parametrize(("read", "cell"), [("18.80", "1,880"), ("1,880", "18.80"),
+                                            ("188.00", "1,880.00")])  # fmt: skip
+def test_an_amount_with_its_point_elsewhere_is_another_amount(read, cell):
+    lines = [_line("Deposit", 110, 110, 200, 130), _line(read, 700, 110, 800, 130)]
+    cells = {0: parse_table(f"<fcel>Deposit<fcel>{cell}<nl>")}
+    layout = arrange((1000, 1400), lines, [REGION], cells)
+    assert [c.lines for p in layout.parts for c in p.cells] == [[0], []]
+    assert page_markdown(layout).endswith(f"</table>\n\n{read}")
+
+
+def test_only_a_line_inside_the_table_is_taken_for_its_cell():
+    lines = [
+        _line("Deposit", 110, 110, 200, 130), _line("1880.00", 700, 110, 800, 130),
+        _line("1880.00", 700, 400, 800, 420),  # under the table: the page says it again
+    ]  # fmt: skip
+    cells = {0: parse_table("<fcel>Deposit<fcel>1,880.00<nl>")}
+    layout = arrange((1000, 1400), lines, [REGION], cells)
+    assert [c.lines for p in layout.parts for c in p.cells] == [[0], [1]]
+    assert [p.kind for p in layout.parts] == ["table", "text"]
+    assert _texts(layout)[1] == ["1880.00"]
+
+
 def test_a_cell_of_several_lines_with_numbers_has_them_all():
     parts = ["Оплата до 05.01.2026", "100 грн за", "кожен місяць оренди"]
     lines = [_line(t, 110, 110 + 40 * i, 400, 130 + 40 * i) for i, t in enumerate(parts)]

@@ -1,4 +1,5 @@
-"""The Sandbox module's agent tools: code.run (and code.write, which builds on it).
+"""The Sandbox module's agent tools: code.write, which writes a script, runs it and returns its
+output in one step, and code.run, which runs a saved script again.
 
 Scripts live in the project's `scripts/` folder. Their inputs are project files, mounted
 read-only; what a script writes to /out becomes project files in `scripts/out/`, From = the
@@ -8,25 +9,32 @@ script. A run with the same script and inputs as a stored run returns that run.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
+import os
 import re
+import shutil
+import time
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from lectern.agent import model_download
+from lectern.agent.context import Counter, TooLong, hold_request, runner_tokenizer
 from lectern.agent.tools import AgentTool, ToolContext, ToolError, ToolResult, page
 from lectern.modules.sandbox.container import IMAGE, RunResult, Sandbox, SandboxError
 from lectern.projects import files
 from lectern.projects.tables import ArtifactRow, MessageRow, ScriptRunRow
+from lectern.projects.text import SPREADSHEET_EXTENSIONS
 from lectern.runners.base import RunnerError
-from lectern.runtime.supervisor import NotAvailable, Priority
-from lectern.runtime.wiring import role_model
+from lectern.runtime.supervisor import Lease, ModelRuntime, NotAvailable, Priority
+from lectern.runtime.wiring import code_key, role_model
 
 SCRIPTS = "scripts"
 OUTPUTS = "scripts/out"
@@ -56,13 +64,22 @@ def _live(ctx: ToolContext) -> list[ArtifactRow]:
         return [r for r in files.live(session) if r.owner_id == ctx.user.id]
 
 
+def script_stem(name: str) -> str:
+    """A script's name as code.run takes it, without the folder and the .py."""
+    return name.removeprefix(f"{SCRIPTS}/").removesuffix(".py")
+
+
 def find_script(ctx: ToolContext, name: str) -> ArtifactRow:
-    """A script in scripts/, by its name with or without the folder and the .py."""
-    stem = name.removeprefix(f"{SCRIPTS}/").removesuffix(".py")
-    wanted = f"{SCRIPTS}/{stem}.py".casefold()
-    for row in _live(ctx):
-        if row.path.casefold() == wanted:
-            return row
+    """A script in scripts/, by its name with or without the folder and the .py, or by the
+    name code.write made of it: "calc-3718.40" was saved as calc-3718-40.py."""
+    stems = [script_stem(name), clean_script_name(name)]
+    if stems[1] == FALLBACK_NAME:  # nothing left of the name ("Звіт"): not just any script.py
+        stems.pop()
+    for stem in dict.fromkeys(stems):
+        wanted = f"{SCRIPTS}/{stem}.py".casefold()
+        for row in _live(ctx):
+            if row.path.casefold() == wanted:
+                return row
     known = ", ".join(r.path for r in _live(ctx) if r.path.startswith(f"{SCRIPTS}/")) or "none"
     raise ToolError(f"No script {name!r} in {SCRIPTS}/. Scripts: {known}.")
 
@@ -121,6 +138,45 @@ def inputs_sha(inputs: list[Input]) -> str:
 # --- the sandbox itself ----------------------------------------------------------------------
 
 
+LEFTOVER_AGE = 3600.0  # seconds: a job folder nothing touched for this long has no run going on
+_IN_USE: set[Path] = set()  # the job folders of this Lectern's tool calls going on
+
+
+@contextlib.asynccontextmanager
+async def job_folder(ctx: ToolContext, box: Sandbox) -> AsyncIterator[Path]:
+    """A fresh folder under the project's .lectern/jobs for one tool call's runs, removed
+    after, through the sandbox: what a script made in /out may be its container user's. Folders
+    a Lectern that crashed or was killed left there go first: those no tool call of this
+    Lectern uses, in which nothing changed for LEFTOVER_AGE."""
+    jobs = ctx.project.root / files.DATA_DIR / "jobs"
+    job_dir = jobs / uuid.uuid4().hex[:12]
+    _IN_USE.add(job_dir)
+    try:
+        clear_leftovers(jobs, time.time())
+        yield job_dir
+    finally:
+        try:
+            await asyncio.shield(box.remove_job(job_dir))  # a Stop mustn't leave it half done
+        finally:
+            _IN_USE.discard(job_dir)
+
+
+def clear_leftovers(jobs: Path, now: float) -> None:
+    with contextlib.suppress(OSError):
+        for entry in jobs.iterdir():
+            with contextlib.suppress(OSError):
+                if entry not in _IN_USE and now - _newest(entry) > LEFTOVER_AGE:
+                    shutil.rmtree(entry, ignore_errors=True)
+
+
+def _newest(folder: Path) -> float:
+    """The latest change in the folder or anything in it; links are not followed."""
+    times = [folder.lstat().st_mtime]
+    for root, folders, names in os.walk(folder):  # os.walk doesn't follow links
+        times += [os.lstat(os.path.join(root, name)).st_mtime for name in folders + names]
+    return max(times)
+
+
 def sandbox_of(ctx: ToolContext) -> Sandbox:
     if ctx.sandbox is None:
         raise ToolError("The script sandbox isn't available here. Say the result is not computed.")
@@ -128,19 +184,29 @@ def sandbox_of(ctx: ToolContext) -> Sandbox:
 
 
 async def ensure_image(ctx: ToolContext) -> Sandbox:
-    """The sandbox, with its image built: asks with a card the first time."""
+    """The sandbox, with its image built: asks with a card the first time. Right after a
+    build, and before the first script since Lectern started, a test script shows that the
+    sandbox can run one: when it can't, the reason comes at once, not as a script's mistake
+    that the coder is asked to fix."""
     box = sandbox_of(ctx)
     try:
-        if await box.image_present():
-            return box
-        if not await ctx.confirm(BUILD_QUESTION):
-            raise ToolError(DECLINED_BUILD)
-        ctx.emit({"type": "progress", "label": "Building the script sandbox", "line": ""})
-        await box.build(
-            lambda line: ctx.emit(
-                {"type": "progress", "label": "Building the script sandbox", "line": line[-200:]}
+        if not await box.image_present():
+            if not await ctx.confirm(BUILD_QUESTION):
+                raise ToolError(DECLINED_BUILD)
+            ctx.emit({"type": "progress", "label": "Building the script sandbox", "line": ""})
+            await box.build(
+                lambda line: ctx.emit(
+                    {
+                        "type": "progress",
+                        "label": "Building the script sandbox",
+                        "line": line[-200:],
+                    }
+                )
             )
-        )
+        if not box.checked:
+            ctx.emit({"type": "progress", "label": "Checking the script sandbox"})
+            async with job_folder(ctx, box) as job_dir:
+                await box.check(job_dir)
     except SandboxError as exc:
         raise ToolError(f"{exc} Say the result is not computed.") from None
     return box
@@ -151,18 +217,16 @@ async def run_script(
 ) -> tuple[ScriptRunRow, RunResult]:
     """Run a stored script, keep the run, and turn its /out files into project files."""
     box = await ensure_image(ctx)
-    job_dir = ctx.project.root / files.DATA_DIR / "jobs" / uuid.uuid4().hex[:12]
     try:
-        result = await box.run(
-            files.inside(ctx.project.root, script.path),
-            {i.name: i.path for i in inputs},
-            job_dir,
-        )
-        run = await run_in_threadpool(_store_run, ctx, script, inputs, result, test_run)
+        async with job_folder(ctx, box) as job_dir:
+            result = await box.run(
+                files.inside(ctx.project.root, script.path),
+                {i.name: i.path for i in inputs},
+                job_dir,
+            )
+            run = await run_in_threadpool(_store_run, ctx, script, inputs, result, test_run)
     except SandboxError as exc:
         raise ToolError(f"{exc} Say the result is not computed.") from None
-    finally:
-        await asyncio.shield(box.remove_job(job_dir))
     return run, result
 
 
@@ -246,7 +310,8 @@ def describe_run(
     refs = [{"kind": "artifact", "id": script.id, "name": script.path, "ref": None}] + [
         {"kind": "artifact", "id": o.id, "name": o.path, "ref": None} for o in outputs
     ]
-    return ToolResult(text, refs=refs, cursor=next_cursor)
+    failed = run.timed_out or run.exit_code != 0 or not ((run.stdout or "").strip() or outputs)
+    return ToolResult(text, refs=refs, cursor=next_cursor, failed=bool(failed))
 
 
 # --- code.run --------------------------------------------------------------------------------
@@ -294,8 +359,9 @@ def _manifest_inputs(ctx: ToolContext, script: ArtifactRow) -> list[str]:
 CODE_RUN = AgentTool(
     name="code.run",
     description=(
-        "Run a script from scripts/ in the sandbox (no network) and get its output. Use it "
-        "for exact results. Files it writes to /out are saved to scripts/out/."
+        "Run a script already saved in scripts/ again, in the sandbox (no network), and get its "
+        "output: on other inputs, or the next page of a long output. Files it writes to /out "
+        "are saved to scripts/out/."
     ),
     params=RunParams,
     run=_code_run,
@@ -311,13 +377,15 @@ PRINTED_NOTHING = (
     "print it, labelled."
 )
 CODER_MAX_TOKENS = 1500
+# code.write's result is the script's output, as code.run would give it.
+WRITE_RESULT_TOKENS = 800
 CODER_TEMPERATURE = 0.2
 PREVIEW_LINES = 5
 # Of the person's own message given to the coder: a message may be 100,000 characters (a
 # pasted table), the coder's context 8,192 tokens, and the brief carries the task anyway.
 PERSON_CHARS = 2000
 PREVIEW_LINE_CHARS = 300
-SHEET_SUFFIXES = {".xlsx", ".xlsm"}
+SHEET_SUFFIXES = SPREADSHEET_EXTENSIONS
 SHEET_PREVIEW_CHARS = 2000  # of one workbook's preview: forty sheets or wide ones are cut
 SHEET_MARK = "\x1e"  # starts each file's part of the preview: no cell holds a record separator
 # Run in the sandbox before the coder is asked: what pandas, the reader its script will use,
@@ -342,18 +410,35 @@ CODER_SYSTEM = """You write one Python 3.12 script for a sandbox. Rules:
 - Only the standard library and numpy, pandas, python-dateutil and openpyxl are installed.
 - Print the result to standard output, clearly labelled. Write files only to /out.
 - Compute everything; never hard-code a result you were asked to compute.
+- Dates, weekdays and durations: use datetime (and dateutil), never a calendar formula of your
+  own.
 - The person's own message comes first. Where it and the task differ on a number, a date or a
   condition, the person's message is right; work out everything else in the script (days
   between dates, weekdays, totals), whatever the task says they are.
-- A tax included in a price is already part of it: 20% VAT included in 120.00 is
-  120.00 * 0.2 / 1.2 = 20.00. A tax on or added to a net price is price * rate: 20% VAT on
-  100.00 is 20.00.
+- A tax included in a price is already part of it: 10% tax included in 330.00 is
+  330.00 * 0.1 / 1.1 = 30.00. A tax on or added to a net price is price * rate: 10% tax on
+  300.00 is 30.00.
 - Reply with the whole script in one ```python block, and nothing else."""
+
+
+SCRIPT_NAME_CHARS = 61
+FALLBACK_NAME = "script"
+
+
+def clean_script_name(name: str) -> str:
+    """A name the model gave a script, made a file name: without a folder or the .py,
+    lower case, and every run of other characters a dash. The 4B named one
+    "calc-23-percent-3718.40", and a refusal over the dot cost the turn a call. Nothing
+    left (a name in Cyrillic): "script", which a name taken already makes "script (2)"."""
+    stem = script_stem(name.strip().casefold())
+    stem = re.sub(r"[^a-z0-9_]+", "-", stem)
+    stem = re.sub(r"^[-_]+", "", stem)[:SCRIPT_NAME_CHARS].rstrip("-_")
+    return stem or FALLBACK_NAME
 
 
 class WriteParams(BaseModel):
     name: str = Field(
-        pattern=r"^[a-z0-9][a-z0-9_-]{0,60}$",
+        pattern=rf"^[a-z0-9][a-z0-9_-]{{0,{SCRIPT_NAME_CHARS - 1}}}$",
         description='A short file name for the script, e.g. "penalty-by-due-day".',
     )
     brief: str = Field(
@@ -361,8 +446,8 @@ class WriteParams(BaseModel):
         max_length=4000,
         description=(
             "What the script must compute, with the person's numbers, dates and file names "
-            'copied as they wrote them, in words when they wrote words ("from one to two '
-            'hundred"). Work nothing out here: the script does.'
+            'copied as they wrote them, in words when they wrote words ("a dozen"). Work '
+            "nothing out here: the script does."
         ),
     )
     inputs: list[str] = Field(
@@ -374,6 +459,11 @@ class WriteParams(BaseModel):
         default="", max_length=1000, description="What it should print, e.g. one line per due day."
     )
 
+    @field_validator("name", mode="before")
+    @classmethod
+    def _a_file_name(cls, value: object) -> object:
+        return clean_script_name(value) if isinstance(value, str) else value
+
 
 async def _code_write(ctx: ToolContext, params: WriteParams) -> ToolResult:
     # A call with no inputs whose brief names a project file ("Read hours.xlsx and sum…") is
@@ -383,19 +473,18 @@ async def _code_write(ctx: ToolContext, params: WriteParams) -> ToolResult:
     inputs = await run_in_threadpool(find_inputs, ctx, names)
     box = await ensure_image(ctx)
     await ensure_coder(ctx)
-    job_dir = ctx.project.root / files.DATA_DIR / "jobs" / uuid.uuid4().hex[:12]
     try:
-        return await _write_and_test(ctx, box, params, inputs, job_dir)
+        async with job_folder(ctx, box) as job_dir:
+            return await _write_and_test(ctx, box, params, inputs, job_dir)
     except (NotAvailable, RunnerError) as exc:
-        # The coding model couldn't be loaded (too big for the memory left, or its server
+        # The model that writes the scripts (the chat's, or a coder an admin chose) couldn't
+        # be loaded (too big for the memory left, or its server
         # didn't start). The chat carries on, and the model says the result isn't computed.
         reason = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
         raise ToolError(
-            f"The coding model couldn't start: {reason} Show the formula and say the result "
-            "is not computed."
+            f"The model that writes the script couldn't start: {reason} Show the formula and "
+            "say the result is not computed."
         ) from None
-    finally:
-        await asyncio.shield(box.remove_job(job_dir))
 
 
 async def _write_and_test(
@@ -406,22 +495,27 @@ async def _write_and_test(
     messages = [{"role": "system", "content": CODER_SYSTEM}, {"role": "user", "content": request}]
     loop_time = asyncio.get_running_loop().time
     started = loop_time()
-    async with ctx.runtime.lease("code", Priority.CHAT) as lease:
+    # The chat's own server when the chat model writes the scripts, as it does unless an admin
+    # chose a coding model: nothing more loads.
+    async with ctx.runtime.lease(code_key(ctx.runtime), Priority.CHAT) as lease:
+        counter = Counter(runner_tokenizer(lease.client))
         ctx.emit(
             {
                 "type": "progress",
-                "label": f"Coding model {lease.model_id} ready",
+                "label": f"{lease.model_id} ready to write the script",
                 "seconds": round(loop_time() - started, 1),
             }
         )
         problem = ""
-        for attempt in range(MAX_FIXES + 1):
+        fixes = MAX_FIXES if ctx.fixes is None else ctx.fixes
+        for attempt in range(fixes + 1):
             if problem:
+                # Only the latest failed attempt stays: three of 1,500 tokens each, with their
+                # errors, outgrew the 4B's 8,192 context.
+                del messages[2:-1]
                 messages.append({"role": "user", "content": problem})
-                ctx.emit(
-                    {"type": "progress", "label": f"Fixing the script ({attempt}/{MAX_FIXES})"}
-                )
-            reply = await _ask_coder(lease.client, messages)
+                ctx.emit({"type": "progress", "label": f"Fixing the script ({attempt}/{fixes})"})
+            reply = await _ask_coder(ctx.runtime, lease, counter, messages)
             messages.append({"role": "assistant", "content": reply})
             code = extract_code(reply)
             if code is None:
@@ -451,7 +545,7 @@ async def _write_and_test(
                 problem = output_problem(result, params.expected_output)
                 # A missing label is only a shape check: on the last try it doesn't outrank
                 # a script that printed its result.
-                if not problem or (attempt == MAX_FIXES and problem != PRINTED_NOTHING):
+                if not problem or (attempt == fixes and problem != PRINTED_NOTHING):
                     return await run_in_threadpool(
                         _save_script, ctx, params, inputs, code, result, lease.model_id
                     )
@@ -462,7 +556,7 @@ async def _write_and_test(
                 + f". Error output:\n{result.stderr[-ERROR_TAIL:]}\nFix the script."
             )
     raise ToolError(
-        f"Couldn't write a working script after {MAX_FIXES} fixes. Last problem: {problem[:600]} "
+        f"Couldn't write a working script after {fixes} fixes. Last problem: {problem[:600]} "
         "Show the formula and say the result is not computed."
     )
 
@@ -498,18 +592,32 @@ def output_labels(expected_output: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-async def _ask_coder(client, messages: list[dict]) -> str:  # noqa: ANN001
-    response = await client.post(
-        "/v1/chat/completions",
-        json={
-            "messages": messages,
-            "max_tokens": CODER_MAX_TOKENS,
-            "temperature": CODER_TEMPERATURE,
-            "stream": False,
-        },
-    )
+async def _ask_coder(
+    runtime: ModelRuntime, lease: Lease, counter: Counter, messages: list[dict]
+) -> str:
+    """One request to the coder. It holds its share of the server's context, as each chat
+    call does: on the chat's own server other chats' calls, and their scripts, draw on the
+    same context, and when the requests running outgrow it every one of them fails. Thinking
+    off: a Qwen3.5 thinks first by default, and spends the reply's tokens on it."""
+    try:
+        async with hold_request(runtime, lease, messages, CODER_MAX_TOKENS, counter=counter):
+            response = await lease.client.post(
+                "/v1/chat/completions",
+                json={
+                    "messages": messages,
+                    "max_tokens": CODER_MAX_TOKENS,
+                    "temperature": CODER_TEMPERATURE,
+                    "stream": False,
+                    "chat_template_kwargs": {"enable_thinking": False},
+                },
+            )
+    except TooLong as exc:
+        raise ToolError(
+            f"Writing the script failed: the request is too long for {lease.model_id} ({exc}). "
+            "Shorten the brief, or show the formula and say the result is not computed."
+        ) from None
     if response.status_code != 200:
-        raise ToolError(f"The coding model failed: {response.text[:300]}")
+        raise ToolError(f"Writing the script failed: {response.text[:300]}")
     return response.json()["choices"][0]["message"].get("content") or ""
 
 
@@ -657,15 +765,20 @@ def _save_script(
             text=json.dumps(manifest, indent=2, ensure_ascii=False),
             origin=files.Origin("artifact", id=script.id), folder=SCRIPTS,
         )  # fmt: skip
-    _store_run(ctx, script, inputs, result, test_run=True)
+    run = _store_run(ctx, script, inputs, result, test_run=True)
     lines = code.count("\n")
-    # The output isn't given here, only that the test passed: the answer must come from
-    # code.run, the one place results are read from (and which returns this test run at once).
-    return ToolResult(
-        f"Wrote {script.path} ({lines} lines) with {model_id}; its test run passed. "
-        f'Now call code.run(name="{Path(script.path).stem}") and answer from its output.',
-        refs=[{"kind": "artifact", "id": script.id, "name": script.path, "ref": None}],
+    stem = Path(script.path).stem
+    # Writing and running are one step: the model gets the output here, as code.run gives it,
+    # and needs no second call to read it (docs/agent.md, "Exact answers").
+    ran = describe_run(ctx, script, run, cursor=None, max_tokens=WRITE_RESULT_TOKENS, cached=False)
+    text = (
+        f"Wrote {script.path} ({lines} lines) with {model_id}, and ran it. Answer from its "
+        f"output.\n{ran.text}"
     )
+    if ran.cursor is not None:  # code.write takes no cursor: page's own line would mislead
+        text = text.replace(f'call again with cursor="{ran.cursor}"', "the rest below")
+        text += f'\nFor the rest of the output: code_run with name="{stem}", cursor="{ran.cursor}".'
+    return ToolResult(text, refs=ran.refs, failed=ran.failed)
 
 
 def _input_path(session, item: Input) -> str:  # noqa: ANN001
@@ -675,7 +788,10 @@ def _input_path(session, item: Input) -> str:  # noqa: ANN001
 
 async def ensure_coder(ctx: ToolContext) -> None:
     """The coding model on disk: asks with a card to download it the first time, and waits
-    for the download, reporting its progress."""
+    for the download, reporting its progress. Nothing to do when the chat's model writes the
+    scripts: it is the chat's, which the chat already runs on."""
+    if code_key(ctx.runtime) == "main":
+        return
     entry = role_model(ctx.runtime, "code")
     if entry is None:
         raise ToolError("No coding model is set for this computer. Say the result is not computed.")
@@ -705,14 +821,34 @@ async def ensure_coder(ctx: ToolContext) -> None:
         )
 
 
+def _runs_the_script(result: ToolResult, tool: str, arguments: str) -> bool:
+    """A failed code.run of the script just saved: it can run now (issue #224, a run
+    before the write found no script, and the run after it was refused as a repeat). The
+    script saved, from the result's ref, not the name asked for: a file is never replaced,
+    so a second "penalty" is saved as "penalty (2)"."""
+    if tool != CODE_RUN.name:
+        return False
+    asked = json.loads(arguments)["name"]
+    if script_stem(asked).casefold() in {
+        script_stem(ref["name"]).casefold() for ref in result.refs
+    }:
+        return True
+    cleaned = clean_script_name(asked)  # nothing left of it ("Звіт"): matches no other script
+    return cleaned != FALLBACK_NAME and cleaned in {
+        clean_script_name(r["name"]) for r in result.refs
+    }
+
+
 CODE_WRITE = AgentTool(
     name="code.write",
     description=(
-        "Have the coding model write a Python script for an exact result (arithmetic, dates, "
-        "sums, percentages, tables). Give a brief with every number it needs. The script is "
-        "saved to scripts/ and test-run; then call code.run to get the result."
+        "Compute an exact result (arithmetic, dates, sums, percentages, counts, tables): a "
+        "Python script is written from your brief, saved to scripts/, run in the sandbox, and "
+        "its output comes back, or why it couldn't be computed. Give the brief every number, "
+        "date and file it needs."
     ),
     params=WriteParams,
     run=_code_write,
-    max_tokens=600,
+    max_tokens=WRITE_RESULT_TOKENS + 200,  # the output, and the line before it
+    retries=_runs_the_script,
 )

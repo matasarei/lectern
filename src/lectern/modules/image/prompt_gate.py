@@ -5,11 +5,14 @@ The chat's model writes its prompt with the whole conversation and every tool in
 call that sees only the request and the image model's own guide (`ImageSettings.prompt_guide`
 in the catalog) writes a better one. With reference pictures the call goes to the vision model
 (the `ocr.hand` role), which sees them and can say what to take from each; without, to the
-chat's model. The reply is plain text, not held to a schema, so it works on MLX too.
+chat's model. The reply is plain text, not held to a schema.
 
 The gate never stands in the way of a picture: when it fails (no model, an error, a timeout,
 an empty reply) the draft stays as it was and the card says why. The person can change the
 prompt on the card either way.
+
+For a child's account the instructions end with CHILD_RULES (lectern.agent.prompts): the
+prompt is text the card shows, and what the picture is drawn from.
 """
 
 from __future__ import annotations
@@ -25,6 +28,9 @@ from dataclasses import dataclass
 import httpx2
 from PIL import Image
 
+from lectern.agent.context import TooLong, hold_request
+from lectern.agent.prompts import child_rules
+from lectern.core.auth import User
 from lectern.modules.image.generate import Reference
 from lectern.runtime.supervisor import ModelRuntime, NotAvailable, Priority
 
@@ -34,6 +40,10 @@ TIMEOUT = 60.0  # seconds for the rewrite, the model's loading not included
 MAX_TOKENS = 400
 MAX_PROMPT = 1500  # GenerateParams.prompt's own limit
 VISION_SIDE = 768  # the longest side of a reference shown to the vision model
+# The most one reference takes of the vision model's context: the vision models are Qwen3-VL's,
+# whose 16-pixel patches merged two by two make a token of each 32-pixel square, and its start
+# and end markers.
+PICTURE_TOKENS = (VISION_SIDE // 32) ** 2 + 2
 
 # A model's guide says how it wants its prompt written; what to do with reference pictures is
 # said here, and only when there are some: told about them with none given, the 4B wrote "take
@@ -92,14 +102,19 @@ async def rewrite(
     references: Sequence[Shown] = (),
     can_take_references: bool = True,
     asked: str | None = None,
+    user: User | None = None,
 ) -> Gated:
     """The draft rewritten by the image model's guide, from what the person `asked` (their
-    message) when it is known; or the draft and why it was kept."""
+    message) when it is known; or the draft and why it was kept. `user`: whom it is written
+    for (a child's account gets its rules)."""
     if runtime is None:
         return Gated(draft, "no model could rewrite it here")
     see = any(r.picture is not None for r in references)
     messages = [
-        {"role": "system", "content": INSTRUCTIONS.format(guide=guide or GENERAL_GUIDE)},
+        {
+            "role": "system",
+            "content": INSTRUCTIONS.format(guide=guide or GENERAL_GUIDE) + child_rules(user),
+        },
         # Decoding and encoding the pictures is Pillow's work: not on the event loop
         {
             "role": "user",
@@ -117,11 +132,17 @@ async def rewrite(
     }
     role = "ocr.hand" if see else "main"
     try:
-        async with runtime.lease(role, Priority.CHAT) as lease:
-            async with asyncio.timeout(TIMEOUT):
-                response = await lease.client.post("/v1/chat/completions", json=body)
+        async with (
+            runtime.lease(role, Priority.CHAT) as lease,
+            # The chat's own model may be answering chats meanwhile: they share its context.
+            hold_request(runtime, lease, messages, MAX_TOKENS, picture_tokens=PICTURE_TOKENS),
+            asyncio.timeout(TIMEOUT),
+        ):
+            response = await lease.client.post("/v1/chat/completions", json=body)
     except NotAvailable as exc:
         return Gated(draft, f"no model could rewrite it ({exc})")
+    except TooLong as exc:
+        return Gated(draft, f"the request was too long for the model ({exc})")
     except TimeoutError:
         return Gated(draft, f"rewriting it took over {TIMEOUT:.0f} s")
     except httpx2.HTTPError as exc:
@@ -154,7 +175,7 @@ def _request(
 ) -> str | list[dict]:
     """The user message: what the person asked and the chat's draft (or the draft alone), then
     the references by number, with their pixels when the model can see them."""
-    if asked and asked.strip() != draft.strip():  # on MLX the typed text is the draft
+    if asked and asked.strip() != draft.strip():  # the same text is said once
         lines = [f"The person asked: {asked}", f"The chat's draft: {draft}", FROM_THE_ASKING]
     else:
         lines = [f"The request: {draft}"]

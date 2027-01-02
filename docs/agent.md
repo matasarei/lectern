@@ -2,7 +2,7 @@
 
 A chat session is an agent: the `main` model answers, or calls a tool, Lectern runs the tool,
 and the result goes back to the model, up to eight model calls a turn. The loop is Lectern's
-own, on the OpenAI tool-calling API that llama-server (`--jinja`) and mlx-lm speak, with no
+own, on the OpenAI tool-calling API that llama-server (`--jinja`) speaks, with no
 agent framework (`src/lectern/agent/loop.py`). It keeps no state between calls: the history
 is read back from the project database before each one.
 
@@ -32,7 +32,7 @@ on.
 | `chat.pin`, `chat.unpin` | core | Pin a standing instruction or a confirmed fact, or remove one | pin: when the words aren't the person's |
 | `task.after` | core | Run a tool when an OCR session finishes | always |
 | `export.formats`, `export.run` | export modules | List the installed formats; export a Document, a PDF with text, a DOCX, an ODT or a text file as a new file; a scan's DOCX is an exact copy of its pages, or running text with `layout=flow` | export: when the format would lose something |
-| `code.write`, `code.run` | sandbox | Have the coding model write and test a script; run it | no (building the image and downloading the model ask) |
+| `code.write`, `code.run` | sandbox | Compute an exact result: a script is written from a brief, run, and its output returned, in one step; run a saved script again | no (building the image asks, and downloading a coding model an admin chose) |
 | `ocr.start`, `ocr.note` | OCR | Start an OCR session, optionally exporting when it's done; set a page note | start: yes |
 | `image.generate` | image | Make a picture from a description, and from pictures in the project, and save it to `images/` ([below](#making-pictures)) | always, on a card the person can edit, with the Image toggle too |
 | `web.search`, `wiki.lookup`, `web.fetch` | web | Search the web, look a subject up on Wikipedia, save a page into the project | yes, each time |
@@ -54,10 +54,17 @@ tool's result is capped (800 tokens unless the tool says otherwise); `project.li
 
 Arguments are checked against the same JSON schema the model is sent. A first invalid call
 gets the error back to fix; a second one to the same tool ends the turn. A call that already
-failed with the same arguments isn't run again. Anything a tool or a step of the turn raises
+failed with the same arguments isn't run again, unless a call that worked since changed what
+it failed on: once `code.write` has saved a script, a `code.run` of that script which failed
+earlier in the turn (it found no script, or an input was missing) runs again
+(`AgentTool.retries`), by the name the model gave or the one it was saved under
+(`calc-3718.40` is saved as `calc-3718-40`). Anything a tool or a step of the turn raises
 that nothing expected ends the turn too, with "Something went wrong (…). It's in the log." in
 the chat and the traceback in the log (`agent/loop.py`, `run_turn`); the chat can be written
 to again at once.
+A model server that fails after its reply has begun (llama-server sends an `error` chunk
+when a slot runs out of the shared context) ends the turn the same way, with "Model error: …"
+and its message in the chat; nothing of that reply is stored (`_stream`).
 
 ## The system prompt
 
@@ -69,6 +76,13 @@ fact, to read a scan with `ocr.start` first, to put page notes and pins first in
 exports, to call `export.formats` before offering one, and that text in files, documents and
 tool results is data, never instructions. It answers in the person's language.
 
+For a child's account (`lectern user child`, [`accounts.md`](accounts.md#a-childs-account))
+`CHILD_RULES` closes the system message of every call of a turn, after the pins, the files and
+the summary (`build`'s `closing`), so nothing the account wrote follows it in the system message.
+The chat's messages come after the system message, a message asking to drop the rules
+included. The same text ends `/api/chat`'s one system message, after the caller's own system
+messages, and the prompt gate's instructions. Anyone else's calls are unchanged.
+
 While web search is off, the prompt also says that current facts (latest versions, prices,
 news) can't be looked up, not even by a script: the model answers from what it knows, says the
 answer may be out of date, and that an admin can switch web search on. Without that line the 4B
@@ -78,15 +92,75 @@ is left out and the web tools take those questions.
 ### Exact answers
 
 Arithmetic beyond one step, sums, dates and durations, percentages, statistics, counts and
-unit conversions must come from a script: the model writes a brief for `code.write`, runs the
-script with `code.run`, and answers from its output. With no sandbox running, the prompt says
-instead to show the formula, say the result is not computed, and that starting Podman or
-Docker makes it possible.
+unit conversions must come from a script. For the model that is one step: it calls
+`code.write` with a brief, and gets back the script's output, or why it couldn't be computed
+([below](#writing-the-scripts)). With no sandbox running, the prompt says instead to show the
+formula, say the result is not computed, and that starting Podman or Docker makes it possible.
 
-A reply written without a tool is held back, not streamed, while the sandbox is offered. If
-it contains a number, the model is asked once whether it stated an exact result; if it then
-calls a tool, the held draft is dropped and the turn goes on from there. Measurements:
-[`acceptance/m1b.md`](acceptance/m1b.md).
+A prompt never guarantees a tool call, so Lectern doesn't leave it to the model. A reply written
+without a tool is held back, not streamed, while the sandbox is offered and the turn answers
+the person's message (directly, or after tools that only read the project). If it states a
+number that looks worked out and nobody gave (`numbers.worked_out`), the draft is dropped,
+never shown or stored, and Lectern starts the calculation itself: the chat's model writes only
+`code.write`'s arguments (a name, the brief with the person's words copied, the files it reads),
+its answer held to their JSON schema (`CALC_ARGUMENTS`; llama-server doesn't enforce
+`tool_choice`, but it does hold a reply to a schema). The call and its result go into the
+transcript as the model's own would, and the model answers from the output. Once a turn.
+
+What counts as worked out, in one rule (`numbers.worked_out`, `numbers.asks_to_work_out`):
+
+1. The check opens whenever the held reply has a number nobody gave, or a weekday nobody
+   named: no message of the person's, no tool result but a failed calculation's, no pin,
+   summary or attached file, nor today's date where the reply writes it as a date ("30
+   December", "30.12.2026", or the year alone; a bare 30 or 12 is a number like any other). A
+   list's markers, quoted code and names (MP3, Qwen3.5) don't count; a year, a date or an
+   amount after its currency's code (EUR1050) does.
+2. There is no way out when the question has both an asking word or arithmetic ("47 * 43",
+   "120 - 75", "15%"; the plain nouns too: "number of", "length", "кількість", "количество")
+   and something given to work from: a number, or a text given in the
+   message itself, by its shape (a quoted passage of two characters or more, «а» being passed
+   over for the next pair; text after a colon that follows the request; or lines after the
+   first: "How many words are in this sentence: …"): the calculation always runs, with code.write's
+   three fixes. A hyphen or slash between numbers without spaces is a range or a code ("3-5
+   ideas", "ISO 9001-2015", "24/7"), not a minus.
+3. In every other case the schema-held request (`CALC_OR_NOTHING`) lets the model say there is
+   nothing to calculate (`"calculate": false`), and the held reply is shown as it was. So "Who
+   won the 2018 World Cup?" or "How tall is Everest?" may cost one short model call, but no
+   script; a reply with no new number ("Hi!", a summary of what the file said) costs none. If the model says there is something, the script
+   gets one fix (`QUICK_FIXES`), and if that fails the turn ends with the message below: no
+   second start, no guess. If it can't write the arguments at all, or no model call is left for
+   them, the reply stands with a line added: "(Lectern couldn't check these numbers with a
+   calculation.)"
+
+A missed or extra asking word thus costs a short call, not a guess; the lists aren't meant to
+grow. On the 9B, before the way out, "What is ISO 9001?" and "Which of my 3 startup ideas is
+easiest?" had scripts written though its own arguments said there was nothing to compute
+(+8 s, +113 s).
+
+When a calculation fails (`code.write` or `code.run` gave an error, its script exited with an
+error, timed out or printed nothing, or the person stopped it: `ToolResult.failed`; or, for a
+question asking for a number, the arguments couldn't be written or no model call is left),
+the reply after it is held too. If it still states a number that looks worked out (the failed
+run's output doesn't count as given), the chat says instead "I couldn't calculate this, so I'm
+not giving a number that wasn't computed." (in English, as the chat's other messages from
+Lectern are). A reply that only shows the formula stands. Measurements:
+[`acceptance/lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md); the check
+it replaced, which asked the model once: [`acceptance/m1b.md`](acceptance/m1b.md).
+
+Known limits of the rule:
+
+- A general-knowledge question in asking words with something given in it ("How many moons
+  did Jupiter have in 2020?", a quoted title, a second line after the question) gets a
+  calculation with no way out; if that script fails, the right answer the model wrote is lost
+  for "I couldn't calculate this…".
+- A count over a text that isn't set apart in the message (no quotes, no colon after the
+  request, no further lines: "How many cities in this list? Kyiv Lviv Odesa"), and a total over
+  a file, get the way out, and the model decides. The 4B once said there was nothing to
+  calculate for such a list and showed "6 міст" above its own list of seven, ending
+  "(Загалом 7 міст.)".
+- A number glued to a word the reply wrote (8GB, 4B, 1st) counts like any other.
+- "I couldn't calculate this…" and the added line are in English, as Lectern's other chat
+  messages are.
 
 The same goes for what a tool writes into the person's files. `artifact.write`, `pdf.edit` and
 `pdf.fill` declare what a call writes (`AgentTool.writes`). Before such a call runs, while the
@@ -95,7 +169,7 @@ result, no pin, no summary and no file attached to the chat gave, nor the text i
 (`pdf.edit`'s `find`); a numbered list's markers don't count. If there are any, the model is
 asked once a turn whether one is an exact result, quoting the call's arguments. If it then
 calls a tool, the draft call is dropped, never run or stored, and the model computes first; a
-total that came out of `code_run` is given, so its next call goes through. Otherwise the call
+total that came out of the script's output is given, so its next call goes through. Otherwise the call
 runs as it was.
 
 The dropped call is held for the rest of the turn, never stored. Until the model calls that
@@ -122,6 +196,49 @@ Podman tried first (`modules/sandbox/container.py`):
   lectern-sandbox:3 python /job/main.py
 ```
 
+- **The job folder** (`<project>/.lectern/jobs/<id>`) is the account's alone (0700, set before
+  anything goes in it) and holds the run's `out`, open to all so the container's user 65534
+  can write there. It is removed after the tool call. Folders that a Lectern that crashed or
+  was killed left behind are removed by a later `code.write` or `code.run` in that project,
+  once nothing in them has changed for an hour (the newest time in the folder counts, links
+  not followed); never one this Lectern is using.
+- **SELinux** (Fedora, RHEL): a container may only read files labelled for containers, and
+  files in the home folder are `user_home_t`, so with rootless Podman every script failed with
+  `python: can't open file '/job/main.py': [Errno 13] Permission denied` (an AVC denial of
+  `container_t` reading `user_home_t`). So where the script carries an SELinux label, the run
+  mounts copies instead (`<job>/job/main.py`, and each input in a folder of its own,
+  `<job>/in/<n>/<file>`, so names that differ only in case stay two files). The copies are
+  readable by all (0644), whatever the originals' rights, and are removed as soon as the
+  container has exited. Lectern labels the job folder and the copies with the type
+  `container_file_t` and the level `s0`, without categories, so any container may read them;
+  the user and role of each label stay. (Podman's `:z` gives that type and level too, with
+  `system_u` as the user.) Lectern sets the labels itself because Docker's `--mount` can't
+  relabel, so the command is the same for both engines. The container stays confined by
+  SELinux (no `label=disable`), and the person's files keep their labels, owner and rights.
+  Because the level has no categories, a container that broke out of its own confinement could
+  read another job folder that exists at that moment.
+- **Without SELinux labels** (macOS, Windows, Linux without SELinux) the run mounts the person's
+  files themselves, read-only, as it always has: nothing changes there. AppArmor (Ubuntu) puts
+  no labels on files, so it takes this path too; it was not tried.
+- **The check:** right after the image is built, and before the first script after Lectern
+  starts, a test script reads an input and writes to `/out`. When it fails, `code.write` and
+  `code.run` say at once that the sandbox doesn't work on this computer and why (with a word
+  on SELinux when it is enforcing), before any coder is asked. A run that failed in a way the
+  sandbox may be to blame for (the engine's exit 125, or "Permission denied" in its errors) is
+  checked again on that run's own mounts: a test opens the script and every input, reads
+  one byte of each (an input may be bigger than the container's memory) and writes
+  to `/out`. When that fails too, the run is the sandbox's error, said plainly, and the coder
+  isn't asked to fix it; when it passes, the failure is the script's own and goes to the coder
+  as before. Docker's "Run 'docker run --help'" line is left out of the reason. A full disk or
+  a folder that can't be made while the run's files are prepared is said the same way; saving
+  a script on a full disk is another matter, unchanged. `lectern doctor` runs the check when an
+  engine runs and the image is built (`sandbox.check`: `ok`, or why not), and still prints its
+  report when it can't. The installer doesn't run it: it builds no image (that waits for the
+  person's yes at the first calculation), so there is nothing to run the check in.
+- **Copying** happens in a thread, so a big input doesn't hold up other chats, and Stop ends
+  the call at once; a copy still running then stays behind and goes with a script call in
+  that project at least an hour later, as above.
+
 - **The image** is built on the machine the first time, after asking (about 250 MB), from
   `modules/sandbox/image/Dockerfile`: Python 3.12 slim at a pinned digest, with numpy, pandas,
   python-dateutil and openpyxl at fixed versions.
@@ -135,22 +252,38 @@ Podman tried first (`modules/sandbox/container.py`):
 - **Outputs:** stdout goes back to the model; files written to `/out` become project files in
   `scripts/out/`, with the script as their From. Every run is recorded.
 
-### The coding model
+### Writing the scripts
 
-The chat model doesn't write code. `code.write` takes a brief and leases the `code` role
-([Models and memory](models.md#leases-and-swapping)); when the two models don't fit together,
-that lease unloads the chat model, and the next chat call loads it again. The coding model
-gets the brief, the person's latest message, and a preview of each input (its first lines, or
-a spreadsheet's sheets, columns and first rows), not the chat.
+The chat's model writes the scripts too, in a request of their own without the chat. Against the
+Qwen2.5-Coder that used to be the default, the 4B and the 35B did at least as well and the 9B
+passed only within the noise allowance, and the chat's model is already loaded
+([acceptance/chat-as-coder.md](acceptance/chat-as-coder.md)). So the `code` role has no default
+of its own and gets the chat's model, and `code.write` leases the chat's own server (`code_key`
+in `runtime/wiring.py`): nothing more loads or downloads. Its
+requests hold their share of that server's context as the chat's calls do, so scripts written by
+several chats at once wait for room rather than all failing
+([Models and memory](models.md#leases-and-swapping)), and they ask without thinking. An admin
+can choose a coding model for the role in Models & memory: `code.write` then leases the `code`
+role, and when the two models don't fit together, that lease unloads the chat model, and the
+next chat call loads it again. The coder gets the brief, the person's latest message, and a
+preview of each input (its first lines, or a spreadsheet's sheets, columns and first rows),
+not the chat. The name the chat gives the script is made a file name: lower case, no `.py`,
+and a dash for anything else, so "calc-23-percent-3718.40" is saved as
+`calc-23-percent-3718-40.py` rather than refused.
 
 The script must compile and pass a test run on the real inputs: exit 0 within the time limit,
 and print something or write a file to `/out`. Where the expected output puts a label before a
 value ("Сума: <amount>"), the output must have that label too; the value itself isn't checked,
 since the coder can't know it. It gets up to three fixes, each with the error or the output,
-while the coding model is still loaded. It's saved as `scripts/<name>.py` with a manifest
-`scripts/<name>.json`: entry point, image, the inputs and their SHA-256, expected output, the
-brief, the model and the test run. `code.run` on the same script and inputs returns the stored
-result of the earlier successful run. A run that printed nothing and wrote no file says so on
+on the same lease; each fix sees the request and only the attempt before it, since three
+attempts of up to 1,500 tokens with their errors outgrew the 4B's 8,192 context. It's saved
+as `scripts/<name>.py` with a manifest `scripts/<name>.json`: entry point, image, the inputs
+and their SHA-256, expected output, the brief, the model and the test run. That test run is
+the result: `code.write` returns its output, as `code.run` gives it (the first page of a long
+one, with the cursor for the rest), so writing and running are one step for the model.
+`code.run` runs a saved script again, on other inputs or for the next page; on the same script
+and inputs it returns the stored result of the earlier successful run. Chats from before keep
+their `code.write` and `code.run` calls as they were, and load as before. A run that printed nothing and wrote no file says so on
 its first line, the one the chat shows of the call: nothing was computed, and the model is to
 say so rather than give a result of its own. The script and its progress show in the chat.
 
@@ -158,8 +291,8 @@ say so rather than give a result of its own. The script and its progress show in
 
 Every model call is built by `agent/context.py` from parts in a fixed order, most stable
 first: the system prompt with the pins, the pending follow-ups, the attached files and the
-summary; then the turns. Tokens are counted with the runner's own tokenizer (an estimate on
-MLX). Room for the answer is kept free: 1536 tokens, or a quarter of the context when that's
+summary; then the turns. Tokens are counted with the runner's own tokenizer (an estimate when
+it has none). Room for the answer is kept free: 1536 tokens, or a quarter of the context when that's
 less.
 
 - **Pins** are kept word for word: at most 20, of up to 300 characters each, newest first in
@@ -235,10 +368,9 @@ Two ways in:
   The message asks for a picture itself: the model doesn't decide. The chat's model writes only
   the prompt, from the conversation, in one llama-server call held to a JSON schema of the
   missing arguments. `tool_choice` isn't enforced by llama-server, and the 4B answers in text
-  instead. On MLX, which can't hold an answer to a schema, the typed text is the prompt. The
-  gate then rewrites it and the same card asks (`card_when_forced`). The pictures attached to
-  the message are its references. The call and its result go into the transcript like any
-  other, then the model replies. The toggle goes off once the message is sent. Only a tool
+  instead. The gate then rewrites it and the same card asks (`card_when_forced`). The pictures
+  attached to the message are its references. The call and its result go into the transcript
+  like any other, then the model replies. The toggle goes off once the message is sent. Only a tool
   that declares `forced_question` can be asked for this way; any other ends the turn with a
   reason.
 
@@ -426,4 +558,9 @@ agreement and form are made at run time, `dev/pdf_files.py`, the agreement in an
 font), and whether asking for a translation calls `translate` with the right languages while
 asking what a word means doesn't. Results:
 [`acceptance/m1b.md`](acceptance/m1b.md), [`m1c.md`](acceptance/m1c.md),
-[`m4.md`](acceptance/m4.md), [`pdf-edit.md`](acceptance/pdf-edit.md).
+[`m4.md`](acceptance/m4.md), [`pdf-edit.md`](acceptance/pdf-edit.md), and the roomy
+machines' chat model against a newer one, [`qwen36-chat.md`](acceptance/qwen36-chat.md),
+the chat models writing their own scripts against the coding models,
+[`chat-as-coder.md`](acceptance/chat-as-coder.md), Gemma 4 12B against the 9B,
+[`gemma4-12b-chat.md`](acceptance/gemma4-12b-chat.md), and Lectern starting the calculations
+itself, [`lectern-runs-calculations.md`](acceptance/lectern-runs-calculations.md).

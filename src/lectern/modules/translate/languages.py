@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
+from typing import Literal
 
 import yaml
 from sqlalchemy.orm import Session, sessionmaker
@@ -116,11 +117,11 @@ def scores() -> dict[str, dict[str, float]]:
 
 def chat_model(runtime) -> CatalogEntry | None:  # noqa: ANN001
     """The chat model this computer translates with when a language has no model of its own:
-    the one chosen for the chat, else the tier's. Its GGUF entry even where the chat runs on
-    its MLX build: the same weights in another format, measured as the GGUF."""
+    the one chosen for the chat, else the tier's (a roomy machine's)."""
     chosen = getattr(runtime, "chosen_models", None)
     try:
-        return pick("main", runtime.tier, chosen() if chosen else None)[1]
+        large = getattr(runtime, "roomy", False)
+        return pick("main", runtime.tier, chosen() if chosen else None, large)[1]
     except NotAvailable:
         return None
 
@@ -159,14 +160,18 @@ def options(code: str, tier: Tier, chat: CatalogEntry | None) -> list[Option]:
     """The translation models that translate `code`, suit this computer's tier, and were
     measured translating it better than the chat model, by MARGIN at least: the best first,
     each tagged the best of them, and the best with an open licence. A model nobody measured
-    isn't offered, and against a chat model nobody measured (the comfortable tier's, or one
-    chosen outside the defaults) none is: there's nothing to show it would help."""
+    isn't offered, and against a chat model nobody measured (a roomy machine's 35B, or one
+    chosen outside the defaults) none is: there's nothing to show it would help. Nor is one
+    superseded by a newer version: a language that has it keeps it (`_kept` in the API)."""
     measured = scores()
     baseline = chat_score(code, chat)
     found = [
         (entry, measured[entry.id][code])
         for entry in catalog.load().choices_for(TRANSLATE_ROLE)
-        if entry.translate.covers(code) and entry.suits(tier) and code in measured.get(entry.id, {})
+        if entry.translate.superseded_by is None
+        and entry.translate.covers(code)
+        and entry.suits(tier)
+        and code in measured.get(entry.id, {})
     ]
     better = sorted(
         ((e, score) for e, score in found if baseline is not None and score >= baseline + MARGIN),
@@ -178,3 +183,33 @@ def options(code: str, tier: Tier, chat: CatalogEntry | None) -> list[Option]:
         Option(e, score, best=e.id == best, open_licence=e.id == open_licence)
         for e, score in better
     ]
+
+
+@dataclass(frozen=True)
+class NotOffered:
+    """Why a language's own model isn't among its options on this computer any more."""
+
+    # superseded: a newer version replaces it; tier: it's more than this computer is meant
+    # for; chat_model: it isn't measured translating the language better than the chat model
+    reason: Literal["superseded", "tier", "chat_model"]
+    newer: CatalogEntry | None  # the newer version, only when this language is offered it
+
+
+def not_offered(
+    entry: CatalogEntry, code: str, tier: Tier, chat: CatalogEntry | None, offered: list[Option]
+) -> NotOffered:
+    """Why `entry`, a model the language has, isn't among `offered`. A superseded model names
+    its newer version only where the language is offered that one; elsewhere it gets the reason
+    that holds for it, and "superseded" alone only when nothing else keeps it off the list."""
+    newer_id = entry.translate.superseded_by if entry.translate else None
+    newer = next((o.entry for o in offered if o.entry.id == newer_id), None)
+    if newer is not None:
+        return NotOffered("superseded", newer)
+    if not entry.suits(tier):
+        return NotOffered("tier", None)
+    score = scores().get(entry.id, {}).get(code)
+    baseline = chat_score(code, chat)
+    measured = score is not None and baseline is not None
+    if newer_id is not None and measured and score >= baseline + MARGIN:
+        return NotOffered("superseded", None)  # it would be offered, but for its newer version
+    return NotOffered("chat_model", None)

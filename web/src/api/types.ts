@@ -64,9 +64,7 @@ export interface CatalogModel {
   licence_notice: boolean;
   notes: string | null;
   repo: string;
-  format: "gguf" | "mlx";
-  /** An MLX build: the id of the model it runs in place of, on a Mac with MLX switched on. */
-  replaces: string | null;
+  format: "gguf" | "sd" | "piper" | "onnx";
   /** Listed for this computer's tier. One that isn't can still be chosen, with a warning. */
   suits_tier: boolean;
   download: DownloadState;
@@ -117,14 +115,6 @@ export interface FirstRunModel {
   /** Listed for this computer's tier; one that isn't may be slow or not load. */
   suits_tier: boolean;
   download: DownloadState;
-  /** The same model in MLX's format: it runs in the model's place with MLX switched on. */
-  mlx_build: {
-    id: string;
-    title: string;
-    size: number;
-    licence: string;
-    download: DownloadState;
-  } | null;
 }
 
 export interface FirstRun {
@@ -132,8 +122,6 @@ export interface FirstRun {
   /** The model the chat uses: the recommended one unless another was chosen. */
   chat_model: FirstRunModel;
   chat_models: FirstRunModel[];
-  /** MLX on this computer: an Apple Silicon Mac, installed, and switched on. */
-  mlx: { supported: boolean; available: boolean; enabled: boolean };
   /** The llama.cpp build for this machine; null where there's none to download. */
   engine: EngineState | null;
   can_finish: boolean;
@@ -150,7 +138,7 @@ export interface EngineState {
 }
 
 /** What a model is loaded as: a role, or a role and a model by name ("main@qwen3.5-9b",
- * OCR cleanup's copy of the chat model while the chat runs on its MLX build). */
+ * a model chosen for OCR cleanup that isn't the chat's). */
 export type LeaseKey = Role | `${Role}@${string}`;
 
 export interface Resident {
@@ -186,7 +174,6 @@ export type RuntimeActivity =
   | { kind: "loading"; role: Role; model_id: string };
 
 export interface RuntimeSettingsValues {
-  mlx_enabled: boolean;
   when_models_dont_fit: "swap_between_phases" | "keep_one_loaded";
   chat_during_job: "pause_job_after_current_item" | "chat_waits";
 }
@@ -194,10 +181,6 @@ export interface RuntimeSettingsValues {
 export interface RuntimeSettings {
   values: RuntimeSettingsValues;
   implemented: Record<"when_models_dont_fit" | "chat_during_job", string[]>;
-  /** MLX runs only on Apple Silicon Macs; the switch is hidden elsewhere. */
-  mlx_supported: boolean;
-  /** And only where MLX is installed: without it the switch shows, off and disabled. */
-  mlx_available: boolean;
 }
 
 export type CardKind = "allow" | "retry";
@@ -236,9 +219,16 @@ export interface LanguageOption {
   best: boolean;
   /** The best of the options with an open licence. */
   open_licence: boolean;
-  /** False: the language's own model, no longer offered on this computer (the chat model, the
-   * tier or the scores changed). It is still the language's, and can be downloaded again. */
+  /** False: the language's own model, no longer offered on this computer; `not_offered` says
+   * why. It is still the language's, and can be downloaded again. */
   offered: boolean;
+  /** Null: offered. Else why not: a newer version replaces it (`newer`, when this language is
+   * offered that one), it's more than this computer is meant for, or it isn't measured
+   * translating the language better than the chat model. */
+  not_offered: {
+    reason: "superseded" | "tier" | "chat_model";
+    newer: { id: string; title: string } | null;
+  } | null;
   download: DownloadState;
 }
 
@@ -443,6 +433,8 @@ export type ChatEvent = { seq: number } & (
   | { type: "turn"; status: "running"; followup: string } // a follow-up's turn: no message
   | { type: "turn"; status: "done" | "error" | "stopped" }
   | { type: "model"; model_id: string; ctx: number }
+  /** A model call waits for room in the model's context, which the chats at once share. */
+  | { type: "queue"; waiting: boolean }
   | { type: "usage"; parts: Record<string, number>; budget: number }
   | { type: "context"; left_out: number; released: number; stubbed_files: string[] }
   | { type: "delta"; text: string }

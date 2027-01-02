@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import socket
+import subprocess
 import sys
 
 import pytest
@@ -30,6 +32,54 @@ def test_browser_is_not_opened_if_the_server_never_starts(monkeypatch):
         port = s.getsockname()[1]
     cli.open_when_listening("http://x/", port, wait_seconds=0.5).join(2)
     assert opened == []
+
+
+# --- lectern doctor: the sandbox check ------------------------------------------------------
+
+
+class Box:
+    """Stands in for the sandbox: its image built or not, and what its check finds."""
+
+    def __init__(self, *, image: bool = True, error: str | None = None):
+        self.image, self.error, self.folders = image, error, []
+
+    async def image_present(self) -> bool:
+        from lectern.modules.sandbox.container import SandboxError
+
+        if self.error == "no engine":
+            raise SandboxError("Neither Podman nor Docker is running.")
+        return self.image
+
+    async def check(self, job_dir) -> None:  # noqa: ANN001
+        from lectern.modules.sandbox.container import SandboxError
+
+        self.folders.append(job_dir)
+        assert job_dir.is_dir()
+        if self.error:
+            raise SandboxError(self.error)
+
+
+@pytest.mark.parametrize(
+    ("box", "says"),
+    [
+        (Box(), "ok"),
+        (Box(error="The script sandbox doesn't work on this computer: x"), "doesn't work on"),
+        (Box(image=False), "not run: the sandbox isn't built yet"),
+        (Box(error="no engine"), "Neither Podman nor Docker is running."),
+    ],
+    ids=["works", "broken", "not-built", "no-engine"],
+)
+def test_doctor_runs_the_sandbox_check_and_says_what_it_found(tmp_path, box, says):
+    assert says in cli.sandbox_check(tmp_path, box)
+    assert all(folder.parent == tmp_path for folder in box.folders)
+    assert list(tmp_path.iterdir()) == []  # its folder is removed
+
+
+def test_doctor_still_reports_when_the_check_has_nowhere_to_run(tmp_path):
+    home = tmp_path / "home"
+    home.write_text("a file, not a folder")
+    said = cli.sandbox_check(home, Box())
+    assert said.startswith(f"not run: no folder for it in {home} (") and said.endswith(")")
 
 
 # --- lectern dev ocr-check -----------------------------------------------------------------
@@ -190,6 +240,32 @@ def test_serve_prints_the_public_link_too(paths, monkeypatch):
     result = _run("serve", "--no-browser", "--public-url", "http://lectern.lan")
     assert "Lectern is running at http://127.0.0.1:8765/#token=" in result.output
     assert "and at http://lectern.lan/#token=" in result.output
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the Mac app's case; a write to a pipe with no reader fails differently on Windows",
+)
+def test_serve_keeps_running_when_what_started_it_is_gone(tmp_path):
+    """The Mac app's pipe to Lectern ends with the app: force-quit while Lectern starts, the
+    next app takes over a Lectern whose first line has nowhere to go (EPIPE)."""
+    started = tmp_path / "started"
+    code = (
+        "import pathlib, sys\n"
+        "from lectern import cli\n"
+        f"cli.LecternServer.run = lambda self: pathlib.Path({str(started)!r}).write_text('up')\n"
+        "cli.app(['serve', '--no-browser'])\n"
+    )
+    reader, writer = os.pipe()
+    os.close(reader)  # the app that read it is gone
+    env = {**os.environ, "LECTERN_HOME": str(tmp_path / "home")}
+    try:
+        ran = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", code], env=env, stdout=writer, stderr=writer, timeout=120
+        )
+    finally:
+        os.close(writer)
+    assert started.exists() and ran.returncode == 0
 
 
 def _serve_host(monkeypatch, *args: str) -> tuple[object, list[str]]:
@@ -355,6 +431,66 @@ def test_user_commands_say_why_they_refuse(paths, args, typed, says):
     _user("add", "olena", typed=_twice(PASSWORD))
     result = _user(*args, typed=typed)
     assert result.exit_code == 1 and says in result.output
+
+
+def test_user_child_sets_shows_and_unsets_it_on_new_and_existing_accounts(paths):
+    from datetime import UTC, datetime
+
+    from lectern.core import accounts
+
+    noon = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)  # the commands themselves take no time
+
+    _user("init", "yevhen", typed=_twice(PASSWORD))
+    _user("add", "olena", typed=_twice(PASSWORD))
+    added = _user("add", "mia", "--child", typed=_twice(PASSWORD))
+    assert added.exit_code == 0 and "Added mia (member, a child's account)." in added.output
+
+    assert [line.split() for line in _user("list").output.strip().splitlines()] == [
+        ["yevhen", "admin"],
+        ["olena", "member"],
+        ["mia", "member", "child"],
+    ]
+    shown = _user("child", "Mia")
+    assert shown.exit_code == 0 and "mia is a child's account" in shown.output
+    assert "olena is not a child's account." in _user("child", "olena").output
+
+    # An account there already
+    assert _user("child", "olena", "--on").exit_code == 0
+    sessions = _sessions(paths)
+    assert accounts.sign_in(sessions, "olena", PASSWORD, noon).child is True
+    assert _user("child", "mia", "--off").exit_code == 0
+    assert "mia is not a child's account." in _user("child", "mia").output
+    assert accounts.sign_in(sessions, "mia", PASSWORD, noon).child is False
+    assert accounts.children(sessions) == {"olena"}
+    off = _user("child", "olena", "--off")
+    assert "olena is not a child's account." in off.output
+    assert _user("child", "olena", "--off").exit_code == 0  # twice: nothing more to do
+    assert accounts.children(sessions) == set()
+
+
+@pytest.mark.parametrize(
+    ("args", "typed", "says"),
+    [
+        (["child", "yevhen", "--on"], "", "admin's account can't be a child's"),
+        (["add", "taras", "--admin", "--child"], "", "admin's account can't be a child's"),
+        (["child", "nobody"], "", "No account"),
+        (["child", "nobody", "--on"], "", "No account"),
+    ],
+)
+def test_user_child_says_why_it_refuses(paths, args, typed, says):
+    from lectern.core import accounts
+
+    _user("init", "yevhen", typed=_twice(PASSWORD))
+    result = _user(*args, typed=typed)
+    assert result.exit_code == 1 and says in result.output
+    assert "Password" not in result.output  # refused before asking for one
+    assert accounts.children(_sessions(paths)) == set()
+    assert [p["login"] for p in accounts.describe(_sessions(paths))] == ["yevhen"]
+
+
+def test_user_child_needs_accounts(paths):
+    result = _user("child", "mia", "--on")
+    assert result.exit_code == 1 and "lectern user init" in result.output
 
 
 def test_before_accounts_are_set_up_only_init_makes_sense(paths):

@@ -91,9 +91,9 @@ export function OcrTab({
         onQuestions={toFirstQuestion}
       />
       {session.data.pages.length === 0 ? (
-        <p className="p-4 text-muted">{t("ocr.noPagesYet")}</p>
+        <p className="m-4 h-fit card p-4 text-muted">{t("ocr.noPagesYet")}</p>
       ) : (
-        <div className="grid min-h-0 grid-cols-[30%_70%]">
+        <div className="grid min-h-0 grid-cols-[6.5rem_minmax(0,1fr)] md:grid-cols-[16rem_minmax(0,1fr)]">
           <PageList pages={session.data.pages} selected={page?.number} onSelect={setSelected} />
           {page && (
             <PageView
@@ -199,7 +199,7 @@ function StatusStrip({
       </div>
       {session.status === "done" && (openQuestions > 0 || failedPages.length > 0) && (
         // Done reading and cleaning, but not final: say so plainly, and what's left
-        <p className="rounded-md border border-doubt bg-doubt/15 px-3 py-2 text-sm" role="status">
+        <p className="rounded-lg border border-doubt bg-doubt-soft px-3 py-2 text-sm" role="status">
           {t("ocr.notFinished", {
             what: [
               openQuestions > 0 ? t("ocrSteps.open", { count: openQuestions }) : null,
@@ -238,12 +238,12 @@ function PageList({
 }) {
   const { t } = useTranslation();
   return (
-    <ul className="overflow-y-auto border-r border-line" aria-label={t("ocr.pages")}>
+    <ul className="overflow-y-auto border-r border-line bg-surface" aria-label={t("ocr.pages")}>
       {pages.map((page) => (
         <li key={page.number}>
           <button
-            className={`grid w-full gap-0.5 px-4 py-2 text-left text-sm hover:bg-accent-soft ${
-              page.number === selected ? "bg-accent-soft" : ""
+            className={`grid w-full gap-0.5 px-3 py-2 md:px-4 text-left text-sm hover:bg-hover ${
+              page.number === selected ? "bg-accent-soft shadow-chosen" : ""
             }`}
             aria-current={page.number === selected}
             onClick={() => onSelect(page.number)}
@@ -297,8 +297,8 @@ function PageView({
     if (view === "scan" || view === "raw") setView("split"); // neither shows the review
   }
   return (
-    <div className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-3 overflow-y-auto p-4">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] gap-3 overflow-y-auto p-3 md:p-4">
+      <div className="flex flex-wrap items-center gap-2 card px-3 py-2 text-sm">
         <span className="font-semibold">{t("ocr.pageTitle", { number: page.number })}</span>
         {page.model_id && (
           <span className="text-muted">
@@ -306,11 +306,10 @@ function PageView({
           </span>
         )}
         <span className="ml-auto" />
-        <div role="group" aria-label={t("ocr.view")} className="flex gap-1">
+        <div role="group" aria-label={t("ocr.view")} className="segmented">
           {VIEWS.map((v) => (
             <button
               key={v}
-              className={v === view ? "btn-primary" : "btn-secondary"}
               aria-pressed={v === view}
               onClick={() => setView(v)}
             >
@@ -321,7 +320,7 @@ function PageView({
       </div>
       {page.error && <ErrorNote message={page.error} />}
       <PageTools projectId={projectId} sessionId={sessionId} base={base} page={page} jobRunning={jobRunning} />
-      <div className={`grid min-h-0 gap-3 ${view === "split" ? "grid-cols-2" : ""}`}>
+      <div className={`grid min-h-0 grid-cols-[minmax(0,1fr)] gap-3 ${view === "split" ? "md:grid-cols-2" : ""}`}>
         {(view === "split" || view === "scan") && (
           <ImagePreview url={`${base}/pages/${page.number}/image`} name={t("ocr.pageTitle", { number: page.number })} />
         )}
@@ -358,7 +357,7 @@ function PageText({ base, page, raw }: { base: string; page: OcrPage; raw: boole
     return <ErrorNote message={text.error instanceof ApiError ? text.error.detail : t("common.loadFailed")} />;
   }
   if (!text.data) return <p className="text-muted">{t("common.loading")}</p>;
-  if (text.data.text === null) return <p className="text-muted">{t("ocr.notReadYet")}</p>;
+  if (text.data.text === null) return <p className="h-fit card p-4 text-muted">{t("ocr.notReadYet")}</p>;
   return (
     <div className="grid content-start gap-2">
       {!raw && page.clean_status === "failed" && (
@@ -366,11 +365,11 @@ function PageText({ base, page, raw }: { base: string; page: OcrPage; raw: boole
       )}
       {!raw && page.clean_status !== "failed" && (
         // The raw reading shows at once; say plainly it isn't the result yet
-        <p className="rounded-md border border-line bg-paper px-3 py-2 text-sm" role="note">
+        <p className="rounded-lg border border-line bg-sunken px-3 py-2 text-sm" role="note">
           {t("ocr.notCleanedYet")}
         </p>
       )}
-      <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg border border-line bg-surface p-4 text-sm">
+      <pre className="overflow-x-auto whitespace-pre-wrap card p-4 text-sm">
         {text.data.text}
       </pre>
     </div>
@@ -423,11 +422,11 @@ function PageTools({
   const reading = page.status === "recognising" || (page.status === "pending" && jobRunning);
 
   return (
-    <div className="grid gap-2 rounded-lg border border-line bg-surface p-3 text-sm">
+    <div className="grid gap-2 card p-3 text-sm">
       <label className="grid gap-1">
         <span className="font-medium">{t("ocr.note.label")}</span>
         <textarea
-          className="min-h-16 rounded border border-line bg-paper p-2"
+          className="input min-h-16 p-2"
           value={note}
           maxLength={5000}
           placeholder={t("ocr.note.placeholder")}
@@ -461,7 +460,7 @@ function PageTools({
         <span className="ml-auto" />
         <select
           aria-label={t("ocr.rerun.model")}
-          className="rounded border border-line bg-paper px-2 py-1"
+          className="input px-2 py-1"
           value={model}
           onChange={(e) => setModel(e.target.value)}
         >

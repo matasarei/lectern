@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from lectern.hardware.probe import GIB, Gpu, HardwareInfo, gpu_budget
-from lectern.hardware.tiers import Tier, tier_for
+from lectern.hardware.tiers import Tier, roomy, tier_for
 
 MIB = 1024**2
 
@@ -136,3 +138,45 @@ def test_the_tier_comes_from_the_discrete_gpu_when_both_are_there():
     integrated = Gpu("intel", "UHD 770", 16 * GIB, 16 * GIB, unified=False, shared=True)
     card = Gpu("amd", "RX 6400", 4 * GIB, 4 * GIB, unified=False)
     assert tier_for(_shared(integrated, card)) == Tier.MINIMUM
+
+
+@pytest.mark.parametrize(
+    ("vram", "expected"),
+    [
+        (8188 * MIB, False),
+        (16376 * MIB, False),
+        (24576 * MIB, False),  # RTX 4090
+        (int(29.9 * GIB), False),
+        (32607 * MIB, True),  # RTX 5090 reports a little under 32 GiB
+        (49140 * MIB, True),
+    ],
+)
+def test_a_card_is_roomy_from_32_gb(vram, expected):
+    hw = _pc(vram, ram_gib=32 * 0.97)
+    assert roomy(hw, tier_for(hw)) is expected
+
+
+@pytest.mark.parametrize(
+    ("ram_gib", "expected"),
+    [(16, False), (24, False), (32, False), (36, False), (48, False), (64, True), (128, True)],
+)
+def test_a_mac_is_roomy_from_64_gb(ram_gib, expected):
+    hw = _mac(ram_gib)
+    assert roomy(hw, tier_for(hw)) is expected
+
+
+def test_a_raised_gpu_limit_counts_as_it_does_for_the_tier():
+    assert roomy(_mac(48, budget_gib=46), Tier.COMFORTABLE)
+
+
+def test_a_roomy_machine_held_to_a_smaller_tier_is_not_roomy():
+    """LECTERN_TIER, or too little RAM on a PC: the smaller tier's defaults, the 35B's too."""
+    assert not roomy(_mac(64), Tier.RECOMMENDED)
+    low_ram = _pc(32607 * MIB, ram_gib=8)
+    assert tier_for(low_ram) is Tier.MINIMUM
+    assert not roomy(low_ram, tier_for(low_ram))
+
+
+def test_no_gpu_is_never_roomy():
+    hw = _pc(32607 * MIB)
+    assert not roomy(dataclasses.replace(hw, gpus=[], gpu_budget=0), Tier.COMFORTABLE)

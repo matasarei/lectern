@@ -89,7 +89,7 @@
     },
     "comfortable": {
       "name": "Comfortable",
-      "summary": "Larger models, and chat and OCR can stay loaded together."
+      "summary": "A 9B chat model (a 35B with a 32 GB card or a 64 GB Mac) and larger models beside it. Chat and OCR can stay loaded together."
     }
   },
   "models": {
@@ -127,11 +127,6 @@
     "download": "Download",
     "resume": "Resume download",
     "engine": "Engine",
-    "engineChoice": "Engine for the chat",
-    "engineLlama": "llama.cpp",
-    "engineLlamaWhy": "Runs every model. The chat is most reliable on it when it uses its tools.",
-    "engineMlx": "MLX",
-    "engineMlxWhy": "Apple's own engine: faster replies, more mistakes when the chat uses its tools. Scanned pages still need llama.cpp and a small model to clean them up, both downloaded the first time you scan.",
     "engineName": "llama.cpp ({{variant}}), runs the models",
     "engineRetry": "Try the engine again",
     "engineStalled": "No data for 30 seconds: the download seems stuck. After two minutes without any it stops, and you can try again.",
@@ -157,12 +152,10 @@
     "acceptAndDownload": "Accept licence and download",
     "downloadModel": "Download {{title}}",
     "acceptAndDownloadModel": "Accept the {{licence}} licence and download {{title}}",
-    "mlxBuild": "MLX build",
-    "runsOnBuild": "runs on its MLX build · {{quant}}",
     "cleanWhat": "Cleans up scanned pages.",
     "layoutWhat": "Finds tables and pictures on scanned pages. Runs on the CPU.",
     "cleanShares": "The chat's own model: nothing more is loaded for it.",
-    "chosen": "used for this role",
+    "coderNotNeeded": "not needed: the chat model writes the scripts, so this can be removed",
     "modelFor": "Model for {{role}}",
     "option": "{{title}} · {{size}}",
     "optionRecommended": "{{title}} · {{size}} · recommended",
@@ -229,10 +222,7 @@
       "title": "If you chat during a job",
       "pause_job_after_current_item": "Pause the job after the current page",
       "chat_waits": "Chat waits until the job has finished"
-    },
-    "mlx": "Use MLX for MLX models (Apple Silicon)",
-    "mlxMissing": "MLX isn't installed with this Lectern, so every model runs on llama.cpp. The Mac installer adds it; from a checkout, run `uv sync --extra mlx` and start Lectern again.",
-    "mlxWhy": "MLX is Apple's own engine and can be faster on a Mac. Switched on, a model that has an MLX build runs on it: download the build under Models by role. A usual model already on disk goes on running until then. On MLX the chat makes more mistakes when it uses its tools. Scanned pages are still read and cleaned up on llama.cpp: cleaning one loads the model on the clean row beside the chat's."
+    }
   },
   "webSearch": {
     "title": "Web search",
@@ -354,6 +344,7 @@
     "assistant": "Lectern",
     "working": "Working…",
     "waitingModel": "Waiting for the model…",
+    "waitingTurn": "Waiting for its turn: other chats are using the model…",
     "leftOut_one": "{{count}} older message isn't in what the model sees now. It's still here.",
     "leftOut_other": "{{count}} older messages aren't in what the model sees now. They're still here.",
     "released_one": "{{count}} earlier tool result was set aside to make room; the model can fetch it again.",
@@ -649,7 +640,13 @@
     "score": "Scores {{score}} for translating to and from English (higher is better).",
     "scoreVsChat": "Scores {{score}} for translating to and from English, where the chat model scores {{chat}} (higher is better).",
     "untested": "Not tested on this computer yet, so no model is offered for them: {{languages}}.",
-    "notOffered": "No longer offered on this computer: the chat model translates this language as well now, or the model is more than this computer is meant for. It still translates for this language."
+    "notOffered": {
+      "superseded": "{{newer}}, a newer version, replaces this model: pick it in the list to move to it. Until then, and until it has downloaded, this one goes on translating this language.",
+      "supersededMember": "{{newer}}, a newer version, replaces this model; an admin can move this language to it. Until then, and until it has downloaded, this one goes on translating this language.",
+      "supersededNoNewer": "A newer version replaces this model in Lectern, but this computer isn't offered it for this language. This one goes on translating it.",
+      "tier": "No longer offered on this computer: the model is more than this computer is meant for. It still translates for this language.",
+      "chatModel": "No longer offered on this computer: it isn't measured translating this language better than the chat model. It still translates for this language."
+    }
   },
   "voice": {
     "readAloud": "Read aloud",
@@ -676,5 +673,13 @@
     "acceptAndUse": "Accept the licence and use it",
     "keep": "Keep the voice it has",
     "adminOnly": "Only an admin can choose or download a voice."
+  },
+  "appearance": {
+    "title": "Appearance",
+    "theme": "Theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+    "what": "System follows this device's light or dark mode. The choice is kept in this browser."
   }
 }

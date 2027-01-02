@@ -22,12 +22,11 @@ from lectern.downloads.manager import (
     NotRemovable,
 )
 from lectern.hardware.probe import probe
-from lectern.hardware.tiers import effective_tier
+from lectern.hardware.tiers import effective_tier, roomy
 from lectern.modules.translate.languages import added_languages
 from lectern.projects.tables import iso
-from lectern.runners import mlx
 from lectern.runtime.supervisor import ModelInUse
-from lectern.runtime.wiring import choices, cleans_pages, pick
+from lectern.runtime.wiring import CODE_ROLE, choices, cleans_pages, pick, role_model
 
 router = APIRouter()
 
@@ -39,13 +38,20 @@ def _manager(request: HTTPConnection) -> DownloadManager:
 @router.get("/models")
 def list_models(request: Request) -> dict:
     cat = catalog.load()
-    tier = effective_tier(probe())
+    hw = probe()
+    tier = effective_tier(hw)
+    large = roomy(hw, tier)
     downloads = _manager(request)
-    recommended = cat.defaults_for(tier)
+    recommended = cat.defaults_for(tier, large)
     runtime = request.app.state.runtime
     chosen = runtime.chosen_models()
-    uses = {role: pick(role, tier, chosen)[1].id for role in recommended}
+    uses = {role: pick(role, tier, chosen, large)[1].id for role in recommended}
     defaults = {role: entry.id for role, entry in recommended.items()}
+    # The scripts are written by the chat's model unless an admin chose a coding model: no
+    # catalog default, the chat's own is the one recommended.
+    if "main" in uses:
+        defaults[CODE_ROLE] = uses["main"]
+        uses[CODE_ROLE] = pick(CODE_ROLE, tier, chosen, large)[1].id
     # Cleanup of scanned pages isn't a catalog role, and its default isn't a tier's: the
     # runtime says which chat model cleans when none is chosen for it.
     if (cleans_by_default := runtime.cleanup_default()) is not None:
@@ -55,10 +61,6 @@ def list_models(request: Request) -> dict:
     # nothing to choose (it isn't in settings.MODEL_DEFAULTS).
     if (layout := cat.layout_model()) is not None:
         defaults[LAYOUT_ROLE] = uses[LAYOUT_ROLE] = layout.id
-    runtime_settings = settings.get(
-        request.app.state.sessions, settings.RUNTIME_KEY, settings.RUNTIME_DEFAULTS
-    )
-    mlx_on = bool(runtime_settings["mlx_enabled"]) and mlx.mlx_available()
 
     # The translation models the languages added use: each language's own, and the one it had
     # while that downloads.
@@ -70,15 +72,8 @@ def list_models(request: Request) -> dict:
     }
 
     def used_by(m: catalog.CatalogEntry) -> list[str]:
-        """The roles that use the model now, cleanup of scanned pages among them. An MLX
-        build is used by the roles of the model it stands in for, while MLX is on; never by
-        cleanup, which it can't do."""
-        stands_for = m.replaces if mlx_on else None
-        roles = [
-            role
-            for role, model_id in uses.items()
-            if model_id == m.id or (model_id == stands_for and role != settings.CLEANUP)
-        ]
+        """The roles that use the model now, cleanup of scanned pages among them."""
+        roles = [role for role, model_id in uses.items() if model_id == m.id]
         return [*roles, TRANSLATE_ROLE] if m.id in translating else roles
 
     return {
@@ -101,7 +96,6 @@ def list_models(request: Request) -> dict:
                 "notes": m.notes,
                 "repo": m.repo,
                 "format": m.format,
-                "replaces": m.replaces,  # an MLX build: the model it stands in for
                 "suits_tier": m.suits(tier),  # listed for this computer's tier
                 "download": downloads.state(m).to_dict(),
                 "installed": _installed(downloads, m),  # None: nothing of it on disk
@@ -155,18 +149,6 @@ async def set_role_model(role: str, body: RoleModel, request: Request) -> dict:
         if entry is None:
             raise HTTPException(404, f"No model {model_id!r} in the catalog.")
         cleanup = role == settings.CLEANUP
-        if entry.replaces is not None and cleanup:
-            raise HTTPException(
-                409,
-                f"{entry.title} is an MLX build, which can't be held to the shape cleanup "
-                f"needs. Choose {entry.replaces}.",
-            )
-        if entry.replaces is not None:
-            raise HTTPException(
-                409,
-                f"{entry.title} is an MLX build. Choose {entry.replaces} and switch MLX on: "
-                "the build is used in its place.",
-            )
         if entry not in choices(role):
             raise HTTPException(
                 409,
@@ -198,7 +180,12 @@ def _recommended(request: Request, role: str) -> str | None:
     """The catalog id of the model the role, or cleanup, uses when none is chosen for it."""
     if role == settings.CLEANUP:
         return request.app.state.runtime.cleanup_default()
-    entry = catalog.load().defaults_for(effective_tier(probe())).get(role)
+    hw = probe()
+    tier = effective_tier(hw)
+    if role == CODE_ROLE:  # the chat's model
+        chat = role_model(request.app.state.runtime, "main")
+        return chat.id if chat is not None else None
+    entry = catalog.load().defaults_for(tier, roomy(hw, tier)).get(role)
     return entry.id if entry is not None else None
 
 
@@ -214,12 +201,6 @@ async def start_download(
     entry = cat.get(model_id)
     if entry is None:
         raise HTTPException(404, f"No model {model_id!r} in the catalog.")
-    if entry.format == "mlx" and not mlx.mlx_supported():
-        # The page doesn't offer it here; a request made by hand shouldn't fill the disk
-        # with a model nothing on this machine can load.
-        raise HTTPException(
-            409, f"{entry.title} is an MLX model, and MLX only runs on Apple Silicon Macs."
-        )
     if entry.licence_notice and not (body and body.accept_licence):
         raise HTTPException(
             409,

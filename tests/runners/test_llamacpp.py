@@ -115,6 +115,58 @@ def test_cuda_buffer_names_count_as_device_memory():
     assert parse_memory(log).device_bytes == int(5632 * MIB)
 
 
+def _projector_log() -> str:
+    """The memory lines of a real start of PaddleOCR-VL 1.6 on an RTX 4060 (CUDA 13)."""
+    return (FIXTURES / "llama_server_projector_b11236.log").read_text(encoding="utf-8")
+
+
+# CUDA0 in that log: model + KV + compute + the projector's compute
+PROJECTOR_LOG_BUFFERS = 688.14 + 72.00 + 30.02 + 106.80
+
+
+def test_a_projectors_weights_count_though_no_buffer_line_has_them():
+    memory = parse_memory(_projector_log())
+
+    # The CPU and CUDA_Host buffers are system RAM, and stay out.
+    assert memory.device_bytes == int((PROJECTOR_LOG_BUFFERS + 840.90) * MIB)
+    assert memory.projected_bytes == int((790 + 954.78) * MIB)
+
+
+def test_a_projector_on_vulkan_counts_too():
+    log = (
+        "load_tensors:  Vulkan_Host model buffer size =   202.00 MiB\n"
+        "load_tensors:      Vulkan0 model buffer size =   688.14 MiB\n"
+        "clip_ctx: CLIP using Vulkan0 backend\n"
+        "load_hparams: model size:         840.90 MiB\n"
+        "reserve_compute_meta:    Vulkan0 compute buffer size =    86.13 MiB\n"
+    )
+    assert parse_memory(log).device_bytes == int((688.14 + 840.90 + 86.13) * MIB)
+
+
+def test_a_build_that_logs_the_projectors_buffer_is_not_counted_twice():
+    buffer = "load_tensors:      CUDA0 model buffer size =   840.90 MiB\n"
+
+    memory = parse_memory(_projector_log() + buffer)
+
+    assert memory.device_bytes == int((PROJECTOR_LOG_BUFFERS + 840.90) * MIB)
+
+
+def test_a_projector_for_pictures_and_sound_counts_once():
+    """llama.cpp logs the whole file's size for each of the two."""
+    log = _projector_log()
+    again = "clip_ctx: CLIP using CUDA0 backend\nload_hparams: model size:         840.90 MiB\n"
+    assert parse_memory(log + again).device_bytes == parse_memory(log).device_bytes
+
+
+def test_a_projector_on_the_cpu_holds_no_device_memory():
+    log = (
+        "load_tensors:        CUDA0 model buffer size =   688.14 MiB\n"
+        "clip_ctx: CLIP using CPU backend\n"
+        "load_hparams: model size:         840.90 MiB\n"
+    )
+    assert parse_memory(log).device_bytes == int(688.14 * MIB)
+
+
 def test_a_log_without_memory_lines_reports_unknown():
     memory = parse_memory("llama_server: model loaded\n")
     assert (memory.device_bytes, memory.projected_bytes) == (None, None)

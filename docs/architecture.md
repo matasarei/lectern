@@ -13,7 +13,6 @@ flowchart TB
   AGENT --> RT["Model runtime · leases + budget"]
   OCRJOB --> RT
   RT --> LS["llama-server · CUDA / Vulkan / Metal / CPU"]
-  RT -.-> MLX["mlx_lm.server · Apple Silicon"]
   MODS --> BOX["Podman or Docker · the script sandbox"]
   MODS --> SD["sd-cli · one per picture"]
   MODS --> VOICE["Piper voices · in process, CPU"]
@@ -121,7 +120,7 @@ modules, and the modules are built into the app.
 | `lectern user add <name> [--admin]` | Add a person |
 | `lectern user password <name>` | Set a new password and sign them out everywhere |
 | `lectern user list`, `disable`, `enable` | List people; stop or allow someone signing in |
-| `lectern doctor [--runners]` | Print what Lectern knows about the machine as JSON; `--runners` adds the llama.cpp build |
+| `lectern doctor [--runners]` | Print what Lectern knows about the machine as JSON, with the sandbox check when the image is built; `--runners` adds the llama.cpp build |
 | `lectern chat "<prompt>"` | Send one message to a running server's chat model |
 | `lectern bench` | Measure chat speed and the first token after a load against the tier's targets |
 | `lectern dev agent-check`, `swap-test`, `ocr-check` | The development checks ([The chat](agent.md#checking-the-chat), [Models](models.md#checking-a-machine)) |
@@ -142,6 +141,14 @@ From the environment, or `~/.lectern/lectern.env` when installed:
 Everything else is set in the app (Models & memory, Users, web search) and stored in the app
 database.
 
+Two choices are kept in the browser instead (`localStorage`), each person's own on that device:
+reading replies aloud, and the theme (System, Light or Dark, in the Appearance card of Models &
+memory). The theme is put on the page before its first paint by `web/public/theme.js`, a file
+of its own because the CSP runs no inline script; with System nothing is stored and the
+stylesheet follows the device (`color-scheme`, `light-dark()` in `web/src/index.css`). A
+change made in one tab reaches the others, whatever page they show: `main.tsx` listens for it
+once (`themeFollowsOtherTabs` in `web/src/theme.ts`).
+
 ## Installing
 
 Each OS has an install script that builds the UI and the wheel from a copy of the repository
@@ -150,8 +157,8 @@ version in a folder of its own so a failed install leaves the running one alone:
 
 - **Linux:** a `systemctl --user` service (`packaging/linux/`); or the Docker image
   (`packaging/docker/`).
-- **macOS:** Lectern.app in `~/Applications`, a menu-bar app built with `swiftc`, with the
-  MLX extra (`packaging/macos/`).
+- **macOS:** Lectern.app in `~/Applications`, a menu-bar app built with `swiftc`
+  (`packaging/macos/`).
 - **Windows:** a tray app built with the `csc.exe` that ships with Windows
   (`packaging/windows/`). It stops Lectern by setting a named event (`serve --stop-event`,
   `core/winevent.py`): Windows has no Ctrl+C for a process with no console, and Lectern's

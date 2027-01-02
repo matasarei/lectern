@@ -24,6 +24,9 @@ class User:
     name: str  # the folder their projects are under
     login: str | None = None  # what they sign in as; None where nobody signs in
     role: str = ADMIN
+    # A child's account: every model writing for it is told to answer a young reader. Only
+    # `lectern user child` sets it, and only on a member's account.
+    child: bool = False
 
 
 # The one user of an install without accounts. It owns the computer, so it is an admin.

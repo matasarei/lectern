@@ -56,10 +56,23 @@ def test_the_values_are_gguf_readers_own(tmp_path):
     assert "tokenizer.ggml.tokens" not in values and "tokenizer.ggml.merges" not in values
 
 
-def test_an_array_of_numbers_gives_its_first_as_the_planner_had_it(tmp_path):
+def test_an_array_of_numbers_gives_its_first_unless_asked_for_whole(tmp_path):
     model = _write_model(tmp_path / "m.gguf", head_count_kv=[2, 8, 8, 8])
     assert read_metadata(model)["qwen35.attention.head_count_kv"] == 2
-    assert read_shape(model).kv_heads == 2
+    whole = read_metadata(model, whole=(".head_count_kv",))
+    assert whole["qwen35.attention.head_count_kv"] == (2, 8, 8, 8)
+    # The tokenizer's arrays stay out whatever is asked for whole.
+    assert "tokenizer.ggml.tokens" not in whole
+    # The planner reads the KV heads per layer; layers past the array take its last value,
+    # and a group whose layers differ is counted at its largest.
+    assert read_shape(model).kv_heads == 8
+
+
+def test_an_empty_array_is_left_out_even_when_asked_for_whole(tmp_path):
+    model = _write_model(tmp_path / "m.gguf", head_count_kv=[])
+    assert "qwen35.attention.head_count_kv" not in read_metadata(model, whole=(".head_count_kv",))
+    # And the planner falls back to the head count, as for a header without the key.
+    assert read_shape(model).kv_heads == 16
 
 
 def test_what_isnt_a_gguf_file_is_refused(tmp_path):

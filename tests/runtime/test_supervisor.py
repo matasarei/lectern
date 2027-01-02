@@ -11,7 +11,7 @@ import pytest
 
 from lectern.hardware.tiers import Tier
 from lectern.runners.base import MeasuredMemory, RunnerSpec
-from lectern.runtime.planner import ModelShape
+from lectern.runtime.planner import FitPlan, ModelShape
 from lectern.runtime.supervisor import (
     ModelChoice,
     ModelInUse,
@@ -22,6 +22,11 @@ from lectern.runtime.supervisor import (
 
 GIB = 1024**3
 SHAPE = ModelShape(layers=8, kv_layers=8, kv_heads=1, key_length=64, value_length=64)
+# Gemma 4 12B's: 40 layers with a 1,024-token window, so 32 checkpoints of 320 MiB (f16).
+SLIDING = ModelShape(
+    layers=48, kv_layers=8, kv_heads=1, key_length=512, value_length=512,
+    swa_layers=40, swa_kv_heads=8, swa_key_length=256, swa_value_length=256, sliding_window=1024,
+)  # fmt: skip
 
 
 class FakeHandle:
@@ -74,6 +79,8 @@ def _runtime(
     *,
     commit_available=lambda: None,  # noqa: ANN001
     ram_available=lambda: None,  # noqa: ANN001
+    unified: bool = False,
+    shapes: dict[str, ModelShape] | None = None,
 ):
     runner = runner or FakeRunner()
 
@@ -83,13 +90,13 @@ def _runtime(
             model_id=f"{role}-model",
             model_file=Path(f"/m/{role}.gguf"),
             weights=int(sizes_gib[role] * GIB),
-            shape=SHAPE,
+            shape=(shapes or {}).get(role, SHAPE),
             tier_ctx=4096,
         )
 
     runtime = ModelRuntime(
         budget=int(budget_gib * GIB),
-        unified=False,
+        unified=unified,
         tier=Tier.RECOMMENDED,
         resolve=resolve,
         runner_for=lambda choice: runner,
@@ -263,7 +270,7 @@ def test_an_idle_model_gives_way_when_its_role_asks_for_another():
         async with runtime.events.listen() as queue:
             async with runtime.lease("main"):
                 pass
-            _resolving_to(runtime, "main-mlx")
+            _resolving_to(runtime, "main-other")
             async with runtime.lease("main") as lease:
                 served = (await lease.client.get("/v1/models")).json()
             async with runtime.lease("main"):
@@ -271,11 +278,11 @@ def test_an_idle_model_gives_way_when_its_role_asks_for_another():
             return served, [queue.get_nowait() for _ in range(queue.qsize())]
 
     served, events = asyncio.run(go())
-    assert served == {"model": "main-mlx"}
-    assert runner.started == ["main-model", "main-mlx"]
+    assert served == {"model": "main-other"}
+    assert runner.started == ["main-model", "main-other"]
     assert not runner.handles[0].alive  # the old one was stopped, not left behind
     assert [(r["role"], r["model_id"]) for r in runtime.state()["residents"]] == [
-        ("main", "main-mlx")
+        ("main", "main-other")
     ]
     unloaded = [e for e in events if e["event"] == "unloaded"]
     assert [(e["model_id"], e["reason"]) for e in unloaded] == [("main-model", "changed")]
@@ -287,7 +294,7 @@ def test_a_model_in_use_stays_until_it_is_idle_even_if_its_role_asks_for_another
 
     async def go():
         async with runtime.lease("main"):
-            _resolving_to(runtime, "main-mlx")
+            _resolving_to(runtime, "main-other")
             async with runtime.lease("main") as second:  # a reply is being written on it
                 during = (await second.client.get("/v1/models")).json()
             assert runner.handles[0].alive
@@ -295,8 +302,8 @@ def test_a_model_in_use_stays_until_it_is_idle_even_if_its_role_asks_for_another
             return during, (await lease.client.get("/v1/models")).json()
 
     during, after = asyncio.run(go())
-    assert during == {"model": "main-model"} and after == {"model": "main-mlx"}
-    assert runner.started == ["main-model", "main-mlx"]
+    assert during == {"model": "main-model"} and after == {"model": "main-other"}
+    assert runner.started == ["main-model", "main-other"]
 
 
 def test_a_reply_being_written_keeps_its_model_between_its_model_calls():
@@ -312,7 +319,7 @@ def test_a_reply_being_written_keeps_its_model_between_its_model_calls():
     async def go():
         await runtime.turn_started(message=True)
         first = await served()
-        _resolving_to(runtime, "main-mlx")  # its MLX build finished downloading, say
+        _resolving_to(runtime, "main-other")  # another model chosen for it, say
         second = await served()  # the same reply, after a tool call
         by_a_job = await served(Priority.JOB)  # OCR cleanup, on the same model meanwhile
         await runtime.turn_ended()
@@ -321,8 +328,8 @@ def test_a_reply_being_written_keeps_its_model_between_its_model_calls():
         await runtime.turn_ended()
         return first, second, by_a_job, next_turn
 
-    assert asyncio.run(go()) == ("main-model", "main-model", "main-model", "main-mlx")
-    assert runner.started == ["main-model", "main-mlx"]
+    assert asyncio.run(go()) == ("main-model", "main-model", "main-model", "main-other")
+    assert runner.started == ["main-model", "main-other"]
 
 
 def test_a_change_of_settings_unloads_what_no_reply_is_being_written_with():
@@ -363,9 +370,9 @@ def _residents(runtime: ModelRuntime) -> list[str]:
 
 
 def test_a_copy_loaded_by_name_goes_when_its_job_is_done_with_it_after_a_change():
-    """OCR cleanup's copy of a model, cleaning a page when another cleanup model is chosen
-    (or MLX is switched off): the next page asks for another copy, and nothing asks for
-    this one again. It goes once the page is done, not when something needs its room."""
+    """OCR cleanup's copy of a model, cleaning a page when another cleanup model is chosen:
+    the next page asks for another copy, and nothing asks for this one again. It goes once
+    the page is done, not when something needs its room."""
     runtime, runner = _runtime(16, {"main": 2, "main@old": 2})
 
     async def go():
@@ -1267,3 +1274,69 @@ def test_a_restarted_engine_file_starts_its_rate_again():
     now["t"] = 101.0
     runtime.engine_progress("cuda-12", 100, 1000)  # fewer bytes: the file began again
     assert runtime.state()["activity"]["rate"] == 0
+
+
+def _chat_then(runtime: ModelRuntime, role: str) -> set[str]:
+    async def go():
+        async with runtime.lease("main", Priority.CHAT):
+            pass
+        async with runtime.lease(role):
+            pass
+        return {r["role"] for r in runtime.state()["residents"]}
+
+    return asyncio.run(go())
+
+
+def test_on_a_mac_a_sliding_window_models_checkpoints_are_held_from_its_load():
+    """A 32 GB Mac's budget: Gemma 4 12B and its 2.5 GiB of checkpoints, then an 11 GiB model,
+    which would fit beside what Gemma loads but not beside what a long chat grows to."""
+    sizes = {"main": 6.63, "big": 11}
+    runtime, _ = _runtime(21.33, sizes, unified=True, shapes={"main": SLIDING})
+    assert _chat_then(runtime, "big") == {"big"}
+    assert runtime.swaps == 1
+    runtime, _ = _runtime(21.33, sizes, unified=True, shapes={"main": SLIDING})
+    asyncio.run(_use(runtime, "main"))
+    main = runtime._residents["main"]
+    assert main.plan.checkpoint_bytes == 8 * 320 * 1024**2
+    assert runtime.state()["used"] == main.plan.est_bytes + main.plan.checkpoint_bytes
+
+
+def test_on_a_mac_the_image_model_still_fits_beside_them():
+    sizes = {"main": 6.63, "image": 6.24}
+    runtime, _ = _runtime(21.33, sizes, unified=True, shapes={"main": SLIDING})
+    assert _chat_then(runtime, "image") == {"main", "image"}
+
+
+def test_on_a_video_card_the_checkpoints_arent_in_its_memory():
+    # They are in the PC's RAM: the card's budget counts what loads, as before.
+    sizes = {"main": 6.63, "big": 5.6}
+    runtime, _ = _runtime(14.4, sizes, shapes={"main": SLIDING})
+    assert _chat_then(runtime, "big") == {"main", "big"}
+    assert runtime.state()["used"] < 14.4 * GIB
+
+
+def test_on_a_gpu_sharing_the_ram_they_are_held_and_counted_once():
+    # An integrated GPU: the budget is a share of the RAM, and the checkpoints grow in it.
+    sizes = {"main": 6.63}
+    runner = FakeRunner()
+    free = FakeRam(18, runner, sizes)
+    runtime, _ = _runtime(16, sizes, runner, ram_available=free, shapes={"main": SLIDING})
+    asyncio.run(_use(runtime, "main"))
+    main = runtime._residents["main"]
+    assert runtime.state()["used"] == main.plan.est_bytes + main.plan.checkpoint_bytes
+    # Not yet taken, they are still in the free RAM: counted once in what can be spared.
+    assert runtime._spare_ram() == free() + main.plan.est_bytes - 2 * GIB
+
+
+def test_a_model_without_a_window_holds_nothing_more_on_a_mac():
+    runtime, _ = _runtime(8, {"main": 5}, FakeRunner(measured=int(4.2 * GIB)), unified=True)
+    asyncio.run(_use(runtime, "main"))
+    assert runtime.state()["used"] == int(4.2 * GIB)
+
+
+def test_the_checkpoints_count_once_in_windows_commit():
+    runtime, _ = _runtime(16, {"main": 5}, commit_available=lambda: 20 * GIB)
+    plan = FitPlan(32768, "f16", 8 * GIB, 512, True, True, None, checkpoint_bytes=10 * GIB)
+    # 8 GiB x 1.5 + 10 GiB = 22 GiB of 20: short. Without the checkpoints 12 would leave 8.
+    assert runtime._commit_short(plan) is not None
+    assert runtime._commit_short(dataclasses.replace(plan, checkpoint_bytes=0)) is None

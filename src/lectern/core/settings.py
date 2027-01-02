@@ -11,7 +11,7 @@ from lectern.core.tables import SettingRow
 
 RUNTIME_KEY = "runtime"
 RUNTIME_DEFAULTS: dict[str, Any] = {
-    "mlx_enabled": False,  # a choice on a Mac; llama.cpp is what a fresh install runs
+    # A stored "mlx_enabled", from a Lectern that had MLX, is left out on reading (`get`).
     "when_models_dont_fit": "swap_between_phases",  # or "keep_one_loaded"
     "chat_during_job": "pause_job_after_current_item",  # or "chat_waits"
 }
@@ -19,8 +19,7 @@ MODELS_KEY = "models"
 # The model chosen for each role, as a catalog id. None: the one recommended for this computer,
 # which follows the hardware (runtime/wiring.py `pick`).
 # Cleanup of scanned pages has a choice of its own without being a catalog role: a chat model
-# does it. None: the chat's own model, or a small one where the chat runs on an MLX build
-# (runtime/wiring.py `cleanup_key`).
+# does it. None: the chat's own model (runtime/wiring.py `cleanup_key`).
 CLEANUP = "clean"
 MODEL_DEFAULTS: dict[str, Any] = {
     "main": None,
@@ -44,9 +43,10 @@ VOICE_KEY = "voice"
 # id>"}. A language with none picked speaks with its catalog default.
 VOICE_DEFAULTS: dict[str, Any] = {"chosen": {}}
 HARDWARE_KEY = "hardware"
-# The tier this computer had at the last start, to notice that its hardware changed. Never
-# used to decide anything else: the tier itself is worked out from the hardware at each start.
-HARDWARE_DEFAULTS: dict[str, Any] = {"tier": None}
+# The tier this computer had at the last start, and whether it was roomy (hardware/tiers.py), to
+# notice that its hardware, or the defaults it gets, changed. Never used to decide anything
+# else: both are worked out from the hardware at each start.
+HARDWARE_DEFAULTS: dict[str, Any] = {"tier": None, "roomy": None}
 
 
 def get(sessions: sessionmaker[Session], key: str, default: dict[str, Any]) -> dict[str, Any]:

@@ -35,9 +35,10 @@ The job goes through the whole document one phase at a time (`jobs.py`):
    `max_side`, and returns Markdown with HTML tables; PaddleOCR-VL reads a page with its
    layout ([below](#reading-a-page-with-its-layout)). A page marked **Handwritten** goes to
    `ocr.hand` instead. Where the runner returns token log-probabilities they are kept; a word
-   with a token below −3.0 is marked unsure (`doubts.py`). A reading that ran into the token
-   limit is flagged *cut off*; one where a run of 12 words appears twice is flagged *repeats
-   itself* (`projects/text.py`).
+   with a token below −3.0 is marked unsure (`doubts.py`), and one below −0.8 but not −3.0 is
+   *shaky*: not marked for cleanup, since a mark makes a small model echo right words as
+   doubts. A reading that ran into the token limit is flagged *cut off*; one where a run of 12
+   words appears twice is flagged *repeats itself* (`projects/text.py`).
 3. **Clean.** The `main` model, or the one chosen for the `clean` role, gets the raw page,
    the page note, the person's confirmed readings (newest first, at most 30), the page, and
    after it, marked as context, 300 characters from each neighbouring page's edge (with them
@@ -90,6 +91,27 @@ The job goes through the whole document one phase at a time (`jobs.py`):
    "5. Розділ 5". The commoner form needs three lines or more and more lines than this one. It
    compares lines, not words anywhere: Ukrainian's endings make many words one letter off
    another that's right (плата, плати), so a lone misread word isn't asked about.
+   Then two more questions, after every other so that no id moves. A word holding a picture
+   symbol (U+1F000 to U+1FAFF, such as 🚗 read for a smudged "10th") is asked about with no
+   suggestion, whatever the OCR model's confidence, outside figures and stamps: no page prints
+   one in a sentence (a form's ☐ ✓ ★ aren't in that range). And the shaky words cleanup left as
+   read are asked about, at most three on a page (`ASK_PER_PAGE`), the least sure first, so a
+   poor scan doesn't bury the rest. Each goes only where no word beside it differs from the
+   word read there, looked for over the whole page: "the" in "for the more", not in "uses the
+   flat" or "for the flat", since that may be the "the" read right while cleanup corrected the
+   unsure one. The edge of a block or a table's cell doesn't tell, as the reading runs on
+   across it. Where nothing tells, it goes there only if no other place fits and the page has
+   the word as often as the reading did: a "the" alone in a block of its own isn't asked about
+   when cleanup changed another. But when cleanup corrected the word, or asks about it itself, a
+   copy read right at the start or end of a block or cell can still get the question: one needless
+   question of the page's three, with no text changed. In a table these two questions are in a cell,
+   not in the text cleanup may give the table as well, which isn't shown. The question's reason says
+   to look beside it too, as a lost word ("60 days'" read as "days'") leaves its neighbour less
+   sure. Still not asked: a misreading the model was sure of; a word cleanup changed; a shaky word
+   whose neighbour cleanup changed ("fix the more" for "for the more"); with nothing beside it to
+   tell, a shaky word the page has more or fewer times than the reading did, also when its other
+   copy is inside cleanup's own question. What these were measured on:
+   [Smudged words](acceptance/smudged-words.md).
    Last, on pages read with their layout, the finished words are put
    [on the lines they were read on](#where-the-words-stand).
 
@@ -108,8 +130,10 @@ page in parts (`spotting.py`), so that what is where on it is known:
    pages are read. Its labels only choose how a region is read: they never drop text.
 2. The OCR model gives each line of the page with its four corners.
 3. Each table is cut out and read again, for its cells and the ones that span several columns or
-   rows. Every line inside the table is then given to its cell. A line that is no cell's, because
-   the table's reading missed it, is kept as text.
+   rows. Every line inside the table is then given to its cell. An amount is its cell's with or
+   without its thousands marks ("1880.00" is the cell "1,880.00"), but not with its point
+   elsewhere ("18.80" is not "1,880"). A line that is no cell's, because the table's reading
+   missed it, is kept as text.
 
 The page's text is written from these in reading order (columns one after another, things side by
 side across), with tables as HTML, and goes to cleanup like any other reading. The lines, blocks
@@ -122,8 +146,37 @@ second a page):
 - **Lines.** Each line's words are drawn again in Arial and Times New Roman (or Liberation's,
   which are as wide), regular, bold and italic, as wide as the line is on the scan, and laid over
   it. The best match gives the page's family and each line's size, weight, slant and letter
-  spacing. On a page in some other font, how thick the strokes are tells the weight. With none of
-  these fonts installed, only the size is told, from the line's height.
+  spacing. A line too short to tell its weight, or as near bold as not, takes the weight of the
+  rest of its paragraph, or in a table of the rest of its row; of its column instead where more
+  cells look alike down a column than across a row (bold labels beside plain values, rather than
+  a bold header or total row). A size near one that other lines of the page have is taken as
+  that one; a size only one line has (counting the lines near it) is that line's alone, and no
+  other line takes it. On a page in some other font, how thick the strokes are tells the weight.
+  With none of these fonts installed, only the size is told, from the line's height.
+- **Smudged lines.** A smudge is measured with the letters under it: it thickens them to bold,
+  greys them, or hides the end of the line, which then looks smaller. On a page in a font Lectern
+  has, a line that matches it 0.25 worse than the page's lines do (their median) has a smudge or
+  words read wrong, smudged or not. It casts no vote for its row's or paragraph's weight, unless
+  no other line there is sure of its own (then all of them vote, as before), and:
+  - in a table, it takes what the other clean lines of its own cell agree on, and for each of
+    size, weight, slant and colour they don't settle, what the other cells of its row and of its
+    column agree on (each cell a vote for what its clean lines all have; a tie says nothing).
+    Where row and column differ, or one has no clean cell, or the cell spans more than one, that
+    property keeps what was measured: a bold label beside a plain value stays bold where the
+    other labels are bold too, and so does a bold total row;
+  - elsewhere, it takes the size, weight, slant and colour most of the well-matched lines of its
+    paragraph (at its edge) have, by their letters. A line of body text with none of those takes
+    the look of the page's body text, if its box is about as tall (within a quarter). Any other
+    keeps what was measured: a title, a heading, a signature.
+
+  With its neighbours' size it takes their letter spacing too. Not caught: a smudge too small to
+  spoil the match (the line keeps its smudged look, and an odd line beside it may take it), a
+  page in a font Lectern doesn't have, a smudged one-line cell in a one-column or one-row table
+  or a merged one (it keeps what was measured), a smudged bold, small or coloured
+  line alone in its paragraph, which becomes body text, and a smudged one-line bold label whose
+  other labels are plain, which becomes plain: its row and its column agree on plain, as for a
+  smudged plain label. A clean line read wrong is odd too, and loses a look of its own the same
+  way.
 - **Tables.** Column and row edges are the ruled lines between the cells, or the middle of the gap
   where there are none; each cell keeps which of its sides are ruled, and its shading.
 - **Colours** of letters, and of a block's background when it isn't the page's.
@@ -213,8 +266,25 @@ question is shown underlined with the original as a tooltip, and its chip (*kept
 or the reading it became) reopens it.
 
 Answers are stored apart from the Document (`ocr_decisions`) and applied every time it is
-assembled, so they survive cleaning a page again. An answer whose text no longer appears,
-because the page was cleaned differently, is shown as *unplaced*. Confirmed readings (not
+assembled, so they survive cleaning a page again. How an answer finds its question again depends
+on the question it answered:
+
+- **A shaky or picture-symbol question:** the answer keeps a fingerprint of its page
+  (`review.answer_page`): everything the page's assembly gave, its blocks, table cells and
+  every question's id, text, source, reason and candidates, but not the answers. It applies only
+  while the page is the same, by its id and text. When the page comes out differently, it is
+  unplaced and the question is asked again: after reading or cleaning the page again, or another
+  page where that changes this one (a block running on from it, a line repeated across pages). A
+  page can have several such questions on "the", and its text alone doesn't say which was answered.
+  So **cleaning a page again can ask these questions again**: at most three a page, and the symbols.
+  Answering, changing or taking back another answer on the page doesn't matter.
+- **Any other question,** and every answer given before pages were kept: by its page, id and
+  text; failing that, the first question on its page with the same text that no answer has
+  taken. A word beside it that changed doesn't matter. Such an answer never applies to a shaky
+  or picture-symbol question.
+
+An answer that finds no question is shown as *unplaced*, because the page was cleaned
+differently. Confirmed readings (not
 removals) also go into later cleanups of the same session.
 
 ## The Document

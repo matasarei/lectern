@@ -47,7 +47,7 @@ export function VoicesCard({ admin, live }: { admin: boolean; live: Record<strin
       <p className="text-sm text-muted">{t("voice.cardWhat")}</p>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="text-xs uppercase tracking-wider text-muted">
+          <thead className="text-xs text-muted">
             <tr>
               <th className="py-2 pr-4 font-semibold">{t("voice.languageColumn")}</th>
               <th className="py-2 pr-4 font-semibold">{t("voice.voiceColumn")}</th>
@@ -67,7 +67,7 @@ export function VoicesCard({ admin, live }: { admin: boolean; live: Record<strin
                   <td className="py-2 pr-4">
                     {admin && language.voices.length > 1 ? (
                       <select
-                        className="rounded border border-line bg-surface px-1 py-0.5"
+                        className="input px-1 py-0.5"
                         aria-label={t("voice.voiceFor", { language: name(language.code) })}
                         value={language.voice}
                         disabled={choose.isPending}
@@ -110,7 +110,7 @@ export function VoicesCard({ admin, live }: { admin: boolean; live: Record<strin
         </table>
       </div>
       {asking && (
-        <div className="grid gap-2 rounded-md border border-doubt bg-doubt/10 p-3 text-sm" role="dialog" aria-label={asking.voice.title}>
+        <div className="grid gap-2 rounded-lg border border-doubt bg-doubt-soft p-3 text-sm" role="dialog" aria-label={asking.voice.title}>
           <p>{t("voice.restricted", { title: asking.voice.title, licence: asking.voice.licence })}</p>
           {asking.voice.notes && <p className="text-muted">{asking.voice.notes}</p>}
           <div className="flex gap-2">

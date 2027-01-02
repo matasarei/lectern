@@ -33,15 +33,6 @@ dependencies = [
     "onnxruntime>=1.32,<2",
 ]
 
-[project.optional-dependencies]
-# Apple Silicon only. `mlx` is MLX's text server, which the Mac installer adds and Models &
-# memory can switch on. It is pinned to the versions lectern.runners.mlx_text_server was read
-# against: that module puts a key in front of the server by changing its request handler, so
-# a new mlx-lm is read before this range is widened. `mlx-vision` is the vision server, for
-# OCR models on MLX; nothing installs it yet.
-mlx = ["mlx-lm>=0.32,<0.33; sys_platform == 'darwin' and platform_machine == 'arm64'"]
-mlx-vision = ["mlx-vlm>=0.7; sys_platform == 'darwin' and platform_machine == 'arm64'"]
-
 [project.scripts]
 lectern = "lectern.cli:app"
 
@@ -80,8 +71,14 @@ target-version = "py312"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "TID251"]
 ignore = []
+
+# Pillow up to 13.0.0 crashes the whole process when ImageMath divides a crafted image by -1
+# (CVE-2026-137940), and no release has the fix yet. Lectern doesn't use ImageMath. When one has
+# it: raise `pillow` above to that version and drop this ban.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"PIL.ImageMath".msg = "Pillow's ImageMath can crash on a crafted image (CVE-2026-137940)."
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]

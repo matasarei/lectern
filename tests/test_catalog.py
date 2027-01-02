@@ -11,7 +11,9 @@ from lectern.catalog import catalog
 from lectern.hardware.probe import HardwareInfo
 from lectern.hardware.tiers import Tier
 
-ROLES_EVERY_TIER_NEEDS = {"main", "ocr", "ocr.hand", "code", "image"}
+# The code role isn't one: it has no default of its own, and gets the chat's model
+# (runtime/wiring.py `pick`).
+ROLES_EVERY_TIER_NEEDS = {"main", "ocr", "ocr.hand", "image"}
 
 
 def test_shipped_catalog_loads():
@@ -41,13 +43,23 @@ def test_restricted_models_need_a_licence_notice():
         assert entry.defaults == {}
 
 
+def test_no_coding_model_is_a_default_and_every_chat_model_can_write_scripts():
+    """The chat model writes its own scripts on every tier (docs/acceptance/chat-as-coder.md).
+    The coders stay in the catalog for an admin to choose."""
+    cat = catalog.load()
+    coders = [m for m in cat.models if m.roles == ["code"]]
+    assert {m.id for m in coders} >= {"qwen2.5-coder-1.5b", "qwen2.5-coder-7b"}
+    assert all(m.defaults == {} and m.roomy_defaults == [] for m in coders)
+    assert all("code" in m.roles for m in cat.models if "main" in m.roles)
+    assert {m.id for m in cat.choices_for("code")} >= {m.id for m in cat.choices_for("main")}
+
+
 def test_minimum_tier_defaults_match_the_docs():
     ids = {r: e.id for r, e in catalog.load().defaults_for(Tier.MINIMUM).items()}
     assert ids == {
         "main": "qwen3.5-4b",
         "ocr": "paddleocr-vl-1.6",
         "ocr.hand": "qwen3-vl-4b",
-        "code": "qwen2.5-coder-1.5b",
         "image": "flux2-klein-4b",
     }
 
@@ -58,9 +70,29 @@ def test_recommended_tier_defaults_match_the_docs():
         "main": "qwen3.5-9b",
         "ocr": "paddleocr-vl-1.6",
         "ocr.hand": "qwen3-vl-8b",
-        "code": "qwen2.5-coder-7b",
         "image": "flux2-klein-4b-q8",
     }
+
+
+def test_comfortable_tier_defaults_match_the_docs():
+    """The 9B chats there; only a roomy machine's chat default is the 35B, and the other
+    roles are the same on both."""
+    cat = catalog.load()
+    ids = {r: e.id for r, e in cat.defaults_for(Tier.COMFORTABLE).items()}
+    assert ids == {
+        "main": "qwen3.5-9b",
+        "ocr": "paddleocr-vl-1.6",
+        "ocr.hand": "qwen3-vl-8b",
+        "image": "flux2-klein-4b-q8",
+    }
+    roomy = {r: e.id for r, e in cat.defaults_for(Tier.COMFORTABLE, roomy=True).items()}
+    assert roomy == {**ids, "main": "qwen3.5-35b-a3b"}
+
+
+@pytest.mark.parametrize("tier", [Tier.BELOW_MINIMUM, Tier.MINIMUM, Tier.RECOMMENDED])
+def test_roomy_changes_nothing_below_the_comfortable_tier(tier):
+    cat = catalog.load()
+    assert cat.defaults_for(tier, roomy=True) == cat.defaults_for(tier)
 
 
 def _raw():
@@ -81,7 +113,41 @@ def test_two_defaults_for_one_role_and_tier_are_rejected():
     raw = _raw()
     coder7 = next(m for m in raw["models"] if m["id"] == "qwen2.5-coder-7b")
     coder7["defaults"] = {"code": ["recommended", "minimum"]}
+    coder14 = next(m for m in raw["models"] if m["id"] == "qwen2.5-coder-14b")
+    coder14["defaults"] = {"code": ["recommended"]}
     with pytest.raises(ValidationError, match="two defaults"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_two_roomy_defaults_for_one_role_are_rejected():
+    raw = _raw()
+    nine = next(m for m in raw["models"] if m["id"] == "qwen3.5-9b")
+    nine["roomy_defaults"] = ["main"]
+    with pytest.raises(ValidationError, match="two defaults"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_a_restricted_roomy_default_is_rejected():
+    raw = _raw()
+    coder3 = next(m for m in raw["models"] if m["id"] == "qwen2.5-coder-3b")
+    coder3["roomy_defaults"] = ["code"]
+    with pytest.raises(ValidationError, match="restricted-licence"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_a_roomy_default_for_a_role_the_model_lacks_is_rejected():
+    raw = _raw()
+    big = next(m for m in raw["models"] if m["id"] == "qwen3.5-35b-a3b")
+    big["roomy_defaults"] = ["main", "ocr"]
+    with pytest.raises(ValidationError, match="roles it doesn't have"):
+        catalog.Catalog.model_validate(raw)
+
+
+def test_a_roomy_default_needs_a_comfortable_context():
+    raw = _raw()
+    big = next(m for m in raw["models"] if m["id"] == "qwen3.5-35b-a3b")
+    big["ctx"] = {"recommended": 16384}
+    with pytest.raises(ValidationError, match="comfortable context"):
         catalog.Catalog.model_validate(raw)
 
 
@@ -111,10 +177,8 @@ def test_models_api_flags_restricted_and_lists_defaults(paths, monkeypatch):
     assert by_id["chandra-ocr-2"]["licence_notice"] is True
     assert by_id["qwen3.5-4b"]["licence_notice"] is False
     assert by_id["qwen3.5-4b"]["size"] == 2740937888
-    # A page pairs a model with its MLX build by these two.
-    assert (by_id["qwen3.5-4b"]["format"], by_id["qwen3.5-4b"]["replaces"]) == ("gguf", None)
-    build = by_id["qwen3.5-4b-mlx"]
-    assert (build["format"], build["replaces"]) == ("mlx", "qwen3.5-4b")
+    assert by_id["qwen3.5-4b"]["format"] == "gguf"
+    assert "qwen3.5-4b-mlx" not in by_id  # MLX was removed
 
 
 @pytest.mark.parametrize(
@@ -165,97 +229,29 @@ def test_a_page_side_below_what_a_model_can_read_is_rejected():
         catalog.Catalog.model_validate(raw)
 
 
-# --- MLX builds: the same model in MLX's format, standing in for a GGUF one on a Mac ---------
-
-MLX_BUILDS = {
-    "qwen3.5-4b-mlx": "qwen3.5-4b",
-    "qwen3.5-9b-mlx": "qwen3.5-9b",
-    "qwen3.5-35b-a3b-mlx": "qwen3.5-35b-a3b",
-}
+# --- MLX, removed: its builds are gone, and the catalog takes none back ---------------------
 
 
-@pytest.mark.parametrize(("build_id", "model_id"), MLX_BUILDS.items())
-def test_each_chat_model_has_an_mlx_build(build_id, model_id):
-    cat = catalog.load()
-    build, model = cat.get(build_id), cat.get(model_id)
-    assert build is not None and model is not None
-    assert build.format == "mlx" and build.replaces == model_id
-    assert cat.mlx_build_of(model) is build
-    assert build.roles == model.roles and build.ctx == model.ctx
-    assert build.permissive and build.licence == "Apache-2.0"
-    assert not build.defaults  # a choice, never what a role gets by default
-    # The runtime takes the model's folder from its first file.
-    assert build.files.model[0].path == "config.json"
-    assert build.files.mmproj is None
-    assert "/" not in "".join(f.path for f in build.files.model)  # one flat folder
+def test_the_catalog_has_no_mlx_builds():
+    models = catalog.load().models
+    assert all(m.format != "mlx" and not m.id.endswith("-mlx") for m in models)
 
 
-def test_a_model_without_an_mlx_build_has_none():
-    cat = catalog.load()
-    assert cat.mlx_build_of(cat.get("paddleocr-vl-1.6")) is None
-    assert cat.mlx_build_of(cat.get("qwen3.5-4b-mlx")) is None  # a build has no build
-
-
-@pytest.mark.parametrize("tier", list(Tier))
-def test_no_default_is_an_mlx_build(tier):
-    assert all(entry.format != "mlx" for entry in catalog.load().defaults_for(tier).values())
-
-
-def _raw_with_build() -> tuple[dict, dict]:
+def test_an_mlx_entry_is_refused():
     raw = _raw()
-    return raw, next(m for m in raw["models"] if m["id"] == "qwen3.5-4b-mlx")
-
-
-def test_an_mlx_build_must_say_what_it_replaces():
-    raw, build = _raw_with_build()
-    del build["replaces"]
-    with pytest.raises(ValidationError, match="replaces"):
+    entry = next(m for m in raw["models"] if m["id"] == "qwen3.5-4b")
+    raw["models"].append({**entry, "id": "qwen3.5-4b-mlx", "format": "mlx"})
+    with pytest.raises(ValidationError, match="format"):
         catalog.Catalog.model_validate(raw)
 
 
-def test_only_an_mlx_build_replaces_another_model():
-    raw = _raw()
-    next(m for m in raw["models"] if m["id"] == "qwen3.5-9b")["replaces"] = "qwen3.5-4b"
-    with pytest.raises(ValidationError, match="only an MLX build"):
-        catalog.Catalog.model_validate(raw)
-
-
-@pytest.mark.parametrize(
-    ("replaces", "why"),
-    [
-        ("no-such-model", "isn't in the catalog"),
-        ("qwen3.5-9b-mlx", "must be a GGUF model"),  # another build
-        ("qwen2.5-coder-7b", "same roles"),  # a model for another role
-        ("qwen3.5-9b", "two MLX builds"),  # one that already has its build
-    ],
-)
-def test_an_mlx_build_replaces_one_gguf_model_with_its_roles(replaces, why):
-    raw, build = _raw_with_build()
-    build["replaces"] = replaces
-    with pytest.raises(ValidationError, match=why):
-        catalog.Catalog.model_validate(raw)
-
-
-def test_an_mlx_build_cant_be_a_default():
-    raw, build = _raw_with_build()
-    build["defaults"] = {"main": ["comfortable"]}
-    with pytest.raises(ValidationError, match="can't be a default"):
-        catalog.Catalog.model_validate(raw)
-
-
-def test_an_mlx_builds_first_file_is_its_config():
-    raw, build = _raw_with_build()
-    build["files"]["model"].reverse()
-    with pytest.raises(ValidationError, match="config.json"):
-        catalog.Catalog.model_validate(raw)
-
-
-def test_the_models_a_role_can_be_given_leave_out_mlx_builds():
+def test_the_models_a_role_can_be_given():
     models = catalog.load()
     assert [m.id for m in models.choices_for("main")] == [
         "qwen3.5-4b",
         "qwen3.5-9b",
         "qwen3.5-35b-a3b",
+        "gemma-4-12b",
     ]
     assert {m.id for m in models.choices_for("ocr.hand")} == {
         "qwen3-vl-4b",
@@ -438,6 +434,28 @@ def test_every_shipped_translation_model_says_what_it_translates_and_is_no_defau
         assert entry.translate.covers("en", "uk")
 
 
+@pytest.mark.parametrize(
+    ("newer", "why"),
+    [
+        ("no-such-model", "no other translation model"),
+        ("qwen3.5-4b", "no other translation model"),  # not a translation model
+        ("test-translate", "no other translation model"),  # itself
+        ("hy-mt2-1.8b", "itself superseded"),
+    ],
+)
+def test_a_translation_model_is_superseded_only_by_another_current_one(newer, why):
+    entry = _translate_entry()
+    entry["translate"] = {**entry["translate"], "superseded_by": newer}
+    with pytest.raises(ValidationError, match=why):
+        _with(entry)
+
+
+def test_a_superseded_translation_model_names_its_newer_version():
+    entry = _translate_entry()
+    entry["translate"] = {**entry["translate"], "superseded_by": "hy-mt3-1.8b"}
+    assert _with(entry).get("test-translate").translate.superseded_by == "hy-mt3-1.8b"
+
+
 def test_a_translation_model_needs_its_translate_block():
     with pytest.raises(ValidationError, match="needs a `translate:` block"):
         _with(_translate_entry(translate=None))
@@ -463,7 +481,7 @@ def test_a_translation_model_has_only_its_role():
 
 def test_a_translation_model_is_a_gguf_model():
     with pytest.raises(ValidationError, match="a GGUF model"):
-        _with(_translate_entry(format="mlx", replaces="qwen3.5-4b"))
+        _with(_translate_entry(format="piper"))
 
 
 @pytest.mark.parametrize(

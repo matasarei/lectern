@@ -18,12 +18,14 @@ from lectern.core.auth import require_admin
 from lectern.hardware.probe import probe
 from lectern.hardware.tiers import effective_tier
 from lectern.modules.translate.languages import (
+    NotOffered,
     Option,
     added_languages,
     chat_model,
     chat_score,
     covered,
     language_model,
+    not_offered,
     options,
     score_of,
 )
@@ -40,7 +42,7 @@ class LanguageChoice(BaseModel):
     accept_licence: bool = False
 
 
-def _option(option: Option, request: Request, *, offered: bool = True) -> dict:
+def _option(option: Option, request: Request, why_not: NotOffered | None = None) -> dict:
     entry = option.entry
     downloads = request.app.state.downloads
     return {
@@ -54,9 +56,18 @@ def _option(option: Option, request: Request, *, offered: bool = True) -> dict:
         "score": round(option.score, 1) if option.score is not None else None,
         "best": option.best,
         "open_licence": option.open_licence,
-        # False: the language's own model, no longer one this computer is offered (the chat
-        # model, the tier or the scores changed). It stays the language's, and can download.
-        "offered": offered,
+        # False: the language's own model, no longer one this computer is offered; `not_offered`
+        # says why. It stays the language's, and can download.
+        "offered": why_not is None,
+        "not_offered": None
+        if why_not is None
+        else {
+            "reason": why_not.reason,
+            # The newer version that replaces it, which this language is offered; None: none.
+            "newer": {"id": why_not.newer.id, "title": why_not.newer.title}
+            if why_not.newer
+            else None,
+        },
         "download": downloads.state(entry).to_dict(),
     }
 
@@ -94,7 +105,7 @@ def list_languages(request: Request) -> dict:
                 "options": [
                     *(_option(o, request) for o in offered),
                     *(
-                        _option(o, request, offered=False)
+                        _option(o, request, not_offered(o.entry, code, tier, chat, offered))
                         for o in _kept(code, (model, previous), offered)
                     ),
                 ],

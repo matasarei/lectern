@@ -46,7 +46,7 @@ export function DocumentTab({
 
   return (
     <div className="grid gap-4 p-4 lg:grid-cols-[1fr_18rem]">
-      <article className="grid min-w-0 content-start gap-3 rounded-lg border border-line bg-surface p-6 text-sm">
+      <article className="card grid min-w-0 content-start gap-3 p-6 text-[0.9375rem] leading-relaxed">
         {document.pages.map((page) =>
           page.failed ? (
             <p key={page.n} className="text-muted">
@@ -59,7 +59,7 @@ export function DocumentTab({
           ),
         )}
       </article>
-      <aside className="grid content-start gap-2 rounded-lg border border-line bg-surface p-4">
+      <aside className="card grid content-start gap-2 p-4">
         <h2 className="font-semibold break-all">{document.title}</h2>
         <Row label={t("document.version")} value={document.version} />
         <Row label={t("document.pages")} value={document.source.pages} />

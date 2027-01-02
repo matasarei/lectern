@@ -14,6 +14,7 @@ from lectern.agent.turns import Channel
 from lectern.core.auth import LOCAL_USER
 from lectern.hardware.tiers import Tier
 from lectern.modules.ocr import store as ocr_store
+from lectern.modules.ocr.clean import reply_room
 from lectern.modules.ocr.jobs import RESTARTED, OcrJobs
 from lectern.projects import files
 from lectern.projects.tables import ArtifactRow, OcrSessionRow
@@ -21,6 +22,7 @@ from lectern.runners.base import MeasuredMemory, RunnerError
 from lectern.runtime.planner import ModelShape
 from lectern.runtime.supervisor import ModelChoice, ModelRuntime, NotAvailable, Priority
 
+from ...agent.fake_model import spy_on_holds
 from ...projects.conftest import write_scan_pdf
 
 GIB = 1024**3
@@ -52,6 +54,9 @@ class FakeServer:
                 async def handler(request: httpx2.Request) -> httpx2.Response:
                     await asyncio.sleep(0)
                     body = json.loads(request.content)
+                    if request.url.path == "/tokenize":  # a cleanup's prompt, counted
+                        tokens = [0] * (len(body["content"]) // 4 + 1)
+                        return httpx2.Response(200, json={"tokens": tokens})
                     if "response_format" in body:  # a cleanup
                         page = body["messages"][1]["content"].split("<page>\n", 1)[1]
                         page = page.rsplit("\n</page>", 1)[0]
@@ -175,6 +180,25 @@ def test_a_tab_that_opens_later_gets_each_pages_latest_state_not_every_step(stor
     assert [e["phase"] for e in kept if e["type"] == "phase"] == ["assemble"]
     assert [e["seq"] for e in kept] == sorted(e["seq"] for e in kept)  # in the order sent
     assert len(_events(jobs, project, sid)) > len(kept)
+
+
+def test_each_cleanup_holds_its_share_of_the_chat_models_context(store, tmp_path):
+    """Pages are cleaned by the chat's own model, which may be answering chats meanwhile."""
+    server = FakeServer()
+    runtime, _ = _runtime(server)
+    held = spy_on_holds(runtime)
+    project, sid = _session(store, tmp_path, pages=2)
+    jobs = OcrJobs(runtime, store)
+
+    async def go():  # noqa: ANN202
+        await jobs.start(project, sid)
+        await jobs.idle()
+
+    asyncio.run(go())
+
+    assert len(server.cleanups) == 2
+    # Each page's prompt, and the room its reply may take, no more than the 4,096 planned.
+    assert len(held) == 2 and all(reply_room("") < tokens <= 4096 for tokens in held)
 
 
 def test_a_session_is_rasterised_then_every_page_read(store, tmp_path):
@@ -737,6 +761,37 @@ def test_unsure_ocr_words_are_marked_for_cleanup_and_become_doubts_if_kept(store
     ]
 
 
+def test_a_shaky_ocr_word_isnt_marked_for_cleanup_but_becomes_a_doubt_if_kept(store, tmp_path):
+    server = FakeServer()
+    server.answer = lambda model, n: "Harbour Lettings Ltd."
+    runtime, _ = _runtime(server)
+    project, sid = _session(store, tmp_path, pages=1)
+    jobs = OcrJobs(runtime, store)
+
+    async def go():  # noqa: ANN202
+        real = ocr_store.save_reading
+
+        def with_tokens(root, db, ocr, page_id, *, model_id, reading):  # noqa: ANN001, ANN202
+            tokens = [("Hohoe", -2.38), (",", -0.1), (" Lettings", -0.1), (" Ltd.", -0.01)]
+            read = replace(reading, text="Hohoe, Lettings Ltd.", tokens=tokens)
+            return real(root, db, ocr, page_id, model_id=model_id, reading=read)
+
+        ocr_store.save_reading = with_tokens
+        try:
+            await jobs.start(project, sid)
+            await jobs.idle()
+        finally:
+            ocr_store.save_reading = real
+
+    asyncio.run(go())
+
+    assert server.cleanups == ["Hohoe, Lettings Ltd."]  # no mark: a shaky word isn't unsure
+    doc = json.loads((project.root / "lease-scan" / "document.json").read_text(encoding="utf-8"))
+    (block,) = doc["blocks"]
+    assert block["text"] == "{d1.1}, Lettings Ltd."
+    assert [(d["raw"], d["source"]) for d in block["doubts"]] == [("Hohoe", "ocr")]
+
+
 def test_reading_a_page_again_cleans_only_it_and_keeps_the_other_ids(store, tmp_path):
     async def reread(jobs, project, sid):  # noqa: ANN001, ANN202
         await jobs.rerun(project, sid, 2, lease_key="ocr.hand@qwen3-vl-8b")
@@ -995,8 +1050,8 @@ def test_a_session_still_at_work_isnt_clear(store, tmp_path):
 
 
 def test_cleanup_leases_the_model_the_runtime_names_for_it(store, tmp_path):
-    # Cleanup's answer is held to a JSON schema. Where the chat's own model can't be (an MLX
-    # build), or another model was chosen for cleanup, the runtime's cleanup_key names it.
+    # Cleanup's answer is held to a JSON schema. Where another model was chosen for cleanup,
+    # the runtime's cleanup_key names it.
     runtime, runner = _runtime(FakeServer())
     assert runtime.cleanup_key() == "main"  # as built: the chat's own model
     runtime.cleanup_key = lambda: "main@gguf-chat"

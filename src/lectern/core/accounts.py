@@ -44,6 +44,8 @@ LOGIN_LIFE = timedelta(days=30)  # a browser signs in again after this, however 
 LOGIN_IDLE = timedelta(days=7)  # or after this long unused
 SEEN_EVERY = timedelta(minutes=5)  # "last seen" is written this often, not on every request
 
+ADMIN_NOT_CHILD = "An admin's account can't be a child's. Make the child a member."
+
 REFUSED = (
     "Sign-in failed: the name or the password is wrong, or there were too many tries. "
     "Wait a minute before trying again."
@@ -81,6 +83,11 @@ class LastAdmin(ValueError):
     """The only admin who can sign in can't be disabled: nobody could manage accounts."""
 
 
+class AdminNotChild(ValueError):
+    """An admin's account can't be a child's: the admin runs the install, and this computer's
+    link signs in as the first admin whatever its account says."""
+
+
 Sessions = sessionmaker[Session]
 
 
@@ -110,7 +117,11 @@ def init_admin(sessions: Sessions, login: str, password: str) -> User:
         return _user(row)
 
 
-def add_user(sessions: Sessions, login: str, password: str, *, admin: bool = False) -> User:
+def add_user(
+    sessions: Sessions, login: str, password: str, *, admin: bool = False, child: bool = False
+) -> User:
+    if admin and child:
+        raise AdminNotChild(ADMIN_NOT_CHILD)
     login = _checked_name(login)
     passwords.check_new(password, login=login)
     with sessions.begin() as session:
@@ -127,6 +138,7 @@ def add_user(sessions: Sessions, login: str, password: str, *, admin: bool = Fal
             login=login,
             role=ADMIN if admin else MEMBER,
             password_hash=passwords.hash_password(password),
+            child=child,
         )
         session.add(row)
         session.flush()
@@ -174,6 +186,26 @@ def set_disabled(sessions: Sessions, login: str, disabled: bool) -> None:
         row.disabled = disabled
         if disabled:
             _end_logins_of(session, row.id)
+
+
+def set_child(sessions: Sessions, login: str, child: bool) -> None:
+    """Make the account a child's, or not. It counts from that account's next request: a
+    turn already running finishes as it started."""
+    with sessions.begin() as session:
+        row = _by_login(session, login)
+        if child and row.role == ADMIN:
+            raise AdminNotChild(ADMIN_NOT_CHILD)
+        row.child = child
+
+
+def children(sessions: Sessions) -> set[str]:
+    """The sign-in names of the child accounts (for `lectern user`: the web never shows it)."""
+    with sessions() as session:
+        return set(
+            session.scalars(
+                select(UserRow.login).where(UserRow.login.is_not(None), UserRow.child.is_(True))
+            )
+        )
 
 
 def sign_in(sessions: Sessions, login: str, password: str, now: datetime) -> User:
@@ -333,7 +365,7 @@ def _end_logins_of(session: Session, user_id: int) -> None:
 
 
 def _user(row: UserRow) -> User:
-    return User(id=row.id, name=row.name, login=row.login, role=row.role)
+    return User(id=row.id, name=row.name, login=row.login, role=row.role, child=row.child)
 
 
 def _fingerprint(login_id: str) -> str:

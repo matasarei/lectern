@@ -117,3 +117,35 @@ describe("Removing a project", () => {
     expect(removes).toEqual([]);
   });
 });
+
+describe("the light on the Projects page", () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...LEASE, id: i + 1, name: `Project ${i + 1}` }));
+
+  it.each([
+    [0, true],
+    [1, true],
+    [4, true],
+    [5, false],
+  ])("with %i projects is on: %s", async (count, on) => {
+    listed = many(count);
+    renderProjects();
+    if (count) await screen.findByText(`Project ${count}`);
+    else await screen.findByTestId("empty-note");
+    expect(screen.getByTestId("open-light").dataset.on).toBe(on ? "true" : undefined);
+    // The mark and its line only where there is nothing else
+    expect(screen.queryByTestId("empty-note") !== null).toBe(count === 0);
+  });
+
+  it("stays off while the list loads and when it can't be loaded", async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    renderProjects();
+    const light = await screen.findByTestId("open-light");
+    expect(light.dataset.on).toBeUndefined();
+    answer(new Response(JSON.stringify({ detail: "boom" }), { status: 500 }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    expect(screen.getByTestId("open-light").dataset.on).toBeUndefined();
+    expect(screen.queryByTestId("empty-note")).toBeNull();
+  });
+});
+

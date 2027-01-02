@@ -106,7 +106,7 @@ def serve(
         port, token, lectern_app.state.public_urls, every_address=host == EVERY_ADDRESS,
         people_sign_in=people_sign_in,
     ):  # fmt: skip
-        typer.echo(line)
+        _say(line)
     if browser:
         open_when_listening(url, port)
     LecternServer(
@@ -114,6 +114,22 @@ def serve(
         stop_on_stdin_close=stop_on_stdin_close,
         stop_event=stop_event,
     ).run()
+
+
+def _say(line: str) -> None:
+    """Print a line of what `serve` says. The Mac app reads it through a pipe, and the one
+    that takes over a Lectern left running after a force-quit has no such pipe: its first
+    line is a broken pipe, which would end Lectern. It goes on with its output discarded (the
+    app's log says so when it takes over)."""
+    try:
+        typer.echo(line)
+    except BrokenPipeError:
+        # Standard output and error both pointed at the pipe: later lines and the flush at
+        # exit would fail the same way.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.dup2(devnull, sys.stderr.fileno())
+        os.close(devnull)
 
 
 def where_it_runs(
@@ -208,7 +224,7 @@ def _or_say_why(action) -> None:  # noqa: ANN001
 
     refusals = (
         accounts.AlreadySetUp, accounts.NotSetUp, accounts.BadName, accounts.NameTaken,
-        accounts.NoSuchUser, accounts.LastAdmin, WeakPassword,
+        accounts.NoSuchUser, accounts.LastAdmin, accounts.AdminNotChild, WeakPassword,
     )  # fmt: skip
     try:
         action()
@@ -255,15 +271,24 @@ def user_add(
     admin: bool = typer.Option(
         False, "--admin", help="May also manage models, settings and accounts."
     ),
+    child: bool = typer.Option(
+        False, "--child", help="A child's account: the models answer it as a young reader."
+    ),
 ) -> None:
     """Add a person. They get a workspace of their own."""
     from lectern.core import accounts
 
     sessions = _accounts_or_exit()
+    if admin and child:  # said before the password is asked for, not after
+        typer.echo(accounts.ADMIN_NOT_CHILD, err=True)
+        raise typer.Exit(1)
     password = _new_password()
     made: list = []
-    _or_say_why(lambda: made.append(accounts.add_user(sessions, login, password, admin=admin)))
-    typer.echo(f"Added {made[0].login} ({made[0].role}).")
+    _or_say_why(
+        lambda: made.append(accounts.add_user(sessions, login, password, admin=admin, child=child))
+    )
+    kind = f"{made[0].role}, a child's account" if made[0].child else made[0].role
+    typer.echo(f"Added {made[0].login} ({kind}).")
 
 
 @user_app.command("password")
@@ -293,9 +318,11 @@ def user_list() -> None:
     if not accounts.accounts_on(sessions):
         typer.echo("Nobody signs in here yet. Start with: lectern user init <name>")
         return
+    children = accounts.children(sessions)
     for person in accounts.describe(sessions):
+        child = "  child" if person["login"] in children else ""
         off = "  disabled" if person["disabled"] else ""
-        typer.echo(f"{person['login']}  {person['role']}{off}")
+        typer.echo(f"{person['login']}  {person['role']}{child}{off}")
 
 
 @user_app.command("disable")
@@ -316,6 +343,32 @@ def user_enable(login: str = typer.Argument(..., help="Whose account to enable a
     sessions = _accounts_or_exit()
     _or_say_why(lambda: accounts.set_disabled(sessions, login, False))
     typer.echo(f"{login.strip().lower()} can sign in again.")
+
+
+@user_app.command("child")
+def user_child(
+    login: str = typer.Argument(..., help="Whose account."),
+    on: bool | None = typer.Option(
+        None,
+        "--on/--off",
+        help="Make it a child's account, or an ordinary one again. Neither: say which it is.",
+    ),
+) -> None:
+    """A child's account works like any other, except that every model writing for it is
+    told to answer a young reader: no mature language, and every question answered truly and
+    gently. Only this command changes it; the account itself can't."""
+    from lectern.core import accounts
+
+    sessions = _accounts_or_exit()
+    name = login.strip().lower()
+    if on is not None:
+        _or_say_why(lambda: accounts.set_child(sessions, name, on))
+    else:
+        _or_say_why(lambda: accounts.describe(sessions, name) or _no_such(name))
+    if name in accounts.children(sessions):
+        typer.echo(f"{name} is a child's account: the models answer it as a young reader.")
+    else:
+        typer.echo(f"{name} is not a child's account.")
 
 
 # The page keeps event streams open (runtime and download progress). Uvicorn's graceful
@@ -454,9 +507,12 @@ def doctor(
     """Print what Lectern knows about this machine, as JSON."""
     from lectern.api.system import system_report
     from lectern.config import get_paths
+    from lectern.modules.sandbox.container import Sandbox
 
     paths = get_paths()
     report = system_report(paths)
+    if report["sandbox"]["engine_running"]:
+        report["sandbox"]["check"] = sandbox_check(paths.home, Sandbox())
     if runners:
         from lectern.hardware.probe import probe
         from lectern.runners.binaries import (
@@ -478,6 +534,30 @@ def doctor(
         except UnsupportedPlatform as exc:
             report["runners"] = {"error": str(exc)}
     typer.echo(json.dumps(report, indent=2))
+
+
+def sandbox_check(home: Path, box) -> str:  # noqa: ANN001 — a container.Sandbox
+    """What the test script that runs before the first calculation says here: "ok", why it
+    failed, or why it didn't run. In a folder of its own under `home`, removed after."""
+    import tempfile
+
+    from lectern.modules.sandbox.container import SandboxError
+
+    async def check() -> str:
+        try:
+            if not await box.image_present():
+                return "not run: the sandbox isn't built yet (it is, at the first calculation)"
+            with tempfile.TemporaryDirectory(
+                prefix="sandbox-check-", dir=home, ignore_cleanup_errors=True
+            ) as folder:
+                await box.check(Path(folder))
+        except SandboxError as exc:
+            return str(exc)
+        except OSError as exc:  # its folder can't be made: the report is still printed
+            return f"not run: no folder for it in {home} ({exc.strerror or exc})"
+        return "ok"
+
+    return asyncio.run(check())
 
 
 # --- talking to a running server ------------------------------------------------------------

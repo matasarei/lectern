@@ -120,3 +120,29 @@ def make_runtime(
         ),  # fmt: skip
         runner_for=lambda choice: FakeRunner(handle),
     )
+
+
+def counted(messages: list[dict]) -> int:
+    """The prompt tokens of `messages` as FakeHandle's /tokenize and the Counter count them:
+    a quarter of each message's text, plus one, plus the template's 4 a message."""
+    total = 0
+    for message in messages:
+        content = message["content"]
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if p.get("type") == "text")
+        total += (len(content) // 4 + 1 if content else 0) + 4
+    return total
+
+
+def spy_on_holds(runtime: ModelRuntime, held: list[int] | None = None) -> list[int]:
+    """The tokens each request held of its model's context (`hold_context`), in order, in
+    `held` when given."""
+    held = [] if held is None else held
+    hold = runtime.hold_context
+
+    def spy(lease, tokens, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        held.append(tokens)
+        return hold(lease, tokens, **kwargs)
+
+    runtime.hold_context = spy
+    return held

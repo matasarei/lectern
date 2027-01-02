@@ -77,7 +77,6 @@ class ModelChoice:
     shape: planner.ModelShape
     tier_ctx: int
     mmproj: Path | None = None
-    format: str = "gguf"  # or "mlx"
     extra_args: tuple[str, ...] = ()  # for its runner, beyond the usual ones
 
 
@@ -97,6 +96,10 @@ class Resident:
     bytes: int  # measured after load when the runner reports it, else the plan's estimate
     leases: int = 0
     last_used: float = field(default_factory=time.monotonic)
+    # The share of its context the requests running on it hold (`hold_context`), and the
+    # tickets of those waiting for room, in arrival order.
+    context_used: int = 0
+    context_queue: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -105,6 +108,7 @@ class Lease:
     model_id: str
     client: httpx2.AsyncClient
     plan: planner.FitPlan
+    resident: Resident | None = field(default=None, repr=False)  # for hold_context
 
 
 @dataclass
@@ -123,6 +127,7 @@ class ModelRuntime:
         budget: int,
         unified: bool,
         tier: Tier,
+        roomy: bool = False,
         resolve: Callable[[str], ModelChoice],
         runner_for: Callable[[ModelChoice], Runner],
         chat_idle_resume: float = 0.0,
@@ -133,6 +138,9 @@ class ModelRuntime:
         self.budget = budget
         self.unified = unified
         self.tier = tier
+        # A comfortable machine with room to spare, where the large chat model is the default
+        # (hardware/tiers.py `roomy`).
+        self.roomy = roomy
         self.resolve = resolve
         self.runner_for = runner_for
         self.chat_idle_resume = chat_idle_resume
@@ -160,10 +168,9 @@ class ModelRuntime:
         self.activity: dict | None = None
         self.engine: Any = None  # wiring.Engine: the llama.cpp build, for first-run to fetch
         # The key OCR cleanup leases by, whose answer is held to a JSON schema: the chat's own
-        # model, unless wiring knows better. A model can be chosen for cleanup, and on a Mac
-        # with MLX on the chat's model is an MLX build, whose server can't do that; wiring
-        # then names a GGUF model. And the model cleanup uses when none is chosen for it (a
-        # catalog id; None here, where there's no catalog to pick from).
+        # model, unless wiring knows better: a model can be chosen for cleanup. And the model
+        # cleanup uses when none is chosen for it (a catalog id; None here, where there's no
+        # catalog to pick from).
         self.cleanup_key: Callable[[], str] = lambda: "main"
         self.cleanup_default: Callable[[], str | None] = lambda: None
         # The model chosen for each role in Models & memory (role → catalog id); wiring reads
@@ -219,6 +226,7 @@ class ModelRuntime:
                     "leases": r.leases,
                     "status": "crashed" if role in self._crashed else "loaded",
                     "pid": r.handle.pid,
+                    "context": {"used": r.context_used, "waiting": len(r.context_queue)},
                 }
                 for role, r in self._residents.items()
             ],
@@ -379,7 +387,7 @@ class ModelRuntime:
         self._chat_leases += chat
         client = resident.handle.client()
         try:
-            yield Lease(role, resident.choice.model_id, client, resident.plan)
+            yield Lease(role, resident.choice.model_id, client, resident.plan, resident)
         finally:
             await client.aclose()
             async with self._cond:
@@ -395,6 +403,50 @@ class ModelRuntime:
                     and self._residents.get(role) is resident
                 ):
                     await self._unload(role, reason="changed")
+                self._cond.notify_all()
+
+    @contextlib.asynccontextmanager
+    async def hold_context(
+        self, lease: Lease, tokens: int, *, on_wait: Callable[[], None] = lambda: None
+    ) -> AsyncIterator[None]:
+        """Hold `tokens` of the leased model's context while a request runs on it: its prompt
+        and the most it may answer. The requests on one runner share its context (llama-server's
+        slots draw on one KV cache, and when the requests running outgrow it, every one of them
+        fails), so one that doesn't fit beside those running waits for room, in arrival order.
+        One alone always goes, however large: it was built to fit the context on its own.
+        `on_wait` is called once, when it has to wait. Stopped or failed, its room is free."""
+        resident = lease.resident
+        # A lease made outside `lease`
+        if resident is None:
+            yield
+            return
+        ticket = next(self._tickets)
+        async with self._cond:
+            resident.context_queue.append(ticket)
+            try:
+                waited = False
+                while not (
+                    resident.context_queue[0] == ticket
+                    and (
+                        resident.context_used == 0
+                        or resident.context_used + tokens <= resident.plan.ctx
+                    )
+                ):
+                    if not waited:
+                        on_wait()
+                        waited = True
+                    await self._cond.wait()
+                resident.context_used += tokens
+            finally:
+                resident.context_queue.remove(ticket)
+                self._cond.notify_all()
+        try:
+            yield
+        finally:
+            # Given back before waiting for the lock: a second cancellation there (Stop, then
+            # a shutdown) must not keep the room held for good.
+            resident.context_used -= tokens
+            async with self._cond:
                 self._cond.notify_all()
 
     async def _acquire(
@@ -602,7 +654,14 @@ class ModelRuntime:
         available = self.ram_available()
         if available is None:
             return None
-        return available + self.resident_bytes() - SHARED_RAM_MARGIN
+        # The checkpoints held for are still free RAM until a long chat takes it: counted once.
+        held = sum(r.plan.checkpoint_bytes for r in self._residents.values())
+        return available + self.resident_bytes() - held - SHARED_RAM_MARGIN
+
+    def _checkpoints_in_ram(self) -> bool:
+        """Whether a sliding-window model's checkpoints grow in the memory the budget is of:
+        unified memory, or a GPU that shares system RAM. On a video card they don't."""
+        return self.unified or self.ram_available() is not None
 
     def _commit_short(self, plan: planner.FitPlan) -> str | None:
         """Why loading this plan would leave too little commit, or None when it wouldn't (or
@@ -610,7 +669,8 @@ class ModelRuntime:
         available = self.commit_available()
         if available is None:
             return None
-        cost = int(plan.est_bytes * COMMIT_PER_ESTIMATED)
+        # The checkpoints are plain RAM, committed once; GPU memory is backed by more.
+        cost = int(plan.est_bytes * COMMIT_PER_ESTIMATED) + plan.checkpoint_bytes
         if available - cost >= COMMIT_MARGIN:
             return None
         return (
@@ -644,6 +704,11 @@ class ModelRuntime:
         handle = await self.runner_for(choice).start(spec)
         measured = handle.measured_memory()
         used = measured.device_bytes or measured.projected_bytes or plan.est_bytes
+        if self._checkpoints_in_ram():
+            # A sliding-window model's checkpoints grow in the same memory as a chat goes on
+            # (planner.checkpoints_bytes): held for them from the start, so that no other
+            # model loads into what a long chat will take.
+            used += plan.checkpoint_bytes
         resident = Resident(
             choice=choice, plan=plan, handle=handle, bytes=used, last_used=self.clock()
         )

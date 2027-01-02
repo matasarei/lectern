@@ -6,7 +6,7 @@ models:
   - id: qwen3.5-4b
     title: Qwen3.5 4B
     quant: Q4_K_M
-    roles: [main]
+    roles: [main, code]
     format: gguf
     repo: unsloth/Qwen3.5-4B-GGUF
     revision: e87f176479d0855a907a41277aca2f8ee7a09523
@@ -23,14 +23,14 @@ models:
   - id: qwen3.5-9b
     title: Qwen3.5 9B
     quant: Q4_K_M
-    roles: [main]
+    roles: [main, code]
     format: gguf
     repo: unsloth/Qwen3.5-9B-GGUF
     revision: 3885219b6810b007914f3a7950a8d1b469d598a5
     licence: Apache-2.0
     permissive: true
     defaults:
-      main: [recommended]
+      main: [recommended, comfortable]
     ctx: {recommended: 16384, comfortable: 32768}
     files:
       model:
@@ -40,102 +40,39 @@ models:
   - id: qwen3.5-35b-a3b
     title: Qwen3.5 35B-A3B
     quant: Q4_K_M
-    roles: [main]
+    roles: [main, code]
     format: gguf
     repo: unsloth/Qwen3.5-35B-A3B-GGUF
     revision: bc014a17be43adabd7066b7a86075ff935c6a4e2
     licence: Apache-2.0
     permissive: true
-    defaults:
-      main: [comfortable]
+    # The chat default only where it fits easily: 32 GB cards, 64 GB Macs (hardware/tiers.py
+    # `roomy`). On other comfortable machines it is an admin's choice, and the 9B the default:
+    # it loads and switches fast and leaves room for the other models.
+    roomy_defaults: [main]
     ctx: {comfortable: 32768}
     files:
       model:
         - {path: Qwen3.5-35B-A3B-Q4_K_M.gguf, size: 22016023168, sha256: 3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375}
       mmproj: null
 
-  # MLX builds of the chat models, for Apple Silicon (Hugging Face API, 2026-10-10). Each one
-  # `replaces` a GGUF model when MLX is switched on in Models & memory and the build is
-  # downloaded; none is a default. An MLX model is a folder: config.json comes first, and the
-  # runtime takes the folder from it. Small files' sha256 were hashed at the pinned revision.
-  - id: qwen3.5-4b-mlx
-    title: Qwen3.5 4B (MLX)
-    quant: 4bit
-    roles: [main]
-    format: mlx
-    repo: mlx-community/Qwen3.5-4B-MLX-4bit
-    revision: 32f3e8ecf65426fc3306969496342d504bfa13f3
+  # A chat model to choose, no default yet: measured better than Qwen3.5-9B on the chat's checks
+  # for the comfortable tier (docs/acceptance/gemma4-12b-chat.md). The default waits on the
+  # defaults with the tier tables; its memory is done (llama.cpp's context checkpoints, capped
+  # at 8 for sliding-window models: a long chat peaked at 11.66 GB, measured, against 19.83).
+  - id: gemma-4-12b
+    title: Gemma 4 12B
+    quant: Q4_K_M
+    roles: [main, code]
+    format: gguf
+    repo: unsloth/gemma-4-12B-it-GGUF
+    revision: fc034cfff751157913579611efad8462ac1be606
     licence: Apache-2.0
     permissive: true
-    replaces: qwen3.5-4b
-    ctx: {below_minimum: 8192, minimum: 8192, recommended: 16384, comfortable: 32768}
-    files:
-      model:
-        - {path: config.json, size: 3366, sha256: f3efc81b2ea8d96a45301037d3ccccbcccdef44a961845c87f286aaddbc6eaaa}
-        - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
-        - {path: model.safetensors, size: 3034300695, sha256: 5fb9acd0246866381cf8c5c354c6db1019f6498eec4ccb4f5edcc71ffeacb2db}
-        - {path: model.safetensors.index.json, size: 101944, sha256: 52e534c41f7b97708329c85f762e5882bf48bd5955a422c6ae74eba321e6048a}
-        - {path: preprocessor_config.json, size: 390, sha256: 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516}
-        - {path: processor_config.json, size: 1300, sha256: 14932921ca485d458a04dafd8069fbb0a4505622a48208d19ed247115801385b}
-        - {path: tokenizer.json, size: 19989343, sha256: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4}
-        - {path: tokenizer_config.json, size: 1139, sha256: e98f1901ac6f0adff67b1d540bfa0c36ac1a0cf59eb72ed78146ef89aafa1182}
-        - {path: video_preprocessor_config.json, size: 385, sha256: 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13}
-        - {path: vocab.json, size: 6722759, sha256: ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003}
-      mmproj: null
-
-  - id: qwen3.5-9b-mlx
-    title: Qwen3.5 9B (MLX)
-    quant: 4bit
-    roles: [main]
-    format: mlx
-    repo: mlx-community/Qwen3.5-9B-MLX-4bit
-    revision: 938d8919941c6e7efd3c7150eff7fe9d12afa631
-    licence: Apache-2.0
-    permissive: true
-    replaces: qwen3.5-9b
-    ctx: {recommended: 16384, comfortable: 32768}
-    files:
-      model:
-        - {path: config.json, size: 3331, sha256: a96942cb6a8a1d3f1d17514d81a1925d04362a6a3233b389d13012211baaa9f8}
-        - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
-        - {path: model-00001-of-00002.safetensors, size: 5349771222, sha256: a68b87558c6ef43f74c2bd63ce7e9092ceddc3101f3def0030774bae5f42aadd}
-        - {path: model-00002-of-00002.safetensors, size: 600449850, sha256: b0a770bf8469c7f3f18756a0e0283f1c1174344a83e059a4e483f6af4907352d}
-        - {path: model.safetensors.index.json, size: 123592, sha256: dd023913fb87cfdae27fb11dcf695117c925833796ccac3c64117d6652d8ff1e}
-        - {path: preprocessor_config.json, size: 390, sha256: 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516}
-        - {path: processor_config.json, size: 1300, sha256: 14932921ca485d458a04dafd8069fbb0a4505622a48208d19ed247115801385b}
-        - {path: tokenizer.json, size: 19989343, sha256: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4}
-        - {path: tokenizer_config.json, size: 1139, sha256: e98f1901ac6f0adff67b1d540bfa0c36ac1a0cf59eb72ed78146ef89aafa1182}
-        - {path: video_preprocessor_config.json, size: 385, sha256: 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13}
-        - {path: vocab.json, size: 6722759, sha256: ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003}
-      mmproj: null
-
-  - id: qwen3.5-35b-a3b-mlx
-    title: Qwen3.5 35B-A3B (MLX)
-    quant: 4bit
-    roles: [main]
-    format: mlx
-    repo: mlx-community/Qwen3.5-35B-A3B-4bit
-    revision: 1e20fd8d42056f870933bf98ca6211024744f7ec
-    licence: Apache-2.0
-    permissive: true
-    replaces: qwen3.5-35b-a3b
     ctx: {comfortable: 32768}
     files:
       model:
-        - {path: config.json, size: 3809, sha256: c0cf317cba802cfb1d2984d4b4afc98ceb3d86450ed757e028383bfb03643964}
-        - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
-        - {path: generation_config.json, size: 244, sha256: 4f25002776b741773666203dcea8f54619f177ace3ae483d311102092a4658e0}
-        - {path: model-00001-of-00004.safetensors, size: 5285828971, sha256: 0952c2fd5ec5f6163a045003eb0e60465290ac0ebedbe2cecde35dd95abed345}
-        - {path: model-00002-of-00004.safetensors, size: 5366101807, sha256: ddf163fcbaa7fc1ff2e93ee2e3306b1c31c4fe3c7dd46990cd2737d0cc30197f}
-        - {path: model-00003-of-00004.safetensors, size: 5364643286, sha256: 5e7d8deca9240eec828c9a451fbd8a95389a7cc18494f400c330d0717c41f6e1}
-        - {path: model-00004-of-00004.safetensors, size: 4375105375, sha256: b540bac1ef081d7011e32428e0c2da77f00699db2f4f1508da73ee3b8de40551}
-        - {path: model.safetensors.index.json, size: 215755, sha256: 56f02123353b7fe444b287a46a779a836cb939860502908da4a79e3b43931cdb}
-        - {path: preprocessor_config.json, size: 390, sha256: 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516}
-        - {path: processor_config.json, size: 1300, sha256: 14932921ca485d458a04dafd8069fbb0a4505622a48208d19ed247115801385b}
-        - {path: tokenizer.json, size: 19989343, sha256: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4}
-        - {path: tokenizer_config.json, size: 1139, sha256: e98f1901ac6f0adff67b1d540bfa0c36ac1a0cf59eb72ed78146ef89aafa1182}
-        - {path: video_preprocessor_config.json, size: 385, sha256: 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13}
-        - {path: vocab.json, size: 6722759, sha256: ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003}
+        - {path: gemma-4-12b-it-Q4_K_M.gguf, size: 7121861440, sha256: 0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42}
       mmproj: null
 
   - id: paddleocr-vl-1.6
@@ -237,6 +174,10 @@ models:
       max_side: 1600
     notes: "Community GGUF conversion of datalab-to/chandra-ocr-2. Free for personal use and small companies; read the licence before commercial use."
 
+  # Coding models: none is a default. The chat model writes its own scripts on every tier
+  # (it has the `code` role, and runtime/wiring.py `pick` gives the role the chat's model);
+  # measured against these in docs/acceptance/chat-as-coder.md. An admin can still choose one
+  # in Models & memory, and it then loads beside the chat model.
   - id: qwen2.5-coder-1.5b
     title: Qwen2.5-Coder 1.5B Instruct
     quant: Q4_K_M
@@ -246,8 +187,7 @@ models:
     revision: f86cb2c1fa58255f8052cc32aeede1b7482d4361
     licence: Apache-2.0
     permissive: true
-    defaults:
-      code: [below_minimum, minimum]
+    defaults: {}
     ctx: {below_minimum: 8192, minimum: 8192, recommended: 8192, comfortable: 8192}
     files:
       model:
@@ -280,8 +220,7 @@ models:
     revision: 13fb94bfda8c8cf22497dc57b78f391a9acb426a
     licence: Apache-2.0
     permissive: true
-    defaults:
-      code: [recommended]
+    defaults: {}
     ctx: {recommended: 8192, comfortable: 8192}
     files:
       model:
@@ -297,8 +236,7 @@ models:
     revision: d0a692ef765eefbf2fabb130b3cb2e8917e3d225
     licence: Apache-2.0
     permissive: true
-    defaults:
-      code: [comfortable]
+    defaults: {}
     ctx: {comfortable: 8192}
     files:
       model:
@@ -446,6 +384,7 @@ models:
       languages: [ar, bn, bo, cs, de, en, es, fa, fr, gu, he, hi, id, it, ja, kk, km, ko, mn, mr, ms, my, nl, pl, pt, ru, ta, te, th, tl, tr, ug, uk, ur, vi, yue, zh]
       # The English default prompt from its model card; it names only the target language.
       prompt: "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
+      superseded_by: hy-mt3-1.8b
 
   - id: hy-mt2-7b
     title: Hy-MT2 7B
@@ -463,6 +402,47 @@ models:
       mmproj: null
     translate:
       languages: [ar, bn, bo, cs, de, en, es, fa, fr, gu, he, hi, id, it, ja, kk, km, ko, mn, mr, ms, my, nl, pl, pt, ru, ta, te, th, tl, tr, ug, uk, ur, vi, yue, zh]
+      prompt: "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
+      superseded_by: hy-mt3-7b
+
+  # Hy-MT3 (Hugging Face API, 2026-12-28): its card's 102 languages, less the ones
+  # catalog/languages.py has no name for; its English default prompt is Hy-MT2's. It took Hy-MT2's
+  # place where it translated no language worse (docs/acceptance/translate.md); Hy-MT2 stays listed
+  # for the languages that have it.
+  - id: hy-mt3-1.8b
+    title: Hy-MT3 1.8B
+    quant: Q4_K_M
+    roles: [translate]
+    format: gguf
+    repo: tencent/Hy-MT3-1.8B-GGUF
+    revision: 02969629feae5b30a9c084179517a5de188f8862
+    licence: Apache-2.0
+    permissive: true
+    ctx: {below_minimum: 4096, minimum: 4096, recommended: 4096, comfortable: 4096}
+    files:
+      model:
+        - {path: Hy-MT3-1.8B-Q4_K_M.gguf, size: 1348432160, sha256: bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942}
+      mmproj: null
+    translate:
+      languages: [ar, bg, bn, bo, ca, cs, cy, da, de, el, en, es, et, eu, fa, fi, fr, ga, gl, gu, he, hi, hr, hu, id, is, it, ja, kk, km, ko, lt, lv, mn, mr, ms, mt, my, nb, nl, nn, pl, pt, ro, ru, sk, sl, sr, sv, ta, te, th, tl, tr, ug, uk, ur, vi, yue, zh]
+      prompt: "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
+
+  - id: hy-mt3-7b
+    title: Hy-MT3 7B
+    quant: Q4_K_M
+    roles: [translate]
+    format: gguf
+    repo: tencent/Hy-MT3-7B-GGUF
+    revision: 4447cb3fa166b0a9b7219fe942a7fa979ac46423
+    licence: Apache-2.0
+    permissive: true
+    ctx: {recommended: 4096, comfortable: 4096}
+    files:
+      model:
+        - {path: Hy-MT3-7B-Q4_K_M.gguf, size: 5145531232, sha256: e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9}
+      mmproj: null
+    translate:
+      languages: [ar, bg, bn, bo, ca, cs, cy, da, de, el, en, es, et, eu, fa, fi, fr, ga, gl, gu, he, hi, hr, hu, id, is, it, ja, kk, km, ko, lt, lv, mn, mr, ms, mt, my, nb, nl, nn, pl, pt, ro, ru, sk, sl, sr, sv, ta, te, th, tl, tr, ug, uk, ur, vi, yue, zh]
       prompt: "Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}"
 
   - id: salamandrata-7b

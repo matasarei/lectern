@@ -61,11 +61,10 @@ const RESPONSES: Record<string, unknown> = {
                   kv_type: "f16", on_gpu: true, leases: 1, status: "loaded", pid: 7 }],
   },
   "/api/runtime/settings": {
-    values: { mlx_enabled: false, when_models_dont_fit: "swap_between_phases",
+    values: { when_models_dont_fit: "swap_between_phases",
               chat_during_job: "pause_job_after_current_item" },
     implemented: { when_models_dont_fit: ["swap_between_phases"],
                    chat_during_job: ["pause_job_after_current_item"] },
-    mlx_supported: true, mlx_available: true,
   },
   "/api/web/settings": {
     values: { enabled: false }, brave_key: false,
@@ -74,15 +73,15 @@ const RESPONSES: Record<string, unknown> = {
 };
 
 /** As the server: the list says what each role, and cleanup, can be given. A role takes the
- * models that have it; cleanup the chat's; neither an MLX build. */
+ * models that have it; cleanup the chat's. */
 function withChoices(list: unknown): unknown {
   const { models, chosen, ...rest } = list as {
-    models: { id: string; roles: string[]; replaces?: string }[];
+    models: { id: string; roles: string[] }[];
     chosen: Record<string, string>;
     choices?: unknown;
   };
   const having = (role: string) =>
-    models.filter((m) => m.roles.includes(role) && !m.replaces).map((m) => m.id);
+    models.filter((m) => m.roles.includes(role)).map((m) => m.id);
   const derived = Object.fromEntries(
     Object.keys(chosen).map((role) => [role, having(role === "clean" ? "main" : role)]),
   );
@@ -350,209 +349,6 @@ describe("Models & memory", () => {
     expect(current.checked).toBe(true);
   });
 
-  it("saves the MLX switch", async () => {
-    renderPage();
-
-    fireEvent.click(await screen.findByLabelText(/Use MLX for MLX models/));
-
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0]).toMatchObject({ mlx_enabled: true, chat_during_job: "pause_job_after_current_item" });
-  });
-
-  // A Mac: the chat model has an MLX build in the catalog.
-  const withMlxBuild = (status: string, mlxEnabled: boolean) => {
-    const base = RESPONSES["/api/models"] as { models: unknown[] };
-    const build = {
-      ...model("qwen3.5-9b-mlx", "Qwen3.5 9B (MLX)", ["main"], status),
-      quant: "4bit", format: "mlx", replaces: "qwen3.5-9b",
-    };
-    overrides["/api/models"] = { ...base, models: [...base.models, build] };
-    const settings = RESPONSES["/api/runtime/settings"] as { values: object };
-    overrides["/api/runtime/settings"] = {
-      ...settings, values: { ...settings.values, mlx_enabled: mlxEnabled },
-    };
-  };
-
-  it("lists no MLX build while MLX is off", async () => {
-    withMlxBuild("none", false);
-    renderPage();
-
-    await screen.findByTestId("status-main");
-    await screen.findByLabelText(/Use MLX for MLX models/);
-    expect(screen.queryByText("Qwen3.5 9B (MLX)")).toBeNull();
-    expect(screen.queryByTestId("chosen-main")).toBeNull();
-  });
-
-  it("with MLX on, offers the model's MLX build for download, and the model stays the one used", async () => {
-    withMlxBuild("none", true);
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Download Qwen3.5 9B (MLX)" }));
-    await waitFor(() =>
-      expect(posts).toEqual([
-        { url: "/api/models/qwen3.5-9b-mlx/download", body: { accept_licence: false } },
-      ]),
-    );
-    expect(screen.getByTestId("status-main-mlx").textContent).toBe("Not downloaded");
-    // Until the build is on disk the usual model runs: the mark is on its row.
-    const chosen = screen.getByTestId("chosen-main");
-    expect(chosen.textContent).toBe(" · used for this role");
-    expect(chosen.closest("tr")?.textContent).toContain("Q4_K_M");
-  });
-
-  it("with MLX on and neither file on disk, the chat's one row is its MLX build's", async () => {
-    withMlxBuild("none", true);
-    const list = overrides["/api/models"] as { models: { id: string }[] };
-    overrides["/api/models"] = {
-      ...list,
-      models: list.models.map((m) =>
-        m.id === "qwen3.5-9b" ? { ...m, download: download("qwen3.5-9b", "none") } : m,
-      ),
-    };
-    overrides["/api/runtime"] = { ...(RESPONSES["/api/runtime"] as object), residents: [] };
-    renderPage();
-
-    // MLX is what was asked for: the build is the one to download, not the usual file.
-    const row = (await screen.findByTestId("status-main")).closest("tr")!;
-    await waitFor(() => expect(row.textContent).toContain("runs on its MLX build · 4bit"));
-    expect(screen.getByTestId("status-main").textContent).toBe("Not downloaded");
-    expect(document.querySelectorAll("tr[data-role=main]")).toHaveLength(1);
-    expect(screen.queryByTestId("chosen-main")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Download Qwen3.5 9B" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Download Qwen3.5 9B (MLX)" }));
-    await waitFor(() =>
-      expect(posts).toEqual([
-        { url: "/api/models/qwen3.5-9b-mlx/download", body: { accept_licence: false } },
-      ]),
-    );
-  });
-
-  it("with MLX on and neither file on disk, cleanup's model isn't the chat's copy", async () => {
-    withMlxBuild("none", true);
-    const list = overrides["/api/models"] as {
-      models: { id: string }[]; defaults: object; chosen: object;
-    };
-    // As the server answers then: cleanup named for the chat's own model by choice.
-    overrides["/api/models"] = {
-      ...list,
-      defaults: { ...list.defaults, clean: "qwen3.5-9b" },
-      chosen: { ...list.chosen, clean: "qwen3.5-9b" },
-      models: list.models.map((m) =>
-        m.id === "qwen3.5-9b" ? { ...m, download: download("qwen3.5-9b", "none") } : m,
-      ),
-    };
-    overrides["/api/runtime"] = { ...(RESPONSES["/api/runtime"] as object), residents: [] };
-    renderPage();
-
-    const row = (await screen.findByTestId("status-clean")).closest("tr")!;
-    await screen.findByText(/runs on its MLX build/);
-    // The chat will run on its build, which can't clean: this is a download of its own.
-    expect(row.textContent).not.toContain("The chat's own model");
-    expect(screen.getByRole("button", { name: "Download Qwen3.5 9B" }).closest("tr")).toBe(row);
-  });
-
-  it("shows the MLX build as the chat's model once it's on disk: one row, the build's facts", async () => {
-    withMlxBuild("done", true);
-    renderPage();
-
-    const row = (await screen.findByTestId("status-main")).closest("tr")!;
-    await waitFor(() => expect(row.textContent).toContain("runs on its MLX build · 4bit"));
-    expect(row.textContent).not.toContain("Q4_K_M"); // the usual file's own detail
-    expect(screen.queryByTestId("status-main-mlx")).toBeNull();
-    expect(screen.queryByTestId("chosen-main")).toBeNull();
-    expect(document.querySelectorAll("tr[data-role=main]")).toHaveLength(1);
-  });
-
-  it("gives the build's size in the list for the model that runs on it", async () => {
-    withMlxBuild("done", true);
-    const list = overrides["/api/models"] as { models: { id: string }[] };
-    overrides["/api/models"] = {
-      ...list,
-      models: [
-        model("qwen3.5-4b", "Qwen3.5 4B", ["main"], "none"),
-        ...list.models.map((m) => (m.id === "qwen3.5-9b-mlx" ? { ...m, size: 3 * 10 ** 9 } : m)),
-      ],
-    };
-    renderPage();
-
-    const select = (await screen.findByLabelText("Model for main")) as HTMLSelectElement;
-    const row = select.closest("tr")!;
-    await waitFor(() => expect(row.textContent).toContain("runs on its MLX build"));
-    // The Size column is the build's; the entry of the model in use agrees with it.
-    expect([...select.options].map((o) => o.text)).toEqual([
-      "Qwen3.5 4B · 2 GB",
-      "Qwen3.5 9B · 3 GB · recommended",
-    ]);
-    expect(row.children[2].textContent).toBe("3 GB");
-  });
-
-  it("offers no download of the usual file on the chat's row while its MLX build runs", async () => {
-    withMlxBuild("done", true);
-    const list = overrides["/api/models"] as { models: { id: string }[] };
-    overrides["/api/models"] = {
-      ...list,
-      models: list.models.map((m) =>
-        m.id === "qwen3.5-9b" ? { ...m, download: download("qwen3.5-9b", "none") } : m,
-      ),
-    };
-    overrides["/api/runtime"] = { ...(RESPONSES["/api/runtime"] as object), residents: [] };
-    renderPage();
-
-    const status = await screen.findByTestId("status-main");
-    await waitFor(() => expect(status.textContent).toBe("Downloaded, not loaded")); // the build
-    expect(screen.queryByRole("button", { name: "Download Qwen3.5 9B" })).toBeNull();
-  });
-
-  it("shows the build's state on the chat's row, not a usual copy that is still loaded", async () => {
-    withMlxBuild("done", true);
-    renderPage();
-
-    // The runtime still holds the usual model (loaded before the build arrived).
-    const status = await screen.findByTestId("status-main");
-    await waitFor(() => expect(status.textContent).toBe("Downloaded, not loaded"));
-  });
-
-  it("shows a loaded MLX build on the chat's row", async () => {
-    withMlxBuild("done", true);
-    const runtime = RESPONSES["/api/runtime"] as { residents: object[] };
-    overrides["/api/runtime"] = {
-      ...runtime, residents: [{ ...runtime.residents[0], model_id: "qwen3.5-9b-mlx" }],
-    };
-    renderPage();
-
-    const status = await screen.findByTestId("status-main");
-    await waitFor(() => expect(status.closest("tr")?.textContent).toContain("MLX build"));
-    expect(status.textContent).toBe("Loaded, in use");
-  });
-
-  it("shows the model that cleans scanned pages as loaded on its own row, in the chat's colour", async () => {
-    withMlxBuild("done", true);
-    const list = overrides["/api/models"] as { defaults: object; chosen: object };
-    overrides["/api/models"] = {
-      ...list,
-      defaults: { ...list.defaults, clean: "qwen3.5-9b" },
-      chosen: { ...list.chosen, clean: "qwen3.5-9b" },
-    };
-    const runtime = RESPONSES["/api/runtime"] as { residents: object[] };
-    // The chat runs on the build; OCR cleanup holds the usual model under its own name.
-    overrides["/api/runtime"] = {
-      ...runtime,
-      residents: [
-        { ...runtime.residents[0], model_id: "qwen3.5-9b-mlx", leases: 0 },
-        { ...runtime.residents[0], role: "main@qwen3.5-9b", pid: 8 },
-      ],
-    };
-    renderPage();
-
-    const cleans = await screen.findByTestId("status-clean");
-    expect(cleans.textContent).toBe("Loaded, in use");
-    // The chat's own model, but not the copy the chat runs on: that one is the build.
-    expect(cleans.closest("tr")?.textContent).not.toContain("The chat's own model");
-    await waitFor(() => expect(screen.getByTestId("status-main").textContent).toBe("Loaded"));
-    const segment = screen.getByTitle(/^main@qwen3.5-9b · /);
-    expect(segment.className).toContain("bg-accent");
-  });
-
   // Three chat models in the catalog: the 9B recommended here, the 35B more than this card
   // is meant for.
   const withChatModels = (chosen = "qwen3.5-9b") => {
@@ -694,6 +490,107 @@ describe("Models & memory", () => {
     expect(screen.queryByTestId("status-clean")).toBeNull();
   });
 
+  // As on every tier now: the chat's own model writes the scripts, and the coder that was the
+  // default before is still on disk.
+  const withChatWritingScripts = (chat: object = {}) => {
+    const base = RESPONSES["/api/models"] as {
+      models: { id: string }[]; defaults: object; chosen: object;
+    };
+    overrides["/api/models"] = {
+      ...base,
+      defaults: { ...base.defaults, code: "qwen3.5-9b" },
+      chosen: { ...base.chosen, code: "qwen3.5-9b" },
+      models: base.models.map((m) =>
+        m.id === "qwen3.5-9b"
+          ? { ...m, roles: ["main", "code"], used_by: ["main", "code"], ...chat }
+          : m.id === "coder-7b"
+            ? { ...m, installed: { revision: null, at: null, bytes: 4.7 * 10 ** 9 },
+                download: download("coder-7b", "done") }
+            : m,
+      ),
+    };
+  };
+
+  it("names the chat's own model on the code row, as loaded as the chat's", async () => {
+    withChatWritingScripts();
+    renderPage();
+
+    const row = (await screen.findByTestId("status-code")).closest("tr")!;
+    expect(row.textContent).toContain("The chat's own model: nothing more is loaded for it.");
+    expect(row.textContent).toContain("recommended");
+    expect(screen.getByTestId("status-code").textContent).toBe(
+      screen.getByTestId("status-main").textContent,
+    );
+    // A coding model is still there to choose.
+    const select = screen.getByLabelText("Model for code") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["qwen3.5-9b", "coder-7b"]);
+    expect(select.value).toBe("qwen3.5-9b");
+  });
+
+  it("offers no download on the code row when the chat's model isn't on disk: the chat's row has it", async () => {
+    withChatWritingScripts({ download: download("qwen3.5-9b", "none") });
+    overrides["/api/runtime"] = { ...(RESPONSES["/api/runtime"] as object), residents: [] };
+    renderPage();
+
+    const row = (await screen.findByTestId("status-code")).closest("tr")!;
+    const buttons = screen.getAllByRole("button", { name: "Download Qwen3.5 9B" });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest("tr")?.getAttribute("data-role")).toBe("main");
+    expect(row.querySelector("button")).toBeNull();
+  });
+
+  it("says a coder left on disk is no longer needed, and offers to remove it", async () => {
+    withChatWritingScripts();
+    renderPage();
+
+    await screen.findByTestId("installed-models");
+    const coder = installedRow("coder-7b");
+    expect(coder.textContent).toContain(
+      "not needed: the chat model writes the scripts, so this can be removed",
+    );
+    expect(coder.querySelector("button")?.textContent).toBe("Remove");
+    // The chat's own model is in use: nothing of the kind is said about it.
+    expect(installedRow("qwen3.5-9b")?.textContent ?? "").not.toContain("not needed");
+  });
+
+  it("says no coder is unneeded when an admin chose another coder for the scripts", async () => {
+    // Coder 14B chosen for code, Coder 7B on disk and unused: the chat model doesn't write
+    // the scripts here.
+    withChatWritingScripts();
+    const list = overrides["/api/models"] as {
+      models: { id: string }[]; chosen: object;
+    };
+    overrides["/api/models"] = {
+      ...list,
+      chosen: { ...list.chosen, code: "coder-14b" },
+      models: [
+        ...list.models.map((m) =>
+          m.id === "qwen3.5-9b" ? { ...m, used_by: ["main"] } : m,
+        ),
+        { ...model("coder-14b", "Coder 14B", ["code"], "done"), used_by: ["code"],
+          installed: { revision: null, at: null, bytes: 9 * 10 ** 9 } },
+      ],
+    };
+    renderPage();
+
+    await screen.findByTestId("installed-models");
+    expect(installedRow("coder-7b").textContent).not.toContain("not needed");
+    expect(installedRow("coder-14b").textContent).toContain("used by code");
+  });
+
+  it("says nothing of the kind about a coder an admin chose", async () => {
+    withInstalled();
+    const list = overrides["/api/models"] as { models: { id: string }[] };
+    overrides["/api/models"] = {
+      ...list,
+      models: list.models.map((m) => (m.id === "coder-7b" ? { ...m, used_by: ["code"] } : m)),
+    };
+    renderPage();
+
+    await screen.findByTestId("installed-models");
+    expect(installedRow("coder-7b").textContent).not.toContain("not needed");
+  });
+
   it("saves a model chosen for cleanup, and shows its own state and download", async () => {
     withCleanup("qwen3.5-9b");
     renderPage();
@@ -730,38 +627,6 @@ describe("Models & memory", () => {
 
     expect((await screen.findByTestId("status-clean")).textContent).toBe("Loaded");
     expect(screen.getByTestId("status-main").textContent).toBe("Loaded, in use");
-  });
-
-  it("lists the MLX build of the chosen model, not of the recommended one", async () => {
-    withChatModels("qwen3.5-4b");
-    const list = overrides["/api/models"] as { models: unknown[] };
-    const build = (id: string, title: string, replaces: string) => ({
-      ...model(id, title, ["main"], "none"), quant: "4bit", format: "mlx", replaces,
-    });
-    overrides["/api/models"] = {
-      ...list,
-      models: [
-        ...list.models,
-        build("qwen3.5-4b-mlx", "Qwen3.5 4B (MLX)", "qwen3.5-4b"),
-        build("qwen3.5-9b-mlx", "Qwen3.5 9B (MLX)", "qwen3.5-9b"),
-      ],
-    };
-    const settings = RESPONSES["/api/runtime/settings"] as { values: object };
-    overrides["/api/runtime/settings"] = {
-      ...settings, values: { ...settings.values, mlx_enabled: true },
-    };
-    renderPage();
-
-    // Neither file of the 4B is on disk: its build is the chat's row, and the one to get.
-    const get = await screen.findByRole("button", { name: "Download Qwen3.5 4B (MLX)" });
-    expect(get.closest("tr")?.getAttribute("data-role")).toBe("main");
-    expect(screen.queryByRole("button", { name: /Qwen3.5 9B \(MLX\)/ })).toBeNull();
-    expect(screen.queryByText(/Qwen3.5 9B \(MLX\)/)).toBeNull();
-    // A build isn't something to choose: it comes with its model.
-    const select = screen.getByLabelText("Model for main") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual([
-      "qwen3.5-4b", "qwen3.5-9b", "qwen3.5-35b-a3b",
-    ]);
   });
 
   // On disk: the chat model (a recorded version), the OCR model copied in by hand, a coder
@@ -942,30 +807,11 @@ describe("Models & memory", () => {
     expect(await screen.findByText(refusal)).toBeTruthy();
   });
 
-  it("says MLX isn't installed, and keeps the switch off, on a Mac without it", async () => {
-    withMlxBuild("none", false);
-    overrides["/api/runtime/settings"] = {
-      ...(RESPONSES["/api/runtime/settings"] as object),
-      mlx_available: false,
-    };
-    renderPage();
-
-    const mlxSwitch = (await screen.findByLabelText(/Use MLX for MLX models/)) as HTMLInputElement;
-    expect(mlxSwitch.disabled).toBe(true);
-    expect(mlxSwitch.checked).toBe(false);
-    expect(screen.getByText(/MLX isn't installed/)).toBeTruthy();
-    expect(screen.queryByTestId("status-main-mlx")).toBeNull();
-  });
-
-  it("hides the MLX switch where MLX can't run", async () => {
-    overrides["/api/runtime/settings"] = {
-      ...(RESPONSES["/api/runtime/settings"] as object),
-      mlx_supported: false, mlx_available: false,
-    };
+  it("offers no MLX switch: every model runs on llama.cpp", async () => {
     renderPage();
 
     await screen.findByLabelText(/Pause the job after the current page/);
-    expect(screen.queryByLabelText(/Use MLX for MLX models/)).toBeNull();
+    expect(screen.queryByText(/MLX/)).toBeNull();
   });
 });
 
@@ -1048,13 +894,14 @@ describe("Models & memory, for someone who isn't an admin", () => {
     expect(screen.getByTestId("installed-models")).toBeTruthy();
   });
 
-  it("has nothing to press: models and the GPU's settings are the admin's", async () => {
+  it("has nothing to press but the theme: models and the GPU's settings are the admin's", async () => {
     renderPage();
     await screen.findByTestId("installed-models");
 
     expect(screen.queryAllByRole("button")).toEqual([]); // no Download, Update, Remove
     expect(screen.queryAllByRole("combobox")).toEqual([]); // no list of models to choose from
-    expect(screen.queryAllByRole("radio")).toEqual([]); // no "Sharing the GPU"
+    // No "Sharing the GPU": the only choice is the theme, this browser's own
+    expect(screen.queryAllByRole("radio").map((r) => r.getAttribute("name"))).toEqual(["theme", "theme", "theme"]);
     expect(screen.queryAllByRole("checkbox")).toEqual([]);
     expect(screen.getByText(/Only an admin can download, remove or choose models/)).toBeTruthy();
     expect(screen.queryByText(/or now with Download/)).toBeNull();

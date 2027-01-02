@@ -72,6 +72,9 @@ class ToolContext:
     # What the tool's `prepare` found out, for its card and its run in this same call (the
     # context is made once per call): image.generate keeps why its prompt wasn't rewritten.
     prepared: Any = None
+    # How many fixes code.write may try, when the loop wants fewer than its own (a calculation
+    # Lectern started for a question that didn't ask for one). None: the tool's own.
+    fixes: int | None = None
 
 
 @dataclass
@@ -87,6 +90,9 @@ class ToolResult:
     # no further model call (a translation: the chat model would only copy it, after loading
     # again on a small GPU, and might reword it).
     answer: str | None = None
+    # The tool ran and its work didn't come about: a script that exited with an error, timed
+    # out or printed nothing (code.run, code.write), or a call the person stopped.
+    failed: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,6 +128,11 @@ class AgentTool:
     # and the tool runs with (image.generate rewrites its prompt for the image model here).
     # A ToolError ends the call, as from `run`.
     prepare: Callable[[ToolContext, Any], Awaitable[Any]] | None = None
+    # What a call that worked makes worth trying again: given its result and a call that
+    # failed earlier in the turn (that tool's name, its parameters as JSON), whether the loop
+    # may run that call again instead of refusing it as a repeat. code.write: a run of the
+    # script it saved (issue #224).
+    retries: Callable[[ToolResult, str, str], bool] | None = None
 
     @property
     def wire_name(self) -> str:

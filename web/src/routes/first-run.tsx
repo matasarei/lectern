@@ -10,7 +10,6 @@ import type {
   EngineState,
   FirstRun,
   FirstRunModel,
-  RuntimeSettings,
   SandboxStatus,
   SystemReport,
 } from "../api/types";
@@ -123,25 +122,6 @@ function Setup() {
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["first-run"] }),
   });
-  // The "Use MLX" switch of Models & memory. The settings are saved whole, so the others
-  // are read first and sent back as they are.
-  const pickEngine = useMutation({
-    onMutate: () => setRefused(null),
-    onError: setRefused,
-    mutationFn: async (enabled: boolean) => {
-      const current = await apiFetch<RuntimeSettings>("/api/runtime/settings");
-      return apiFetch<RuntimeSettings>("/api/runtime/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...current.values, mlx_enabled: enabled }),
-      });
-    },
-    onSuccess: (data) => {
-      queryClient.setQueryData(["runtime-settings"], data);
-      return queryClient.invalidateQueries({ queryKey: ["first-run"] });
-    },
-  });
-
   if (system.isPending || firstRun.isPending) {
     return <Page>{t("common.loading")}</Page>;
   }
@@ -156,18 +136,14 @@ function Setup() {
 
   const run = firstRun.data;
   const model = run.chat_model;
-  // With MLX picked the chat runs on the model's MLX build, and that is all setup fetches:
-  // llama.cpp and the model that cleans scanned pages come with the first scan.
-  const build = run.mlx.enabled ? model.mlx_build : null;
-  const target = build ?? model;
-  const state = live[target.id] ?? target.download;
-  const enoughDisk = system.data.disk_free >= target.size - state.bytes_done + DISK_HEADROOM;
-  const engine = build ? null : run.engine;
+  const state = live[model.id] ?? model.download;
+  const enoughDisk = system.data.disk_free >= model.size - state.bytes_done + DISK_HEADROOM;
+  const engine = run.engine;
   const chatToFetch = state.status !== "done" && !ACTIVE.includes(state.status);
   const engineToFetch = engine?.status === "none";
   // A pick is kept while it downloads: changing it would leave that download running.
   const downloading = ACTIVE.includes(state.status) || engine?.status === "downloading";
-  const settled = !downloading && !choose.isPending && !pickEngine.isPending;
+  const settled = !downloading && !choose.isPending;
 
   return (
     <Page>
@@ -193,8 +169,7 @@ function Setup() {
             value={
               <ModelChoice
                 model={model}
-                // The usual model's own detail: its MLX build has a row to itself.
-                quant={build ? null : model.quant}
+                quant={model.quant}
                 options={run.chat_models}
                 disabled={!settled}
                 onChoose={(id) => choose.mutate(id)}
@@ -202,24 +177,13 @@ function Setup() {
             }
           />
           {!model.suits_tier && <p className="text-sm text-muted">{t("modelsPage.tooBigWhy")}</p>}
-          {run.mlx.available && (
-            <EngineChoice
-              mlx={run.mlx.enabled}
-              disabled={!settled}
-              onChoose={(enabled) => pickEngine.mutate(enabled)}
-            />
-          )}
-          {run.mlx.supported && !run.mlx.available && (
-            <p className="text-sm text-muted">{t("policy.mlxMissing")}</p>
-          )}
           {refused && (
             <ErrorNote
               message={refused instanceof ApiError ? refused.detail : t("common.loadFailed")}
             />
           )}
-          {build && <Row label={t("modelsPage.mlxBuild")} value={build.title} />}
-          <Row label={t("models.size")} value={formatBytes(target.size)} />
-          <Row label={t("models.licence")} value={target.licence} />
+          <Row label={t("models.size")} value={formatBytes(model.size)} />
+          <Row label={t("models.licence")} value={model.licence} />
           <Row label={t("firstRun.diskFree")} value={formatBytes(system.data.disk_free)} />
           <Row label={t("models.status")} value={<StatusText state={state} />} />
           {ACTIVE.includes(state.status) && <DownloadProgress state={state} />}
@@ -234,7 +198,7 @@ function Setup() {
               disabled={download.isPending || fetchEngine.isPending || !enoughDisk}
               onClick={() => {
                 // One click fetches both, so the first chat only has to load the model.
-                if (chatToFetch) download.mutate(target.id);
+                if (chatToFetch) download.mutate(model.id);
                 if (engineToFetch) fetchEngine.mutate();
               }}
             >
@@ -341,7 +305,7 @@ function ModelChoice({
     <span className="inline-flex max-w-full items-center">
       <select
         aria-label={t("firstRun.chooseModel")}
-        className="max-w-60 rounded border border-line bg-paper px-2 py-1 disabled:opacity-60 sm:max-w-full"
+        className="input max-w-60 px-2 py-1 disabled:opacity-60 sm:max-w-full"
         value={model.id}
         disabled={disabled}
         onChange={(e) => onChoose(e.target.value)}
@@ -361,42 +325,6 @@ function ModelChoice({
       </select>
       {quant && <span className="shrink-0 whitespace-nowrap text-muted">&nbsp;· {quant}</span>}
     </span>
-  );
-}
-
-/** On a Mac with MLX installed: which engine the chat runs on. */
-function EngineChoice({
-  mlx,
-  disabled,
-  onChoose,
-}: {
-  mlx: boolean;
-  disabled: boolean;
-  onChoose: (mlx: boolean) => void;
-}) {
-  const { t } = useTranslation();
-  const option = (picksMlx: boolean, name: string, why: string) => (
-    <label className="flex items-start gap-2 text-sm">
-      <input
-        type="radio"
-        name="engine"
-        className="mt-1"
-        checked={mlx === picksMlx}
-        disabled={disabled}
-        onChange={() => onChoose(picksMlx)}
-      />
-      <span>
-        {name}
-        <span className="block text-muted">{why}</span>
-      </span>
-    </label>
-  );
-  return (
-    <fieldset className="grid gap-2">
-      <legend className="text-sm text-muted">{t("firstRun.engineChoice")}</legend>
-      {option(false, t("firstRun.engineLlama"), t("firstRun.engineLlamaWhy"))}
-      {option(true, t("firstRun.engineMlx"), t("firstRun.engineMlxWhy"))}
-    </fieldset>
   );
 }
 

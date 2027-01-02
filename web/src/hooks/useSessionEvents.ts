@@ -9,6 +9,7 @@ export interface LiveTurn {
   running: boolean;
   text: string; // streamed since the last stored assistant message
   model: { model_id: string; ctx: number } | null;
+  queued: boolean; // other chats' calls fill the model's context: this one waits for its turn
   context: { left_out: number; released: number; stubbed_files: string[] } | null;
   // call_id: the tool call each asks about, so it shows under that call's line
   cards: {
@@ -40,6 +41,7 @@ export const IDLE: LiveTurn = {
   running: false,
   text: "",
   model: null,
+  queued: false,
   context: null,
   cards: [],
   progress: {},
@@ -75,6 +77,8 @@ export function reduce(state: LiveTurn, event: ChatEvent | typeof CONNECTED): Li
         : { ...next, running: false, text: "" };
     case "model":
       return { ...next, model: { model_id: event.model_id, ctx: event.ctx } };
+    case "queue":
+      return { ...next, queued: event.waiting };
     case "context":
       return { ...next, context: event };
     case "delta":

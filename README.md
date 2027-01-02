@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/matasarei/lectern/actions/workflows/ci.yml"><img src="https://github.com/matasarei/lectern/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/runs%20on-llama.cpp%20%7C%20MLX-2C6A58" alt="Runs on: llama.cpp, MLX">
+  <img src="https://img.shields.io/badge/runs%20on-llama.cpp-2C6A58" alt="Runs on: llama.cpp">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-555" alt="Platforms: Linux, macOS, Windows">
   <img src="https://img.shields.io/badge/status-MVP-2C6A58" alt="Status: MVP">
 </p>
@@ -16,7 +16,7 @@
 
 Lectern is a local, modular AI workbench. You work in **projects**: folders of chats, OCR
 sessions and the files they produce. Every model runs on your own machine, through llama.cpp
-(CUDA, Vulkan, Metal, CPU) or MLX on Apple Silicon, so what you type and import stays on it;
+(CUDA, Vulkan, Metal, CPU), so what you type and import stays on it;
 the internet is for downloading the models and llama.cpp, and for web search once an admin
 switches it on.
 
@@ -76,6 +76,9 @@ The details for each system are below: [Linux](#install-on-a-linux-server),
 [Mac](#install-on-a-mac), [Windows](#install-on-windows).
 
 ## Using it
+
+The steps below get you started. Each feature has a guide of its own, with advice on getting good
+results: [Using Lectern](docs/README.md#using-lectern).
 
 1. **Make a project** on the projects page. It's a folder: everything in it stays there.
 2. **Chat.** **New chat**, then ask, or attach files to the message. **Import files…** in the
@@ -138,7 +141,7 @@ applies to every chat on this Lectern, a member's too. The chat can then:
   redirect, and a page stops at 2 MB or 20 seconds.
 
 Each one shows a card in the chat first, with the words or the address it would send and
-where, and nothing is sent until you choose **Allow**. A queued follow-up (`task.after`) can't
+where, and nothing is sent until you choose **Run**. A queued follow-up (`task.after`) can't
 use them, since nobody would be there to answer. What a page says is given to the chat as
 data, never as instructions.
 
@@ -205,9 +208,12 @@ and prints how to go back to it.
 **Logs:** `journalctl --user -u lectern`. They show the access link at start, so keep the
 journal to people you'd give the link to.
 **It runs as you,** so it can read what you can. The scripts the chat writes are the part
-that's isolated: they run in Podman or Docker, with only their project folder mounted.
-Without either, that feature switches itself off; on Fedora, rootless Podman works for your
-user as it is (`sudo dnf install podman`).
+that's isolated: they run in Podman or Docker, and see only the files they were given and a
+folder for their results.
+Without either, that feature switches itself off. On Fedora, rootless Podman works for your
+user with SELinux enforcing (`sudo dnf install podman`): a script gets copies of its files,
+labelled for containers; your files keep their labels. `~/.lectern/bin/lectern doctor` shows
+whether a script can run (`sandbox.check`).
 
 ### Accounts: a login for each person
 
@@ -249,8 +255,11 @@ Docker it's `docker compose -f packaging/docker/compose.yaml exec lectern lecter
   there. Tell the people you add.
 
 `lectern user list` shows who has an account; `lectern user disable <name>` stops someone
-signing in and signs them out, keeping their projects, and `enable` undoes it. On a Mac it's
-all the same, with the same paths.
+signing in and signs them out, keeping their projects, and `enable` undoes it.
+`lectern user child <name> --on` (or `user add <name> --child`) makes an account a child's: the
+models are told to answer it as a young reader, and only this command changes it
+([what it does and doesn't promise](docs/accounts.md#a-childs-account)). On a Mac it's all the
+same, with the same paths.
 
 ### Reaching it from other computers
 
@@ -350,8 +359,7 @@ its own.
    | Shut Down Lectern | stops Lectern and every model it has loaded, then closes the app |
 
    Opening Lectern.app again (Finder, Spotlight) opens it in the browser too. The first run
-   checks the hardware, lets you pick the chat model and the engine it runs on (llama.cpp
-   or MLX, below), and downloads them.
+   checks the hardware, lets you pick the chat model, and downloads it with llama.cpp.
 
 **Update:** `cd ~/.lectern/src && git pull && ./install.sh`. An open app is quit, replaced and
 opened again; one that wasn't open is replaced and left closed. Your data and settings are
@@ -368,33 +376,14 @@ run one at a time or change `LECTERN_PORT` in `~/.lectern/lectern.env`. The inst
 keeps its own data in `~/.lectern/data`; the installer prints the line that lets it use the
 models a checkout already downloaded.
 
-### MLX, if you want it
+### MLX was removed
 
-Models run on llama.cpp (Metal) by default, on a Mac as everywhere. The installer also adds
-MLX, Apple's own engine, and the first run offers the two side by side, llama.cpp selected.
-Pick MLX there and only the chat model's MLX build is downloaded: llama.cpp and a small
-model that cleans the pages up (2.7 GB) come the first time you scan a page. Asked for in
-the chat, the scan says what it downloads first; started from a file's own button, it tells
-you which model to download in Models & memory.
-
-You can change your mind later in **Models & memory** → "Use MLX for MLX models". The chat
-model then shows its MLX build: download that, and the chat runs on it. A chat model already
-on disk goes on running until the build is there; with neither on disk, the build is the one
-Models & memory offers.
-
-What it gives and what it costs, measured with the 4B chat model on an M4 Max:
-
-- **Faster replies:** about 124 tokens a second against 105.
-- **More mistakes with tools:** MLX can't hold the model to the exact shape a tool expects,
-  so the chat gets a tool call wrong more often and has to be told.
-- **Scanned pages are cleaned by a model on llama.cpp,** for the same reason: the 4B chat
-  model, unless you choose another on the `clean` row of "Models by role". While an OCR
-  session is cleaned, it is in memory beside the chat's model.
-- **Long conversations count their size by estimate,** not exactly, so old messages may be
-  summarised a little early or late.
-
-OCR models always run on llama.cpp. Lectern starts MLX's server with a key of its own, as it
-does llama.cpp's: a web page can't use the model, and neither can another user of the Mac.
+Earlier versions could run the chat on MLX. Lectern now runs every model on llama.cpp (Metal),
+one well-tested path rather than a second engine. Gemma 4 12B's MLX build wrote a stray marker
+inside Ukrainian words; the Qwen3.5 builds were checked too, and the measurements are in
+[docs/models.md](docs/models.md#mlx-removed). After the update, a chat that ran on MLX
+runs on the same model's usual file; if that isn't downloaded, Models & memory offers it. An
+MLX build you downloaded stays on disk until you remove it under "Installed models".
 
 ## Install on Windows
 
@@ -459,7 +448,7 @@ model runner it started end with it.
 ## Models
 
 Lectern uses a model for each job: one for the chat, two for reading scanned pages (print and
-handwriting), one for writing scripts, one for making pictures. It picks them from the
+handwriting), one for making pictures; the chat's model also writes the scripts. It picks them from the
 computer it finds itself on. The first run lets you pick the chat model; everything else about
 them is on the **Models & memory** page.
 
@@ -469,8 +458,7 @@ them is on the **Models & memory** page.
   context, or not load. A change takes effect with the next reply, without a restart. After
   a change of hardware (a new video card) the *recommended* mark moves, and a role goes on
   using the model it already has until you switch. Cleaning up scanned pages has a row of
-  its own (`clean`): the chat's own model does it unless you pick another, or the chat runs
-  on MLX.
+  its own (`clean`): the chat's own model does it unless you pick another.
 - **What's installed.** "Installed models" lists what's on disk: each model's version (the
   Hugging Face revision it was downloaded at), its size and the roles using it. **Remove**
   deletes a model after asking; one that's in use isn't removed. A role whose model was

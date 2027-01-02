@@ -110,14 +110,14 @@ def test_the_command_line_for_a_small_gpu_offloads_and_tiles():
     [
         (Tier.BELOW_MINIMUM, ["--backend", "cpu"], False),  # no usable GPU: the CPU
         (Tier.MINIMUM, ["--offload-to-cpu", "--vae-tiling"], True),
-        (Tier.RECOMMENDED, ["--offload-to-cpu"], True),
+        (Tier.RECOMMENDED, ["--params-backend", "disk"], True),
         (Tier.COMFORTABLE, [], False),  # everything on the GPU, with no budget to cut to
     ],
 )
 def test_each_tier_gets_the_memory_flags_of_the_tier_table(tier, flags, max_vram):
     args = _args(tier=tier)
-    memory = ("--backend", "--offload-to-cpu", "--vae-tiling")
-    assert [a for a in args if a in memory or a == "cpu"] == flags
+    memory = ("--backend", "--params-backend", "--offload-to-cpu", "--vae-tiling")
+    assert [a for a in args if a in memory or a in ("cpu", "disk")] == flags
     assert ("--max-vram" in args) is max_vram
 
 

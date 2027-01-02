@@ -24,11 +24,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from lectern.documents.document import Document, covers_block, render_markdown
 from lectern.modules.ocr.assemble import PageInput, assemble
 from lectern.modules.ocr.clean import CleanedPage
-from lectern.modules.ocr.doubts import unsure_words
+from lectern.modules.ocr.doubts import shaky_words, unsure_words
 from lectern.modules.ocr.pages import IMAGE_SUFFIXES, PageImage, page_dpi, page_file
 from lectern.modules.ocr.place import cut_pictures
 from lectern.modules.ocr.recognise import PageText
-from lectern.modules.ocr.review import Decision, apply_decisions, doubt_page, match_decisions
+from lectern.modules.ocr.review import (
+    Decision,
+    answer_page,
+    apply_decisions,
+    doubt_page,
+    match_decisions,
+)
 from lectern.modules.ocr.spotting import PageLayout
 from lectern.modules.ocr.text import looped
 from lectern.projects import files, search
@@ -252,6 +258,7 @@ def assembly_inputs(root: Path, db: sessionmaker[Session], ocr: OcrSessionRow) -
         layout = None
         if page.status == "done" and places.is_file():
             layout = PageLayout.model_validate_json(places.read_text(encoding="utf-8"))
+        tokens = page_tokens(root, ocr, page)
         inputs.append(
             PageInput(
                 n=page.number,
@@ -260,7 +267,8 @@ def assembly_inputs(root: Path, db: sessionmaker[Session], ocr: OcrSessionRow) -
                 note=page.note,
                 cleaned=cleaned,
                 failed=failed,
-                unsure=unsure_words(page_tokens(root, ocr, page)),
+                unsure=unsure_words(tokens),
+                shaky=shaky_words(tokens),
                 layout=layout,
                 dpi=page_dpi(folder / page_file(page.number)) if layout else None,
             )
@@ -380,7 +388,7 @@ def decisions(db: sessionmaker[Session], session_id: int) -> list[Decision]:
         ).all()
     return [
         Decision(page=r.page, doubt_id=r.doubt_id, raw=r.raw, value=r.value, action=r.action,
-                 id=r.id)
+                 id=r.id, page_fingerprint=r.page_fingerprint)
         for r in rows
     ]  # fmt: skip
 
@@ -466,7 +474,8 @@ def decide(
                 session.delete(session.get(OcrDecisionRow, earlier[doubt_id].id))
             session.add(
                 OcrDecisionRow(session_id=session_id, page=page, doubt_id=doubt_id,
-                               raw=doubt.raw, value=value, action=action, decided_by=user_id)
+                               raw=doubt.raw, value=value, action=action, decided_by=user_id,
+                               page_fingerprint=answer_page(document, doubt))
             )  # fmt: skip
         return _republish(root, db, session_id)
 
@@ -500,7 +509,8 @@ def answer_others(
             session.add_all(
                 OcrDecisionRow(session_id=session_id, page=doubt_page(d) or 0, doubt_id=d.id,
                                raw=d.raw, value=answer.value, action=answer.action,
-                               decided_by=user_id)
+                               decided_by=user_id,
+                               page_fingerprint=answer_page(document, d))
                 for d in others
             )  # fmt: skip
         ocr, _ = _republish(root, db, session_id)

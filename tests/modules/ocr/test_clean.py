@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 
 import httpx2
 import pytest
 
+from lectern.agent.context import TooLong
 from lectern.modules.ocr.clean import (
     CLEAN_PROMPT,
     FIXES_MOST,
@@ -13,6 +15,7 @@ from lectern.modules.ocr.clean import (
     WHY_CHARS,
     CleanFailed,
     clean_page,
+    reply_room,
 )
 
 GOOD = {
@@ -1089,3 +1092,32 @@ def test_a_reply_that_takes_too_long_says_so():
 def test_a_model_that_isnt_there_still_says_it_couldnt_be_reached():
     with pytest.raises(CleanFailed, match="couldn't be reached"):
         _clean(_client(httpx2.ConnectError("refused")))
+
+
+# --- the model's context ----------------------------------------------------------------------
+
+
+def test_each_request_holds_its_messages_and_reply_room_of_the_models_context():
+    """Asked again after a reply that wasn't valid: the second request, longer, holds anew."""
+    holds: list[tuple[int, int]] = []
+
+    def hold(messages: list[dict], max_tokens: int):  # noqa: ANN202
+        holds.append((len(messages), max_tokens))
+        return contextlib.nullcontext()
+
+    _clean(_client("not json", json.dumps(GOOD)), hold=hold)
+
+    room = reply_room("0плата не пізніше ⟨1??⟩ числа.")
+    assert holds == [(2, room), (4, room)]
+
+
+def test_a_page_too_long_for_the_models_context_fails_and_says_so():
+    def hold(messages: list[dict], max_tokens: int):  # noqa: ANN202
+        raise TooLong(9_100, 8_192)
+
+    with pytest.raises(CleanFailed) as failed:
+        _clean(_client(), hold=hold)
+    assert str(failed.value) == (
+        "The page is too long for the chat model to clean: it is about 9,100 tokens, and the "
+        "model's context holds 8,192. Its reading is kept as it is."
+    )

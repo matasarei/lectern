@@ -2,7 +2,8 @@
 
 Plain text, Markdown and code are read as they are. PDFs give their text layer (a scan
 without one has no text until it goes through OCR), DOCX and ODT their paragraphs and tables
-(a broken one, or one too big to open, has a note instead). The text
+(a broken one, or one too big to open, has a note instead). An Excel workbook has no text
+here, only a note that a script can read it. The text
 comes back in chunks: one per Markdown section, PDF page or ~1,500 characters, each with a
 block reference `#c<n>` that search results and `document.read` use.
 """
@@ -32,6 +33,11 @@ TEXT_EXTENSIONS = {
 # One PDFium call at a time, process-wide. The OCR pipeline (M2) must take it too.
 PDFIUM_LOCK = threading.Lock()
 MARKDOWN_EXTENSIONS = {".md", ".markdown"}
+# Workbooks the sandbox's openpyxl reads (it has no xlrd for .xls, no odfpy for .ods). Their note
+# says so: told only "no text to read in this kind of file" about spend.xlsx, the 4B asked to
+# search the web for its totals 7 times in 10, before writing the script (#225).
+SPREADSHEET_EXTENSIONS = {".xlsx", ".xlsm"}
+SPREADSHEET_NOTE = "a spreadsheet, which a script can read"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MIME_OVERRIDES = {".md": "text/markdown", ".markdown": "text/markdown", ".docx": DOCX_MIME}
 # A DOCX or ODT whose XML parts unzip to more than this, together, isn't opened: a 1.3 MB DOCX
@@ -100,6 +106,8 @@ def extract(path: Path) -> Extracted:
         if suffix in MARKDOWN_EXTENSIONS and ANCHOR.search(text):
             return Extracted(chunks=_document_chunks(text[:TEXT_LIMIT]))
         return _limited(text, markdown=suffix in MARKDOWN_EXTENSIONS)
+    if suffix in SPREADSHEET_EXTENSIONS:
+        return Extracted(note=SPREADSHEET_NOTE)
     return Extracted(note="no text to read in this kind of file")
 
 

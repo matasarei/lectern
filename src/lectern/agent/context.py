@@ -15,10 +15,17 @@ M1b replaces step 2 with summaries.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+import httpx2
+
+if TYPE_CHECKING:
+    from lectern.runtime.supervisor import Lease, ModelRuntime
 
 ANSWER_RESERVE = 1536
 PINNED_SHARE = 0.5  # of what's left after the prompt, tools and answer
@@ -47,6 +54,24 @@ class Built:
     pins_left_out: int = 0  # the oldest pins, when they don't all fit this model's context
     parts: dict[str, int] = field(default_factory=dict)  # tokens per part
     budget: int = 0
+
+
+def runner_tokenizer(client: httpx2.AsyncClient) -> Callable[[str], Awaitable[int]]:
+    """The runner's /tokenize (llama-server); an estimate when it has none."""
+    state = {"works": True}
+
+    async def tokenize(text: str) -> int:
+        if state["works"]:
+            try:
+                response = await client.post("/tokenize", json={"content": text})
+                if response.status_code == 200:
+                    return len(response.json()["tokens"])
+            except (httpx2.HTTPError, ValueError, KeyError):
+                pass
+            state["works"] = False  # estimate from here on
+        return len(text) // 3 + 1
+
+    return tokenize
 
 
 class Counter:
@@ -81,6 +106,48 @@ class Counter:
         if message.get("tool_calls"):
             body += json.dumps(message["tool_calls"], ensure_ascii=False)
         return await self.count(body) + TOOL_OVERHEAD_TOKENS
+
+
+class TooLong(Exception):
+    """A request whose prompt fills the model's whole context: llama-server would refuse it,
+    and nothing of what the person gave may be cut to make it fit."""
+
+    def __init__(self, prompt: int, ctx: int) -> None:
+        super().__init__(f"it is about {prompt:,} tokens, and the model's context holds {ctx:,}")
+        self.prompt, self.ctx = prompt, ctx
+
+
+@contextlib.asynccontextmanager
+async def hold_request(
+    runtime: ModelRuntime,
+    lease: Lease,
+    messages: list[dict],
+    max_tokens: int,
+    *,
+    counter: Counter | None = None,
+    picture_tokens: int = 0,
+) -> AsyncIterator[None]:
+    """Hold one request's share of the leased model's context while it runs, as each chat call
+    does (`hold_context`): the requests on one server share its context, and when those running
+    outgrow it every one of them fails. Its share is its prompt, as the model's tokenizer counts
+    it (each picture in it as `picture_tokens`), and the most it may answer, no more than the
+    context leaves: llama-server stops a reply there. A prompt that fills the context raises
+    TooLong before anything is sent."""
+    counter = counter or Counter(runner_tokenizer(lease.client))
+    prompt = 0
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, list):  # text and pictures
+            text = "".join(p.get("text", "") for p in content if p.get("type") == "text")
+            pictures = sum(p.get("type") == "image_url" for p in content)
+            prompt += await counter.message({"content": text}) + pictures * picture_tokens
+        else:
+            prompt += await counter.message(message)
+    ctx = lease.plan.ctx
+    if prompt >= ctx:
+        raise TooLong(prompt, ctx)
+    async with runtime.hold_context(lease, prompt + min(max_tokens, ctx - prompt)):
+        yield
 
 
 def answer_reserve(ctx: int) -> int:
@@ -118,13 +185,16 @@ async def build(
     pins: list[tuple[str, str]] = (),  # (kind, text), in the order they were pinned
     summary: str = "",
     followups: list[str] = (),  # what's waiting for an OCR session, in words
+    closing: str = "",  # rules that end the system message, after all of the above
 ) -> Built:
     """`history` is the transcript in OpenAI message form, oldest first, ending with the
     current turn (its user message, and any tool calls made so far in it). When the chat has
-    a summary, `history` holds only the turns after it."""
+    a summary, `history` holds only the turns after it. `closing` (a child's account's
+    rules) comes after the pins, files and summary, so nothing the account wrote follows it
+    in the system message; it counts as system prompt."""
     budget = ctx - answer_reserve(ctx)
     tools_tokens = await counter.count(json.dumps(tools, ensure_ascii=False)) if tools else 0
-    system_tokens = await counter.count(system) + TOOL_OVERHEAD_TOKENS
+    system_tokens = await counter.count(system + closing) + TOOL_OVERHEAD_TOKENS
     # Pins go in whole, as many as fit a share of the context (newest first: on a small model
     # 20 of them would crowd out the chat). The summary is written to a fixed size
     # (see compaction.py).
@@ -142,8 +212,12 @@ async def build(
         raise ContextTooSmall("The system prompt and tools don't fit this model's context.")
 
     files, stubbed, files_tokens = await _pinned(attachments, int(room * PINNED_SHARE), counter)
-    # Most stable first, so the runner can reuse its cache: rules, pins, files, summary.
-    system_message = {"role": "system", "content": system + pinned + files + summarised}
+    # Most stable first, so the runner can reuse its cache: rules, pins, files, summary (and a
+    # child's rules, which must come last).
+    system_message = {
+        "role": "system",
+        "content": system + pinned + files + summarised + closing,
+    }
     room -= files_tokens
 
     turns = split_turns(history)

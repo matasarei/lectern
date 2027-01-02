@@ -100,6 +100,20 @@ def test_find_names_the_files_whose_text_matches_when_no_name_does(ctx):
     assert [r["name"] for r in found.refs] == ["notes.md"]
 
 
+def test_a_spreadsheet_is_listed_and_refused_as_one_a_script_can_read(ctx):
+    """Seen on the 4B (#225): "no text to read in this kind of file" about spend.xlsx led
+    it to ask for a web search instead of a script."""
+    add_file(ctx, "spend.xlsx", "PK")
+
+    listed = run(core_tools.LIST, ctx).text
+    assert "spend.xlsx · file · 2 B · a spreadsheet, which a script can read · imported" in listed
+    with pytest.raises(ToolError) as refused:
+        run(core_tools.READ, ctx, name="spend.xlsx")
+    assert str(refused.value) == (
+        "spend.xlsx has no text to read (a spreadsheet, which a script can read)."
+    )
+
+
 def test_search_returns_block_refs_not_whole_files(ctx):
     add_file(ctx, "lease-1998.md", LEASE)
     result = run(core_tools.SEARCH, ctx, query="прострочення")

@@ -77,8 +77,7 @@ def _ocr_model(ctx: ToolContext) -> CatalogEntry | None:
 
 def _cleanup_model(ctx: ToolContext) -> CatalogEntry | None:
     """The model that cleans pages, when it isn't the copy the chat runs on: one chosen for
-    cleanup, or a small one where the chat runs on its MLX build. On a Mac set up with MLX
-    it isn't on disk until the first scan."""
+    cleanup."""
     if ctx.runtime is None:
         return None
     return cleanup_model(ctx.runtime)

@@ -14,7 +14,7 @@ from lectern.modules.translate import tools as translate
 from lectern.modules.translate.languages import added_languages, choose
 from lectern.runners.base import RunnerError
 
-from ...agent.fake_model import FakeHandle, make_runtime
+from ...agent.fake_model import FakeHandle, counted, make_runtime, spy_on_holds
 
 SALAMANDRA = "salamandrata-2b"
 
@@ -232,6 +232,35 @@ def test_a_long_text_goes_in_parts_with_progress(ctx, monkeypatch):
     assert [(p.get("done"), p.get("total")) for p in progress] == [(0, 2), (1, 2)]
 
 
+def test_each_part_holds_its_prompt_and_answer_of_the_models_context(ctx, monkeypatch):
+    """The chat's own model may be answering chats at the same time: they share its context."""
+    monkeypatch.setattr(translate, "CHUNK_CHARS", 20)
+    held = spy_on_holds(runtime := make_runtime(FakeHandle([answer("One."), answer("Two.")])))
+    ctx.runtime, ctx.emit = runtime, lambda event: None
+    parts = ["Перший абзац тут.", "Другий абзац тут."]
+
+    assert asyncio.run(translate.translate_parts(ctx, None, "uk", "en", parts)) == "One.\n\nTwo."
+    sent = [translate._messages(None, "uk", "en", part) for part in parts]
+    assert held == [counted(m) + translate.MAX_TOKENS for m in sent]
+
+
+def test_a_part_too_long_for_the_models_context_is_an_error_that_says_so(ctx):
+    handle = FakeHandle([])
+    held = spy_on_holds(runtime := make_runtime(handle))
+    ctx.runtime, ctx.emit = runtime, lambda event: None
+
+    part = "слово " * 6000  # about 9,000 tokens, over the 8,192 planned
+
+    with pytest.raises(ToolError) as error:
+        asyncio.run(translate.translate_parts(ctx, None, "uk", "en", [part]))
+    prompt = counted(translate._messages(None, "uk", "en", part))
+    assert str(error.value) == (
+        f"Part 1 of the text is too long for qwen3.5-4b to translate: it is about {prompt:,} "
+        "tokens, and the model's context holds 8,192."
+    )
+    assert handle.requests == [] and held == []
+
+
 def test_a_model_that_cant_start_hands_the_text_to_the_chat_model(ctx, monkeypatch):
     real = translate.translate_parts
 
@@ -346,8 +375,8 @@ def test_the_tool_is_offered_every_turn_with_the_languages_added():
         ("uk", "en", "uk"),  # English last: the other language is the one asked about
         ("en", "de", "de"),
         ("de", "uk", "uk"),  # the target first
-        ("ga", "ja", None),  # no model on a 4 GB card translates Irish and Japanese
-        ("ja", "en", "ja"),  # Hy-MT2 does Japanese and English
+        ("ast", "ja", None),  # no model on a 4 GB card translates Asturian and Japanese
+        ("ja", "en", "ja"),  # Hy-MT3 does Japanese and English
     ],
 )
 def test_the_chat_model_translating_suggests_a_language_with_a_model(

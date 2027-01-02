@@ -3,9 +3,11 @@
 Defaults must be permissively licensed. That rule is enforced when the catalog loads, so a
 catalog edit can't quietly make a restricted model the default.
 
-Defaults are GGUF models, run by llama.cpp everywhere. A model can also have an MLX build: the
-same model in MLX's format, which `replaces` it on an Apple Silicon Mac when MLX is switched on
-and the build is downloaded (runtime/wiring.py). A build is never a default itself.
+Chat models are GGUF models, run by llama.cpp everywhere.
+
+A model's `roomy_defaults` are the roles it is the default for on a comfortable machine with room
+to spare (hardware/tiers.py `roomy`), in place of the comfortable tier's own default. That is how
+the large chat model is the default only where it fits easily.
 
 An image model (`format: sd`, the `image` role) is run by stable-diffusion.cpp, not llama.cpp.
 It has three pieces, often from three repositories: the diffusion model, the text encoder and
@@ -13,7 +15,8 @@ the VAE, so each of those files may name its own `repo` and `revision`.
 
 A translation model (the `translate` role) is a language's own: an admin adds a language and picks
 its model on the Languages page (lectern.modules.translate). So it is never a default, whatever its
-licence: nothing picks one unasked.
+licence: nothing picks one unasked. One `superseded_by` a newer version stays listed, so that a
+language that has it on disk goes on translating with it, but isn't offered any more.
 
 A voice (`format: piper`, the `voice` role) reads the chat's replies aloud
 (lectern.modules.voice). It is a language's own too: a Piper voice file and its config, run on the
@@ -159,6 +162,9 @@ class TranslateSettings(BaseModel):
 
     languages: list[str] = Field(min_length=2)
     prompt: str = Field(min_length=1)
+    # A newer version of this model, in the catalog: a language that has this one goes on
+    # translating with it, and the Languages page offers the newer one instead.
+    superseded_by: str | None = None
 
     @field_validator("languages")
     @classmethod
@@ -203,19 +209,20 @@ class CatalogEntry(BaseModel):
     title: str
     quant: str
     roles: list[Role]
-    format: Literal["gguf", "mlx", "sd", "piper", "onnx"]
+    format: Literal["gguf", "sd", "piper", "onnx"]
     repo: str
     revision: str = Field(pattern=r"^[0-9a-f]{40}$")
     licence: str
     permissive: bool
     defaults: dict[Role, list[Tier]] = Field(default_factory=dict)
+    # Roles it is the default for on a roomy machine, in place of the comfortable tier's.
+    roomy_defaults: list[Role] = Field(default_factory=list)
     ctx: dict[Tier, int] = Field(default_factory=dict)
     files: ModelFiles
     ocr: OcrSettings | None = None  # for models with an OCR role
     image: ImageSettings | None = None  # for an image model
     translate: TranslateSettings | None = None  # for a translation model
     voice: VoiceSettings | None = None  # for a voice
-    replaces: str | None = None  # an MLX build: the id of the GGUF model it stands in for
     notes: str | None = None
 
     @property
@@ -254,9 +261,9 @@ class CatalogEntry(BaseModel):
 
     @model_validator(mode="after")
     def _defaults_are_permissive_and_in_role(self) -> CatalogEntry:
-        if self.defaults and not self.permissive:
+        if (self.defaults or self.roomy_defaults) and not self.permissive:
             raise ValueError(f"{self.id}: a restricted-licence model can't be a default")
-        stray = set(self.defaults) - set(self.roles)
+        stray = (set(self.defaults) | set(self.roomy_defaults)) - set(self.roles)
         if stray:
             raise ValueError(f"{self.id}: default for roles it doesn't have: {sorted(stray)}")
         reads_pages = bool(OCR_ROLES & set(self.roles))
@@ -339,21 +346,6 @@ class CatalogEntry(BaseModel):
             raise ValueError(f"{self.id}: a layout model is one .onnx file")
         return self
 
-    @model_validator(mode="after")
-    def _an_mlx_build_stands_in_for_a_model(self) -> CatalogEntry:
-        if self.format != "mlx":
-            if self.replaces is not None:
-                raise ValueError(f"{self.id}: only an MLX build replaces another model")
-            return self
-        if self.replaces is None:
-            raise ValueError(f"{self.id}: an MLX build says which model it `replaces`")
-        if self.defaults:
-            raise ValueError(f"{self.id}: an MLX build can't be a default")
-        # An MLX model is a folder, and the runtime takes it from the first file's place.
-        if self.files.model[0].path != "config.json":
-            raise ValueError(f"{self.id}: an MLX build's first file is its config.json")
-        return self
-
 
 class Catalog(BaseModel):
     schema_version: int = Field(alias="schema")
@@ -373,6 +365,13 @@ class Catalog(BaseModel):
                     if key in seen:
                         raise ValueError(f"two defaults for {key}: {seen[key]} and {entry.id}")
                     seen[key] = entry.id
+            for role in entry.roomy_defaults:
+                key = (role, "roomy")
+                if key in seen:
+                    raise ValueError(f"two defaults for {key}: {seen[key]} and {entry.id}")
+                if not entry.suits(Tier.COMFORTABLE):
+                    raise ValueError(f"{entry.id}: a roomy default needs a comfortable context")
+                seen[key] = entry.id
         return self
 
     @model_validator(mode="after")
@@ -395,36 +394,26 @@ class Catalog(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _each_mlx_build_replaces_its_own_gguf_model(self) -> Catalog:
-        replaced: dict[str, str] = {}
-        for build in self.models:
-            if build.replaces is None:
+    def _a_newer_version_is_a_translation_model_here(self) -> Catalog:
+        for entry in self.models:
+            newer_id = entry.translate.superseded_by if entry.translate else None
+            if newer_id is None:
                 continue
-            model = self.get(build.replaces)
-            if model is None:
+            newer = self.get(newer_id)
+            if newer is None or newer.translate is None or newer_id == entry.id:
                 raise ValueError(
-                    f"{build.id}: replaces {build.replaces!r}, which isn't in the catalog"
+                    f"{entry.id}: superseded by {newer_id!r}, no other translation model"
                 )
-            if model.format != "gguf":
-                raise ValueError(f"{build.id}: what it replaces must be a GGUF model")
-            if set(model.roles) != set(build.roles):
-                raise ValueError(f"{build.id}: must have the same roles as {model.id}")
-            if model.id in replaced:
-                raise ValueError(f"two MLX builds of {model.id}: {replaced[model.id]}, {build.id}")
-            replaced[model.id] = build.id
+            if newer.translate.superseded_by is not None:
+                raise ValueError(f"{entry.id}: superseded by {newer_id}, itself superseded")
         return self
 
     def get(self, model_id: str) -> CatalogEntry | None:
         return next((m for m in self.models if m.id == model_id), None)
 
-    def mlx_build_of(self, model: CatalogEntry) -> CatalogEntry | None:
-        """The MLX build that stands in for this model, when it has one."""
-        return next((m for m in self.models if m.replaces == model.id), None)
-
     def choices_for(self, role: str) -> list[CatalogEntry]:
-        """The models a role can be given, in catalog order. An MLX build isn't one: it
-        comes with its model."""
-        return [m for m in self.models if role in m.roles and m.replaces is None]
+        """The models a role can be given, in catalog order."""
+        return [m for m in self.models if role in m.roles]
 
     def layout_model(self) -> CatalogEntry | None:
         """The model that finds what is where on a scanned page."""
@@ -442,14 +431,18 @@ class Catalog(BaseModel):
         """The languages some voice speaks, in catalog order."""
         return list(dict.fromkeys(m.voice.language for m in self.models if m.voice is not None))
 
-    def defaults_for(self, tier: Tier) -> dict[str, CatalogEntry]:
-        """Role → default model for this tier."""
-        return {
+    def defaults_for(self, tier: Tier, roomy: bool = False) -> dict[str, CatalogEntry]:
+        """Role → default model for this tier; on a roomy machine (hardware/tiers.py), a
+        model's `roomy_defaults` in place of the tier's."""
+        defaults = {
             role: entry
             for entry in self.models
             for role, tiers in entry.defaults.items()
             if tier in tiers
         }
+        if roomy and tier is Tier.COMFORTABLE:
+            defaults |= {role: entry for entry in self.models for role in entry.roomy_defaults}
+        return defaults
 
 
 def parse(text: str) -> Catalog:

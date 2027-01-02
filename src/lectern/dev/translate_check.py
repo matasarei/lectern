@@ -59,13 +59,18 @@ def candidates(model_ids: list[str] | None) -> list[Candidate]:
         chosen = []
         for model_id in model_ids:
             entry = models.get(model_id)
-            if entry is None or entry.replaces is not None:
+            if entry is None:
                 raise ValueError(f"No model {model_id!r} in the catalog to measure.")
             if TRANSLATE_ROLE not in entry.roles and "main" not in entry.roles:
                 raise ValueError(f"{entry.title} neither translates nor chats.")
             chosen.append(entry)
     else:
-        chats = {e.id: e for tier in Tier if (e := models.defaults_for(tier).get("main"))}
+        chats = {
+            e.id: e
+            for tier in Tier
+            for large in (False, True)
+            if (e := models.defaults_for(tier, large).get("main"))
+        }
         chosen = [*models.choices_for(TRANSLATE_ROLE), *chats.values()]
     return [_candidate(entry) for entry in chosen]
 

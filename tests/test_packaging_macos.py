@@ -175,10 +175,13 @@ needs_a_desktop = pytest.mark.skipif(
 )
 
 # What `lectern serve` does that the app depends on: prints the access link, keeps running,
-# and ends on SIGINT. It leaves a file behind to say that's how it was stopped.
+# and ends on SIGINT. It leaves a file behind to say that's how it was stopped. Like Python,
+# it isn't ended by a closed output: the app that read it may be gone (taken over).
 STAND_IN = """#!/bin/sh
+trap '' PIPE
 echo "Lectern is running at http://127.0.0.1:1/#token=SECRET"
 echo "an ordinary line"
+: > "$0.up"
 trap 'echo interrupted > "$0.stopped"; exit 0' INT
 while :; do sleep 1; done
 """
@@ -305,7 +308,7 @@ def test_shutting_down_ends_a_model_runner_lectern_left_behind(tmp_path, install
     lectern = folder / "app/venv/bin/lectern"
     # A Lectern that starts a runner and, told to stop, goes without stopping it.
     with_runner = f'{runner_command} &\necho $! > "$0.runner"\ntrap '
-    lectern.write_text(STAND_IN.replace("trap ", with_runner))
+    lectern.write_text(STAND_IN.replace("trap 'echo", with_runner + "'echo"))
     runner_file = lectern.with_name("lectern.runner")
     log = tmp_path / "home/Library/Logs/Lectern/lectern.log"
     with contextlib.ExitStack() as stack:
@@ -399,6 +402,9 @@ def test_the_app_takes_over_a_lectern_left_running_and_says_its_log_is_paused(
             _until(
                 lambda: "app/venv/bin/lectern" in _ps(lectern, "args="), "the start script ended"
             )
+            # Its first output went to the app that is gone, and it is still Lectern.
+            _until(stopped.with_name("lectern.up").exists, "Lectern got past its first output")
+            assert _alive(lectern), "Lectern ended at its first output"
         app.send_signal(signal.SIGTERM)
         assert app.wait(timeout=20) == 0
     if caught == "running":  # (caught earlier, the stand-in may not have set its trap yet)
@@ -939,9 +945,19 @@ def test_uninstall_stops_a_lectern_left_running_without_the_app_and_nothing_else
     home = _home(tmp_path)
     marker, ready = tmp_path / "stopped", tmp_path / "ready"
     lectern = home / "app/venv/bin/lectern"
+    # In Python, setting its own handler as the real one does (uvicorn): a shell's trap can't
+    # take SIGINT when the tests were started with it ignored (`pytest &` from a script), and
+    # the uninstall then waited, sent SIGTERM and the test failed.
     lectern.write_text(
-        f"#!/bin/sh\ntrap 'echo interrupted > \"{marker}\"; exit 0' INT\n"
-        f': > "{ready}"\nwhile :; do sleep 0.1; done\n'
+        f"#!{sys.executable}\n"
+        "import pathlib, signal, sys, time\n"
+        "def stop(*_):\n"
+        f"    pathlib.Path({str(marker)!r}).write_text('interrupted')\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGINT, stop)\n"
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        "while True:\n"
+        "    time.sleep(0.1)\n"
     )
     lectern.chmod(0o755)
     left = subprocess.Popen([str(lectern), "serve"])  # noqa: S603
@@ -1017,12 +1033,11 @@ def test_the_top_uninstall_script_picks_by_system_too(tmp_path):
     assert not _bundle(tmp_path).exists()
 
 
-# --- MLX --------------------------------------------------------------------------------------
+# --- no extras: MLX was removed ---------------------------------------------------------------
 
 
-def test_on_a_mac_lectern_is_installed_with_mlx(tmp_path):
+def test_on_a_mac_lectern_is_installed_without_extras(tmp_path):
     wheel = _wheel(tmp_path, "0.1.0")
     assert _install(tmp_path, wheel).returncode == 0
     (installed,) = [line for line in _log(tmp_path) if line.startswith("uv pip install")]
-    # The wheel with its `mlx` extra: MLX's text server, which Models & memory can switch on.
-    assert installed.endswith(f"{wheel}[mlx]")
+    assert installed.endswith(str(wheel))  # the bare wheel, no `[mlx]`

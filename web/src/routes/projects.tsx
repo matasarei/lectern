@@ -6,9 +6,13 @@ import { useTranslation } from "react-i18next";
 import { apiFetch, apiPost, ApiError } from "../api/client";
 import type { Project } from "../api/types";
 import { ErrorNote } from "../components";
+import { EmptyNote, OpenLight } from "../open-light";
 import { AccountBar } from "./login";
 
-const FIELD = "rounded-md border border-line bg-surface px-3 py-1.5";
+const FIELD = "input";
+
+/** Up to this many projects leave the page half empty, so it gets the strong light. */
+const FEW = 4;
 
 /** The list of projects, the button that starts a new one, and a × on each to remove it. */
 export function ProjectsPage() {
@@ -50,14 +54,19 @@ export function ProjectsPage() {
           message={create.error instanceof ApiError ? create.error.detail : t("common.loadFailed")}
         />
       )}
-      {projects.data?.length === 0 && <p className="text-muted">{t("projects.empty")}</p>}
+      <OpenLight on={(projects.data?.length ?? Infinity) <= FEW} />
+      {projects.data?.length === 0 && (
+        <div className="grid min-h-[50vh] content-center">
+          <EmptyNote>{t("projects.empty")}</EmptyNote>
+        </div>
+      )}
       <ul className="grid gap-2">
         {projects.data?.map((project) => (
           <li key={project.id} className="flex min-w-0 items-stretch gap-2">
             <Link
               to="/projects/$projectId"
               params={{ projectId: String(project.id) }}
-              className="block min-w-0 flex-1 rounded-lg border border-line bg-surface px-4 py-3 hover:bg-accent-soft"
+              className="card block min-w-0 flex-1 px-4 py-3 transition-colors hover:bg-hover"
             >
               <span className="font-semibold">{project.name}</span>
               <span className="block truncate text-xs text-muted">
@@ -101,14 +110,14 @@ function RemoveProject({ project, onClose }: { project: Project; onClose: () => 
 
   return (
     <div
-      className="fixed inset-0 z-10 grid place-items-center bg-ink/40 px-4"
+      className="fixed inset-0 z-10 grid place-items-center bg-scrim px-4"
       onKeyDown={(event) => event.key === "Escape" && onClose()}
     >
       <form
         role="dialog"
         aria-modal="true"
         aria-labelledby="remove-project-title"
-        className="grid w-full max-w-md gap-3 rounded-lg border border-line bg-surface p-5"
+        className="card grid w-full max-w-md gap-3 bg-raised p-5 shadow-dialog"
         onSubmit={(event) => {
           event.preventDefault();
           if (typed === project.name) remove.mutate();
