@@ -285,6 +285,7 @@ class Sandbox:
                 # end the container, and the time limit was kept by this call. Shielded so a
                 # second cancel can't leave it running.
                 streams.cancel()
+                streams.add_done_callback(_read_end)
                 await asyncio.shield(self._stop(engine, name, process))
                 raise
         finally:
@@ -439,6 +440,13 @@ def _bind(source: Path, target: str, *, readonly: bool) -> str:
     if readonly:
         parts.append("readonly")
     return ",".join(parts)
+
+
+def _read_end(streams: asyncio.Future) -> None:
+    """Reads how the cancelled output readers ended, which asyncio otherwise logs as an error
+    nobody retrieved."""
+    if not streams.cancelled():
+        streams.exception()
 
 
 async def _read(stream: asyncio.StreamReader | None) -> tuple[str, bool]:

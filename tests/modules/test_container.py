@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import gc
 import os
 import pathlib
 import shutil
@@ -526,7 +527,12 @@ def test_a_cancelled_run_kills_its_container(tmp_path):
     engine = FakeEngine(lambda: FakeProcess(hang=True))
     script, inputs, job_dir = job(tmp_path)
 
+    unhandled: list[str] = []
+
     async def stopped() -> None:
+        asyncio.get_running_loop().set_exception_handler(
+            lambda _loop, context: unhandled.append(context["message"])
+        )
         task = asyncio.ensure_future(sandbox_with(engine).run(script, inputs, job_dir))
         while not engine.calls or engine.calls[-1][1] != "run":
             await asyncio.sleep(0)
@@ -534,11 +540,15 @@ def test_a_cancelled_run_kills_its_container(tmp_path):
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+        del task
+        await asyncio.sleep(0)
+        gc.collect()  # a future whose error nobody read says so when it is collected
 
     asyncio.run(stopped())
 
     assert engine.calls[1][1:] == ("kill", engine.calls[0][4])
     assert engine.run_process.returncode == -9
+    assert unhandled == []  # the output readers' end is read, not left in Lectern's log
 
 
 def test_a_job_folder_the_account_cant_empty_is_emptied_in_a_container(tmp_path, monkeypatch):
